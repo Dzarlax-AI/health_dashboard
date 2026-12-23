@@ -1,0 +1,349 @@
+package dayfacts
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"health-receiver/internal/conclusion"
+)
+
+// shiftWorthSaying is the week_importance from which the shift of the week is
+// news on an ordinary day.
+const shiftWorthSaying = 0.8
+
+// maxOther bounds the facts beside the main one.
+const maxOther = 4
+
+// finishedHour is the hour from which the day's totals may be judged.
+const finishedHour = 21
+
+// Input is what the author of the card sees. Every number in it is a ready
+// string: the writer copies, it never formats or computes.
+type Input struct {
+	Time        string        `json:"time"`
+	Part        string        `json:"part"`
+	DayFinished bool          `json:"day_finished"`
+	Main        *Item         `json:"main,omitempty"`
+	Other       []Item        `json:"other,omitempty"`
+	Shift       *Shift        `json:"shift,omitempty"`
+	Workouts    []WorkoutItem `json:"workouts,omitempty"`
+	Answers     []AnswerItem  `json:"answers,omitempty"`
+	Decision    DecisionItem  `json:"decision"`
+
+	// Kind is the conclusion of the day, for the local checks only.
+	Kind string `json:"-"`
+}
+
+// Item is one fact. ID is the metric.
+type Item struct {
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Value      string `json:"value"`
+	Usual      string `json:"usual"`
+	Place      string `json:"place,omitempty"`
+	Week       string `json:"week,omitempty"`
+	WeekBefore string `json:"week_before,omitempty"`
+	Note       string `json:"note,omitempty"`
+	Notable    bool   `json:"-"`
+}
+
+// Shift is the mean of the last seven days beside the seven before them.
+type Shift struct {
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Week       string `json:"week"`
+	WeekBefore string `json:"week_before"`
+}
+
+type WorkoutItem struct {
+	Name         string `json:"name"`
+	Duration     string `json:"duration"`
+	HeartRate    string `json:"mean_pulse,omitempty"`
+	Distance     string `json:"distance,omitempty"`
+	UsualMinutes string `json:"usual_duration,omitempty"`
+	UsualHR      string `json:"usual_pulse,omitempty"`
+}
+
+type AnswerItem struct {
+	When  string `json:"when"`
+	Words string `json:"felt"`
+}
+
+// DecisionItem is what the server has decided. Restricted: the action is about
+// the restriction and stays verbatim. ActiveRestriction: something is to be
+// spared today, whatever the action says.
+type DecisionItem struct {
+	Conclusion      string   `json:"conclusion"`
+	Reasons         []string `json:"reasons,omitempty"`
+	Action          string   `json:"action"`
+	Restricted      bool     `json:"restricted"`
+	TrainingAllowed bool     `json:"training_allowed"`
+
+	ActiveRestriction bool `json:"active_restriction,omitempty"`
+}
+
+// Build turns the day into the writer's input; ok is false when there is nothing
+// to say: no notable fact and no shift of the week.
+func Build(m Material, b conclusion.Brief, lang string, workoutName func(string) string) (Input, bool) {
+	l, ok := words[lang]
+	if !ok {
+		return Input{}, false
+	}
+	restriction := b.Restricted || len(m.Decision.Restrictions) > 0
+	in := Input{
+		Time: fmt.Sprintf("%02d:%02d", m.Hour, m.Minute), Part: m.Decision.Part, DayFinished: m.Hour >= finishedHour,
+		Kind: b.Kind,
+		Decision: DecisionItem{Conclusion: b.Conclusion, Reasons: b.Reasons, Action: b.Action, Restricted: b.Restricted,
+			TrainingAllowed: b.Kind == "room" && !restriction, ActiveRestriction: restriction},
+	}
+	main := -1
+	for i, f := range m.Facts {
+		if f.Notable {
+			main = i
+			item := l.item(f, lang)
+			in.Main = &item
+			break
+		}
+	}
+	// Notable facts first, then those worth mentioning as context.
+	for _, notable := range []bool{true, false} {
+		for i, f := range m.Facts {
+			if i != main && f.Notable == notable && f.Importance > 0 && len(in.Other) < maxOther {
+				in.Other = append(in.Other, l.item(f, lang))
+			}
+		}
+	}
+	if in.Main == nil {
+		var best *Fact
+		for i := range m.Facts {
+			f := &m.Facts[i]
+			if f.Week != nil && f.WeekBefore != nil && f.WeekImportance >= shiftWorthSaying &&
+				(best == nil || f.WeekImportance > best.WeekImportance) {
+				best = f
+			}
+		}
+		if best != nil {
+			week, before := l.value(best.Metric, *best.Week, lang), l.value(best.Metric, *best.WeekBefore, lang)
+			if week != before {
+				in.Shift = &Shift{ID: best.Metric, Label: l.labels[best.Metric], Week: week, WeekBefore: before}
+			}
+		}
+		if in.Shift == nil {
+			return Input{}, false
+		}
+	}
+	for _, w := range m.Workouts {
+		item := WorkoutItem{Name: workoutName(w.Name), Duration: l.duration(w.Minutes)}
+		if w.HR != nil {
+			item.HeartRate = whole(*w.HR) + " " + l.bpm
+		}
+		if w.KM != nil && *w.KM > 0 {
+			km := strconv.FormatFloat(math.Round(*w.KM*10)/10, 'f', -1, 64)
+			if lang != "en" {
+				km = strings.Replace(km, ".", ",", 1)
+			}
+			item.Distance = km + " " + l.km
+		}
+		if w.UsualMinutes != nil {
+			item.UsualMinutes = l.duration(*w.UsualMinutes)
+		}
+		if w.UsualHR != nil {
+			item.UsualHR = whole(*w.UsualHR) + " " + l.bpm
+		}
+		in.Workouts = append(in.Workouts, item)
+	}
+	for _, a := range m.Answers {
+		if felt := l.felt[a.Answer]; felt != "" {
+			in.Answers = append(in.Answers, AnswerItem{When: l.ago(a.DaysAgo), Words: felt})
+		}
+	}
+	return in, true
+}
+
+// Items are the facts of the input, the main one first.
+func (in Input) Items() []Item {
+	var out []Item
+	if in.Main != nil {
+		out = append(out, *in.Main)
+	}
+	return append(out, in.Other...)
+}
+
+// Strings lists every display string of the input.
+func (in Input) Strings() []string {
+	out := []string{in.Time, in.Decision.Conclusion, in.Decision.Action}
+	out = append(out, in.Decision.Reasons...)
+	for _, f := range in.Items() {
+		out = append(out, f.Label, f.Value, f.Usual, f.Place, f.Week, f.WeekBefore, f.Note)
+	}
+	if s := in.Shift; s != nil {
+		out = append(out, s.Label, s.Week, s.WeekBefore)
+	}
+	for _, w := range in.Workouts {
+		out = append(out, w.Name, w.Duration, w.HeartRate, w.Distance, w.UsualMinutes, w.UsualHR)
+	}
+	for _, a := range in.Answers {
+		out = append(out, a.When, a.Words)
+	}
+	return out
+}
+
+// Numbers is every number a text about this input may hold.
+func (in Input) Numbers(lang string) NumberSet {
+	// The week the means cover and the top of the two scales.
+	set := NumberSet{{Value: "7", Unit: UnitDays}: true, {Value: "100"}: true}
+	for _, s := range in.Strings() {
+		for _, n := range Numbers(s, lang) {
+			set[n] = true
+		}
+	}
+	return set
+}
+
+type languageWords struct {
+	labels                  map[string]string
+	hour, minute, bpm, ms   string
+	km, outOf               string
+	lowest, highest         string
+	shortest, longest       string
+	days                    [3]string // 1, 2-4, 5+
+	steps                   [3]string
+	felt                    map[string]string
+	today, yesterday, older string // older takes the count and the word for days
+	ago                     func(int) string
+	notes                   map[string]string
+}
+
+var words = buildWords()
+
+func buildWords() map[string]*languageWords {
+	out := map[string]*languageWords{
+		"ru": {
+			labels: map[string]string{"sleep": "сон этой ночью", "recovery": "восстановление за ночь", "night_hr": "ночной пульс",
+				"night_hrv": "вариабельность пульса ночью", "steps": "шаги к этому часу (обычное — к этому же часу)",
+				"load": "нагрузка к этому часу (обычное — к этому же часу)", "energy": "энергия сейчас (обычное — в этот же час)"},
+			hour: "ч", minute: "мин", bpm: "уд/мин", ms: "мс", km: "км", outOf: "из",
+			lowest: "самое низкое за", highest: "самое высокое за", shortest: "самый короткий сон за", longest: "самый долгий сон за",
+			days: [3]string{"день", "дня", "дней"}, steps: [3]string{"шаг", "шага", "шагов"},
+			felt:  map[string]string{"great": "отлично", "ok": "нормально", "meh": "так себе", "sick": "нездоровится"},
+			today: "сегодня", yesterday: "вчера", older: "%d %s назад",
+			notes: map[string]string{"single_sign": "только одна эта ночь, больше ничего это не подтверждает",
+				"night_partial": "ночь записана не полностью", "day_goes_on": "день ещё идёт"},
+		},
+		"en": {
+			labels: map[string]string{"sleep": "sleep last night", "recovery": "overnight recovery", "night_hr": "heart rate in sleep",
+				"night_hrv": "heart rate variability in sleep", "steps": "steps by this hour (usual is for the same hour)",
+				"load": "load by this hour (usual is for the same hour)", "energy": "energy now (usual is for the same hour)"},
+			hour: "h", minute: "min", bpm: "bpm", ms: "ms", km: "km", outOf: "out of",
+			lowest: "the lowest in", highest: "the highest in", shortest: "the shortest sleep in", longest: "the longest sleep in",
+			days: [3]string{"day", "days", "days"}, steps: [3]string{"step", "steps", "steps"},
+			felt:  map[string]string{"great": "great", "ok": "fine", "meh": "so-so", "sick": "unwell"},
+			today: "today", yesterday: "yesterday", older: "%d %s ago",
+			notes: map[string]string{"single_sign": "one night only, nothing else confirms it",
+				"night_partial": "the night is not fully recorded", "day_goes_on": "the day is still going"},
+		},
+		"sr": {
+			labels: map[string]string{"sleep": "san noćas", "recovery": "oporavak tokom noći", "night_hr": "noćni puls",
+				"night_hrv": "varijabilnost pulsa noću", "steps": "koraci do ovog sata (uobičajeno je do istog sata)",
+				"load": "opterećenje do ovog sata (uobičajeno je do istog sata)", "energy": "energija sada (uobičajeno je za isti sat)"},
+			hour: "h", minute: "min", bpm: "otk/min", ms: "ms", km: "km", outOf: "od",
+			lowest: "najniže za", highest: "najviše za", shortest: "najkraći san za", longest: "najduži san za",
+			days: [3]string{"dan", "dana", "dana"}, steps: [3]string{"korak", "koraka", "koraka"},
+			felt:  map[string]string{"great": "odlično", "ok": "dobro", "meh": "onako", "sick": "loše zdravlje"},
+			today: "danas", yesterday: "juče", older: "pre %d %s",
+			notes: map[string]string{"single_sign": "samo ova jedna noć, ništa drugo to ne potvrđuje",
+				"night_partial": "noć nije cela zabeležena", "day_goes_on": "dan još traje"},
+		},
+	}
+	for lang, l := range out {
+		l.ago = func(days int) string {
+			switch days {
+			case 0:
+				return l.today
+			case 1:
+				return l.yesterday
+			}
+			return fmt.Sprintf(l.older, days, l.days[plural(days, lang)])
+		}
+	}
+	return out
+}
+
+// plural picks the form of a counted word: one, a few, many.
+func plural(n int, lang string) int {
+	if lang == "en" {
+		if n == 1 {
+			return 0
+		}
+		return 2
+	}
+	switch {
+	case n%10 == 1 && n%100 != 11:
+		return 0
+	case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
+		return 1
+	}
+	return 2
+}
+
+func whole(v float64) string { return strconv.Itoa(int(math.Round(v))) }
+
+func (l *languageWords) duration(minutes float64) string {
+	total := int(math.Round(minutes))
+	h, m := total/60, total%60
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%d %s", m, l.minute)
+	case m == 0:
+		return fmt.Sprintf("%d %s", h, l.hour)
+	}
+	return fmt.Sprintf("%d %s %d %s", h, l.hour, m, l.minute)
+}
+
+func (l *languageWords) value(metric string, v float64, lang string) string {
+	switch metric {
+	case "sleep":
+		return l.duration(v * 60)
+	case "night_hr":
+		return whole(v) + " " + l.bpm
+	case "night_hrv":
+		return whole(v) + " " + l.ms
+	case "steps":
+		n := int(math.Round(v/10)) * 10
+		s := strconv.Itoa(n)
+		if n >= 1000 {
+			s = s[:len(s)-3] + " " + s[len(s)-3:]
+		}
+		return s + " " + l.steps[plural(n, lang)]
+	case "load":
+		return whole(v) + "%"
+	}
+	return whole(v) + " " + l.outOf + " 100" // recovery, energy
+}
+
+func (l *languageWords) item(f Fact, lang string) Item {
+	it := Item{ID: f.Metric, Label: l.labels[f.Metric], Value: l.value(f.Metric, f.Value, lang),
+		Usual: l.value(f.Metric, f.Usual, lang), Note: l.notes[f.Held], Notable: f.Notable}
+	days, word := f.DaysHighest, l.highest
+	if f.Metric == "sleep" {
+		word = l.longest
+	}
+	if f.Value < f.Usual {
+		days, word = f.DaysLowest, l.lowest
+		if f.Metric == "sleep" {
+			word = l.shortest
+		}
+	}
+	if days != nil {
+		it.Place = fmt.Sprintf("%s %d %s", word, *days, l.days[plural(*days, lang)])
+	}
+	if f.Week != nil && f.WeekBefore != nil && f.WeekImportance >= shiftWorthSaying {
+		week, before := l.value(f.Metric, *f.Week, lang), l.value(f.Metric, *f.WeekBefore, lang)
+		if week != before {
+			it.Week, it.WeekBefore = week, before
+		}
+	}
+	return it
+}

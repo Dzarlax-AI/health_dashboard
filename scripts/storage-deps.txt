@@ -4,6 +4,7 @@ experiments/dbt_metrics
 internal/ai
 internal/conclusion
 internal/copylint
+internal/dayfacts
 internal/goldenfix
 internal/health
 internal/insight
