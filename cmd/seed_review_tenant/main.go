@@ -150,12 +150,6 @@ func run(cfg seedConfig) error {
 	}
 	defer db.Close()
 
-	db.EnsureAIBriefingsTable()
-	db.EnsureAIBriefingBlocksTable()
-	db.EnsureEnergySnapshotsTable()
-	db.EnsureReadinessRedesignTables()
-	db.EnsureSubjectiveCheckinsTable()
-
 	seedPool, err := openSchemaPool(ctx, cfg.dbURL, cfg.schema)
 	if err != nil {
 		return err
@@ -238,11 +232,13 @@ func ensureReviewTenant(ctx context.Context, cfg seedConfig) error {
 		return fmt.Errorf("open bootstrap db: %w", err)
 	}
 	defer bootstrap.Close()
+	schemaCreated := true
 	if err := bootstrap.CreateSchema(ctx, cfg.schema); err != nil {
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "42P06" {
 			return fmt.Errorf("create schema %s: %w", cfg.schema, err)
 		}
+		schemaCreated = false
 	}
 
 	db, err := storage.NewWithSchema(ctx, cfg.dbURL, cfg.schema)
@@ -250,17 +246,15 @@ func ensureReviewTenant(ctx context.Context, cfg seedConfig) error {
 		return fmt.Errorf("open tenant db: %w", err)
 	}
 	defer db.Close()
-	if err := db.EnsureAllTables(); err != nil {
-		return fmt.Errorf("ensure tenant tables: %w", err)
-	}
-	db.EnsureIndexes()
-	db.EnsureAIBriefingsTable()
-	db.EnsureAIBriefingBlocksTable()
-	db.EnsureEnergySnapshotsTable()
-	db.EnsureReadinessRedesignTables()
-	db.EnsureSubjectiveCheckinsTable()
-	if err := db.VerifyReadinessRedesignSchema(); err != nil {
-		return fmt.Errorf("verify readiness schema: %w", err)
+	// A new schema gets the full contract the server demands at startup. An
+	// existing one passes the same gate as a server start, so a half-migrated
+	// tenant is reported instead of being completed behind a running server.
+	if schemaCreated {
+		if err := db.MigrateSchemaContractContext(ctx); err != nil {
+			return fmt.Errorf("migrate tenant schema contract: %w", err)
+		}
+	} else if err := db.EnsureSchemaContractContext(ctx); err != nil {
+		return fmt.Errorf("tenant schema contract: %w", err)
 	}
 	return nil
 }
