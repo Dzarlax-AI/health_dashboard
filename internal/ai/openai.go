@@ -100,7 +100,7 @@ func (p *OpenAIProvider) Generate(ctx context.Context, cfg ProviderConfig, gener
 	}
 	cfg = effectiveOpenAIConfig(cfg)
 	if isOpenAIReasoningModel(cfg.Model) {
-		if !ValidReasoningEffort(cfg.ReasoningEffort) {
+		if cfg.ReasoningEffort != ReasoningDefault && !ValidReasoningEffort(cfg.ReasoningEffort) {
 			return GenerationResult{}, fmt.Errorf("invalid OpenAI reasoning effort %q", cfg.ReasoningEffort)
 		}
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Model)), "gpt-6-astra") && cfg.ReasoningEffort == "none" {
