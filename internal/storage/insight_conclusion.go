@@ -381,7 +381,8 @@ func (s *DB) reopenDayCard(ctx context.Context, f conclusion.Facts, lang, hash s
 		return nil
 	}
 	_, err = s.pool.Exec(ctx, `update daily_insight_narrative_slots set generation_state='cold', lease_hash=null, lease_until=null, retry_after=null, updated_at=now()
-		where date=$1 and lang=$2 and slot='overall' and generation_state='ready' and narrative_input_hash=$3`, f.Date, lang, hash)
+		where date=$1 and lang=$2 and slot='overall' and generation_state='ready' and narrative_input_hash=$3
+			and coalesce(narrative->>'meaning','')=$4`, f.Date, lang, hash, written)
 	return err
 }
 

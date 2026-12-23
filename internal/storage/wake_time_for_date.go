@@ -125,8 +125,8 @@ func mainSleepPicker(kinds sourceKinds, raws []rawSleepSegment, preferred string
 }
 
 // awakeAt tells whether the person is known to have woken up on the running date:
-// the main sleep has ended and steps were measured since. Without a night on record
-// it is so from noon. The marks of the stored hours cannot tell it, because they
+// the main sleep has ended and steps were measured since; from noon the end of the
+// sleep is enough, or no night on record at all. The marks of the stored hours cannot tell it, because they
 // take waking as 07:00 until the next night is known.
 func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (bool, error) {
 	day, err := time.ParseInLocation(isoDate, date, at.Location())
@@ -146,11 +146,14 @@ func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (bool, erro
 		return false, err
 	}
 	night, ok := mainSleepPicker(kinds, raws, preferred)(day)
-	if !ok || at.Hour() >= 12 {
+	if !ok {
 		return at.Hour() >= 12, nil
 	}
 	if at.Sub(night.End) < mergeTolerance {
 		return false, nil
+	}
+	if at.Hour() >= 12 {
+		return true, nil
 	}
 	up := 0
 	if end := night.End.In(at.Location()); end.After(day) {

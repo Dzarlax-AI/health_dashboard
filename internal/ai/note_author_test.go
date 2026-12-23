@@ -108,6 +108,9 @@ func TestNoteOnly(t *testing.T) {
 		lang string
 		good bool
 	}{
+		"Ночь длилась три часа.":                 {"ru", false},
+		"Three nights in a row.":                 {"en", true},
+		"The night lasted three hours.":          {"en", false},
 		"Отдохни сегодня.":                       {"ru", false},
 		"Ночь вышла короткой, поспи днём.":       {"ru", false},
 		"Самое время для подвигов.":              {"ru", false},

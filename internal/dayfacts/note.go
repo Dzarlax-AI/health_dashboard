@@ -144,13 +144,14 @@ func (in Input) meaning(notableOnly bool) string {
 	type fact struct {
 		ID      string
 		Side    int
+		Off     int
 		Notable bool
 		Note    string
 	}
 	var facts []fact
 	for _, f := range in.Items() {
 		if f.Notable || !notableOnly {
-			facts = append(facts, fact{f.ID, f.Side, f.Notable, f.Note})
+			facts = append(facts, fact{f.ID, f.Side, f.Off, f.Notable, f.Note})
 		}
 	}
 	slices.SortFunc(facts, func(a, b fact) int { return strings.Compare(a.ID, b.ID) })
