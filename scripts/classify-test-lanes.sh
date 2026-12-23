@@ -9,13 +9,16 @@
 #   storage_shards - the full internal/storage suite: a changed path lies in a
 #     module directory the storage tests compile from (scripts/storage-deps.txt,
 #     from go list -deps -test), in the shard tooling or the Go module files,
-#     or is not known to stay outside them
+#     or is not known to stay outside them. Paths that hold only AI texts
+#     (is_storage_wording_path) do not ask for the shards
+#   insight_db - the insight DB lane: the change is insight light, or it
+#     reaches the storage tests only through such text paths
 #   insight_light - every Go path is in the insight light layer
 #     (scripts/insight-light-paths.sh): a pull request runs the insight DB
 #     lane instead of the four DB lanes and the storage shards, and a push to
 #     main reruns every suite before it publishes.
-#   light_present - some path is in the insight light layer, or the change
-#     set is unknown (empty input). main uses it: a release diff is cumulative
+#   light_present - some path is in the insight light layer or is a storage
+#     text path, or the change set is unknown (empty input). main uses it: a release diff is cumulative
 #     and may mix a light change with heavy ones, so main reruns the heavy
 #     suites whenever a light change may be in it.
 
@@ -50,6 +53,7 @@ go_tests=false
 web_tests=false
 web_visual=false
 storage_shards=false
+storage_wording=false
 seen=false
 light=true
 light_go=false
@@ -58,7 +62,9 @@ while IFS= read -r path || [ -n "$path" ]; do
 	[ -n "$path" ] || continue
 	seen=true
 
-	if reaches_storage "$path"; then
+	if is_storage_wording_path "$path"; then
+		storage_wording=true
+	elif reaches_storage "$path"; then
 		storage_shards=true
 	fi
 
@@ -120,6 +126,9 @@ while IFS= read -r path || [ -n "$path" ]; do
 done
 
 light_present=$light_go
+if [ "$storage_wording" = true ]; then
+	light_present=true
+fi
 
 if [ "$seen" = false ]; then
 	light_present=true
@@ -134,9 +143,15 @@ if [ "$seen" = true ] && [ "$light" = true ] && [ "$light_go" = true ]; then
 	insight_light=true
 fi
 
+insight_db=$insight_light
+if [ "$storage_wording" = true ] && [ "$storage_shards" = false ]; then
+	insight_db=true
+fi
+
 printf 'go_tests=%s\n' "$go_tests"
 printf 'web_tests=%s\n' "$web_tests"
 printf 'web_visual=%s\n' "$web_visual"
 printf 'insight_light=%s\n' "$insight_light"
+printf 'insight_db=%s\n' "$insight_db"
 printf 'storage_shards=%s\n' "$storage_shards"
 printf 'light_present=%s\n' "$light_present"
