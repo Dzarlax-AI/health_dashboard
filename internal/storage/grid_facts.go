@@ -20,9 +20,9 @@ const dayFactsWindowDays = 60
 // dayFactsFirstHour is the first hour with a conclusion of the day.
 const dayFactsFirstHour = 4
 
-// ErrNoDayFacts means that the hour has no conclusion yet, so nothing is decided
-// that a text could follow.
-var ErrNoDayFacts = errors.New("no conclusion for this hour")
+// ErrNoDayFacts means that the hour has no conclusion yet or that the person was
+// still asleep, so nothing is decided that a text could follow.
+var ErrNoDayFacts = errors.New("no facts for this hour")
 
 // DayFacts is everything a text about the day may use, as it stood at the moment
 // at: the ranked facts (day_facts_v1), the conclusion of that hour, the
@@ -50,6 +50,16 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	}
 	if err != nil {
 		return m, fmt.Errorf("day facts: conclusion: %w", err)
+	}
+	// The rows of the night are kept by date and hold its final values, so before
+	// waking they would tell of sleep that is not over.
+	var asleep bool
+	if err := s.pool.QueryRow(ctx, `select coalesce(bool_or('sleep_pending' = any(flags)), false)
+		from grid_hourly_composites where date = $1 and local_hour = $2`, date, row).Scan(&asleep); err != nil {
+		return m, fmt.Errorf("day facts: waking: %w", err)
+	}
+	if asleep {
+		return m, ErrNoDayFacts
 	}
 	if m.Facts, err = s.rankedFacts(ctx, date, hour, m.NightPartial); err != nil {
 		return m, fmt.Errorf("day facts: ranking: %w", err)

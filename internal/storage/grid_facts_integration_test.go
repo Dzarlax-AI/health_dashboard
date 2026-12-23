@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -203,7 +204,7 @@ func TestDayFactsAsOf(t *testing.T) {
 				steps = 100 * h
 			}
 			energy, flags := 80, []string{}
-			if n == 0 && h < 12 {
+			if n == 0 && h < 10 {
 				energy, flags = 5, []string{"sleep_pending"}
 			}
 			gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
@@ -247,8 +248,13 @@ func TestDayFactsAsOf(t *testing.T) {
 	if steps(early) != 1100 || steps(late) != 1700 {
 		t.Errorf("steps: %v then %v", steps(early), steps(late))
 	}
-	if value(early, "energy") != -1 || value(late, "energy") != 80 {
-		t.Errorf("energy before waking is last evening's: %v then %v", value(early, "energy"), value(late, "energy"))
+	if value(early, "energy") != 80 || value(early, "sleep") != 4.5 {
+		t.Errorf("after waking: energy %v, sleep %v", value(early, "energy"), value(early, "sleep"))
+	}
+	for _, hour := range []int{7, 10} { // at 10:00 the last finished hour is still sleep
+		if _, err := db.DayFacts(ctx, at(hour)); !errors.Is(err, ErrNoDayFacts) {
+			t.Errorf("hour %d: the night is not over: %v", hour, err)
+		}
 	}
 	if !early.Hindsight || len(early.Answers) != 1 || early.Answers[0].Answer != "great" {
 		t.Errorf("answers at noon: %+v hindsight=%v", early.Answers, early.Hindsight)
@@ -271,7 +277,7 @@ func TestDayFactsAsOf(t *testing.T) {
 	if err != nil || !ok || in.Main == nil || in.Main.ID != "sleep" || m.Date != factsDay || !in.Decision.Restricted || in.Workouts[0].Name != "Теннис" {
 		t.Errorf("author input: %v %v %+v", ok, err, in)
 	}
-	for _, hour := range []int{3, 23} { // no conclusion yet; a kind with its ready phrase
+	for _, hour := range []int{3, 9, 23} { // no conclusion yet; still asleep; a kind with its ready phrase
 		if _, _, ok, err := db.DayAuthorInput(ctx, at(hour), "ru"); ok || err != nil {
 			t.Errorf("hour %d: %v %v", hour, ok, err)
 		}
