@@ -1,0 +1,131 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/dayfacts"
+)
+
+// dayFactsWindowDays is how far back "the lowest in N days" can look.
+const dayFactsWindowDays = 60
+
+// dayFactsFirstHour is the first hour with a conclusion of the day.
+const dayFactsFirstHour = 4
+
+// ErrNoDayFacts means that the hour has no conclusion yet, so nothing is decided
+// that a text could follow.
+var ErrNoDayFacts = errors.New("no conclusion for this hour")
+
+// DayFacts is everything a text about the day may use, as it stood at the moment
+// at: the ranked facts (day_facts_v1), the conclusion of that hour, the
+// restrictions and answers known by then and the workouts finished by then. A
+// past moment never sees later hours, later answers or later workouts. Values
+// that arrived late for earlier hours are included; when they arrived is not kept.
+func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, error) {
+	at = at.In(s.reportTZLocationContext(ctx))
+	date, hour := at.Format(isoDate), at.Hour()
+	m := dayfacts.Material{Date: date, Hour: hour, Minute: at.Minute()}
+	if hour < dayFactsFirstHour {
+		return m, ErrNoDayFacts
+	}
+	err := s.pool.QueryRow(ctx, `select kind, part, reasons, night_partial from grid_hourly_conclusions
+		where date = $1 and local_hour = $2 and has_data`, date, hour).
+		Scan(&m.Decision.Kind, &m.Decision.Part, &m.Decision.Reasons, &m.NightPartial)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, ErrNoDayFacts
+	}
+	if err != nil {
+		return m, fmt.Errorf("day facts: conclusion: %w", err)
+	}
+	if m.Facts, err = s.rankedFacts(ctx, date, hour, m.NightPartial); err != nil {
+		return m, fmt.Errorf("day facts: ranking: %w", err)
+	}
+	rows, err := s.pool.Query(ctx, `select code from person_facts where kind = 'restriction' and created_at <= $2
+		and starts_on <= $1::text::date and (expires_on is null or expires_on >= $1::text::date)
+		and (status = 'active' or ended_at > $2) order by code`, date, at)
+	if err == nil {
+		m.Decision.Restrictions, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	if err != nil {
+		return m, fmt.Errorf("day facts: restrictions: %w", err)
+	}
+	rows, err = s.pool.Query(ctx, `select $1::text::date - date::date, answer, coalesce(answered_at > $2, false)
+		from subjective_checkins where date between $3 and $1 and status in ('answered','late_answered')
+		and answer <> '' order by date desc`, date, at, subtractDays(date, 3))
+	if err != nil {
+		return m, fmt.Errorf("day facts: answers: %w", err)
+	}
+	answers, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a dayfacts.Answer, err error) {
+		return a, r.Scan(&a.DaysAgo, &a.Answer, &a.Later)
+	})
+	if err != nil {
+		return m, fmt.Errorf("day facts: answers: %w", err)
+	}
+	for _, a := range answers {
+		if !a.Later {
+			m.Answers = append(m.Answers, a)
+		} else if a.DaysAgo == 0 && (a.Answer == "sick" || a.Answer == "meh") {
+			// The stored conclusion already knows this answer.
+			m.Hindsight = true
+		}
+	}
+	if m.Workouts, err = s.workoutsBefore(ctx, date, at); err != nil {
+		return m, fmt.Errorf("day facts: workouts: %w", err)
+	}
+	return m, nil
+}
+
+func (s *DB) rankedFacts(ctx context.Context, date string, hour int, partial bool) ([]dayfacts.Fact, error) {
+	window := "date between " + sqlTextLiteral(subtractDays(date, dayFactsWindowDays)) + " and " + sqlTextLiteral(date)
+	asked := fmt.Sprintf("(select %s as date, %d as hour, %t as night_partial)", sqlTextLiteral(date), hour, partial)
+	// A running hour is not finished, so every date is read at the last full one,
+	// at most three hours old, like the conclusion.
+	series := fmt.Sprintf(`(select 'sleep' as metric, date, sleep_hours::float8 as value from grid_daily_nights where %[1]s
+		union all select 'recovery', date, display_score::float8 from grid_daily_readiness where %[1]s
+		union all select 'night_hr', date, night_hr::float8 from grid_daily_readiness where %[1]s
+		union all select 'night_hrv', date, night_hrv::float8 from grid_daily_readiness where %[1]s
+		union all select * from (select distinct on (x.metric, c.date) x.metric, c.date, x.value
+			from grid_hourly_composites c cross join lateral (values
+				('steps', c.steps_so_far::float8), ('load', c.load_pct::float8), ('energy', c.energy_bank::float8)) x(metric, value)
+			where c.%[1]s and c.local_hour between %[2]d and %[3]d and x.value is not null
+			order by x.metric, c.date, c.local_hour desc) h)`, window, hour-3, hour-1)
+	rows, err := s.pool.Query(ctx, `select metric, value, usual, norm_days, worse, days_highest, days_lowest,
+		week, week_before, coalesce(held,''), importance, notable, week_importance from (`+dbtmetrics.DayFactsSQL(asked, series)+`) f
+		order by importance desc, week_importance desc, metric`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (f dayfacts.Fact, err error) {
+		return f, r.Scan(&f.Metric, &f.Value, &f.Usual, &f.NormDays, &f.Worse, &f.DaysHighest, &f.DaysLowest,
+			&f.Week, &f.WeekBefore, &f.Held, &f.Importance, &f.Notable, &f.WeekImportance)
+	})
+}
+
+// workoutsBefore lists the workouts of the date finished by at, each with the mean
+// of up to five earlier ones of the same type (at least three).
+func (s *DB) workoutsBefore(ctx context.Context, date string, at time.Time) ([]dayfacts.Workout, error) {
+	rows, err := s.pool.Query(ctx, `select w.name, w.duration_sec/60, w.avg_hr_bpm, w.distance_km, p.minutes, p.hr
+		from workouts w left join lateral (
+			select avg(e.duration_sec)/60 as minutes, avg(e.avg_hr_bpm) as hr from (
+				select duration_sec, avg_hr_bpm from workouts e where e.name = w.name and e.start_time < w.start_time
+				and e.start_time > w.start_time - interval '180 days' and e.duration_sec > 0
+				order by e.start_time desc limit 5) e having count(*) >= 3
+		) p on true
+		where w.end_time > w.start_time and w.duration_sec > 0 and w.end_time <= $2
+			and to_char(w.start_time at time zone $3,'YYYY-MM-DD') = $1
+		order by w.start_time`, date, at, at.Location().String())
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (w dayfacts.Workout, err error) {
+		return w, r.Scan(&w.Name, &w.Minutes, &w.HR, &w.KM, &w.UsualMinutes, &w.UsualHR)
+	})
+	return slices.Clip(list), err
+}

@@ -271,3 +271,13 @@ func SleepDaySQL(picks, nights, points, first, last, tz string) string {
 		"{{ first }}", first, "{{ last }}", last, "{{ tz }}", tz, "{{ step_instant('p.date') }}", StepInstantSQL("p.date")).
 		Replace(macroBody(stripJinjaComments(sleepDayMacro)))
 }
+
+//go:embed macros/day_facts_v1.sql
+var dayFactsMacro string
+
+// DayFactsSQL renders what stands out at one hour of a day (rule 1). The inputs
+// are described in the macro.
+func DayFactsSQL(asked, series string) string {
+	return strings.NewReplacer("{{ asked }}", asked, "{{ series }}", series).
+		Replace(macroBody(stripJinjaComments(dayFactsMacro)))
+}
