@@ -33,6 +33,12 @@ Commands:
                           server at DSN, run those shards in parallel and
                           report per-shard result and time (SPEC: "all",
                           "3" or "0,1,4-5")
+                          --tests FILE keeps only the tests named in FILE, one
+                          per line, or all of them when it says "all"
+  choose --tests FILE     print the CI outputs for that choice: tests= and
+                          jobs=, with no more work per job than in a full run.
+                          A choice of over half the work becomes "all": then
+                          main need not repeat it
   durations FILE...       merge shard .durations.tsv files (or verbose logs)
                           into the durations file
 """
@@ -41,6 +47,8 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import json
+import math
 import os
 import re
 import subprocess
@@ -203,6 +211,35 @@ def plan(n: int, tests: list[str] | None = None) -> list[Shard]:
     return shards
 
 
+FULL_JOBS = 8  # CI jobs of a full run
+
+
+def chosen_tests(path: Path | None) -> list[str] | None:
+    names = path.read_text().split() if path else ["all"]
+    if names == ["all"]:
+        return None
+    unknown = sorted(set(names) - set(go_list()))
+    if unknown:
+        die(f"not tests of the package: {unknown[:10]}")
+    return sorted(set(names))
+
+
+def cmd_choose(path: Path) -> int:
+    names = path.read_text().split()
+    jobs = FULL_JOBS
+    if names != ["all"]:
+        durations = load_durations()
+        mine = sum(durations.get(it.key, DEFAULT_SECONDS) for it in work_items(names))
+        share = mine / max(sum(durations.values()), 1.0)
+        if share > 0.5:
+            names = ["all"]
+        else:
+            jobs = max(1, math.ceil(share * FULL_JOBS))
+    print(f"tests={' '.join(names)}")
+    print(f"jobs={json.dumps(list(range(jobs)))}")
+    return 0
+
+
 def regex_for(names: list[str]) -> str:
     return "^(" + "|".join(re.escape(n) for n in names) + ")$"
 
@@ -350,8 +387,8 @@ def run_shard(binary: Path, shard: Shard, dsn: str, out_dir: Path) -> Result:
                   len(shard.whole) + len(shard.units), failed)
 
 
-def cmd_run(n: int, spec: str, dsn: str, out_dir: Path, keep: bool) -> int:
-    shards = plan(n)
+def cmd_run(n: int, spec: str, dsn: str, out_dir: Path, keep: bool, tests: Path | None = None) -> int:
+    shards = plan(n, chosen_tests(tests))
     picked = [shards[i] for i in parse_spec(spec, n)]
     # The binary runs from the package directory: keep every path absolute.
     out_dir = out_dir.resolve()
@@ -450,7 +487,9 @@ def main() -> int:
     r.add_argument("--dsn", required=True, help="postgres:// URL of a disposable server; needs CREATE DATABASE")
     r.add_argument("--shards", default="all")
     r.add_argument("--out", type=Path, default=None)
+    r.add_argument("--tests", type=Path, default=None)
     r.add_argument("--keep", action="store_true", help="keep the shard databases")
+    sub.add_parser("choose").add_argument("--tests", type=Path, required=True)
     r = sub.add_parser("durations")
     r.add_argument("files", type=Path, nargs="+")
     a = p.parse_args()
@@ -467,7 +506,9 @@ def main() -> int:
         return cmd_check(a.n)
     if a.cmd == "run":
         out = a.out or Path(tempfile.mkdtemp(prefix="storage-shards-"))
-        return cmd_run(a.n, a.shards, a.dsn, out, a.keep)
+        return cmd_run(a.n, a.shards, a.dsn, out, a.keep, a.tests)
+    if a.cmd == "choose":
+        return cmd_choose(a.tests)
     if a.cmd == "durations":
         return cmd_durations(a.files)
     return 2
