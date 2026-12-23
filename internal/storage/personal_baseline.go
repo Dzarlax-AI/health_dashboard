@@ -186,7 +186,7 @@ func (s *DB) evaluatePersonalBaseline(ctx context.Context, date string, channel 
 		return PersonalBaselineResult{State: CalibrationCold}, false, nil
 	}
 	if channel == ChannelHRAwake {
-		// A grid pass reads each awake window once (stage 6д).
+		// A grid pass reads each awake window once (stage 6d).
 		starts, ends := sourceArgs[0].([]string), sourceArgs[1].([]string)
 		if memo, memoArgs, ok, err := s.awakeBaselineFromWindows(ctx, starts, ends); err != nil {
 			return PersonalBaselineResult{}, false, err

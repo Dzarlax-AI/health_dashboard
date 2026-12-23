@@ -1,410 +1,410 @@
-# План исправлений по научному аудиту
+# Remediation plan from the science audit
 
-**Редакция 3 · Этапы 0–3 выполнены; этапы 4–5 частично (ночные пульс и ВСР в readiness v5, правдоподобность и неполный день); этап 6 выполнен (Energy 6, отложенное — в §10); этап 7 — четыре пункта (остальное в бэклоге) · Следующий по порядку владельца 2026-12-11**
+**Revision 3 · Stages 0–3 done; stages 4–5 partly (night heart rate and HRV in readiness v5, plausibility and incomplete day); stage 6 done (Energy 6, deferred items in §10); stage 7 — four items (the rest in the backlog) · Next in the owner's order 2026-12-11**
 
-Основание: [сводка аудита](../science-audit/SUMMARY.md), шесть доменных отчётов (Fable), проверка по коду и литературе (Opus), [ревью Codex](../science-audit/review-codex.md). Ссылки вида `sleep #32`, `illness M18`, `hrv P5`, `baselines F15` указывают на пункт отчёта в `docs/science-audit/`.
+Basis: [audit summary](../science-audit/SUMMARY.md), six domain reports (Fable), verification against the code and literature (Opus), [Codex review](../science-audit/review-codex.md). References such as `sleep #32`, `illness M18`, `hrv P5`, `baselines F15` point to an item of a report in `docs/science-audit/`.
 
-**Что изменилось во 2-й редакции.** Редакция 1 давала 29 развилок «A — Fable / B — Codex». Её проверили обе стороны (Codex: REVISE; Fable: «около трети развилок мнимые»). Найдено:
-- часть вариантов A собрана из сводки, а не из отчётов, и расходилась с отчётами;
-- в шести местах вариант B был дописан автором плана, а не взят у Codex (D-3, D-17, D-20, D-23, D-25, D-27);
-- развилки D-10 и D-27 вообще не были развилками.
+**What changed in revision 2.** Revision 1 had 29 forks "A — Fable / B — Codex". Both sides checked it (Codex: REVISE; Fable: "about a third of the forks are imaginary"). Found:
+- some of the A variants were assembled from the summary rather than the reports, and disagreed with the reports;
+- in six places variant B had been written by the plan's author rather than taken from Codex (D-3, D-17, D-20, D-23, D-25, D-27);
+- forks D-10 and D-27 were not forks at all.
 
-**Что изменилось в 3-й редакции.** Владелец подтвердил пакет §4 целиком и выбрал по шести развилкам §5. Добавлено требование владельца о пользователях с разной дисциплиной записи и синхронизации (правило 7 в §1, §5a); правило покрытия в пункте 2.1 ослаблено под него.
+**What changed in revision 3.** The owner confirmed the whole §4 package and chose on the six forks of §5. The owner's requirement about users with different recording and syncing discipline was added (rule 7 in §1, §5a); the coverage rule in item 2.1 was relaxed to suit it.
 
-После ревью обе стороны дали рекомендацию по каждой развилке. По 23 из 29 они совпали; эти решения вынесены в §4 как согласованные и ждут одного общего подтверждения владельца. Открытыми остаются 6 развилок (§5). Кроме того, переделан стенд (§3), добавлены зависимости выпуска (§7), предпосылки отката (§8) и около 30 пропущенных пунктов (§6).
+After the review both sides gave a recommendation on every fork. On 23 of 29 they matched; these decisions are moved to §4 as approved and await one common confirmation from the owner. Still open are 6 forks (§5). In addition, the test bench was redone (§3), release dependencies (§7), rollback prerequisites (§8) and about 30 missed items (§6) were added.
 
-## 1. Цель, рамки, правила
+## 1. Goal, scope, rules
 
-**Цель.** Убрать из расчётов найденные ошибки так, чтобы каждое число и совет опирались на сопоставимые измерения, а пропуск данных никогда не выглядел как ухудшение.
+**Goal.** Remove the found errors from the calculations so that every number and piece of advice rests on comparable measurements, and a data gap never looks like a deterioration.
 
-**В рамках:** формулы dbt и Go из аудита; документация (`SCORING.md`, `ENERGY_BANK.md`, `STRESS_MEASUREMENT.md`, `CLAUDE.md`/`AGENTS.md`); удаление legacy-путей; тексты, которые обещают больше доказанного.
+**In scope:** the dbt and Go formulas from the audit; documentation (`SCORING.md`, `ENERGY_BANK.md`, `STRESS_MEASUREMENT.md`, `CLAUDE.md`/`AGENTS.md`); removal of legacy paths; texts that promise more than has been proven.
 
-**Вне рамок:** новые функции; RMSSD из сырых интервалов (`hrv P12`, нужен релиз iOS — отдельный план); включение `illness_signal` и `HEALTH_INSIGHT_PHRASING_ENABLED`.
+**Out of scope:** new features; RMSSD from raw intervals (`hrv P12`, needs an iOS release — a separate plan); enabling `illness_signal` and `HEALTH_INSIGHT_PHRASING_ENABLED`.
 
-**Правила для каждого пункта:**
-1. Формула меняется только после решения владельца (по §4 — одним подтверждением пакета, по §5 — по каждой развилке).
-2. Изменение формулы: новая версия (`formula_version` / `policy_rev` / `ScoreVersion`), запись в `docs/CALCULATION_UPDATES.md`, блок «на чём основано» в объяснении, пересчёт истории.
-3. Согласие на полный пересчёт на проде берётся **до деплоя** изменения: смена расчётной идентичности может запустить пересчёт уже при старте backend (§8). Локальный пересчёт копии — без согласования.
-4. Правило «последнее значение с датой, никогда 0 или среднее» действует во всех новых путях; старое значение показывается с датой, но не передаётся в совет как сегодняшнее.
-5. Расчёты остаются в dbt; Go читает и форматирует. Пункты, живущие в Go (`quality_audit.go`, `personal_baseline.go`, `stress_validation.go`), исправляются на месте или переезжают в dbt по ходу работ.
-7. **Неровная запись не наказывается** (требование владельца, 2026-12-08). Пользователи по-разному носят часы и синхронизируют телефон: кто-то снимает часы на ночь, кто-то синхронизирует раз в несколько дней. Пропуск ночи, пропуск дня или поздняя синхронизация не должны ухудшать оценку, совет или долг, не должны вызывать тревог и не должны надолго оставлять экран пустым. Подробности — §5a; каждое изменение проверяется прогоном с прореживанием (§3).
-6. **Малое n честно.** У владельца 34 check-in и один размеченный эпизод болезни (`baselines F33`). Чувствительность и PPV на этих данных не оцениваются; стенд ограничивает только частоту тревог и задержку. Многие решения принимаются по априорным доводам и литературе, и это пишется в `CALCULATION_UPDATES.md` прямо.
+**Rules for every item:**
+1. A formula changes only after the owner's decision (for §4, one confirmation of the package; for §5, for each fork).
+2. A formula change: a new version (`formula_version` / `policy_rev` / `ScoreVersion`), an entry in `docs/CALCULATION_UPDATES.md`, a "what it is based on" block in the explanation, a recompute of history.
+3. Consent to a full recompute on prod is taken **before deploying** the change: a change of the calculation identity may start a recompute already at backend startup (§8). A local recompute of the copy needs no approval.
+4. The rule "latest value with its date, never 0 or an average" applies on all new paths; an old value is shown with its date but is not passed into advice as today's.
+5. Calculations stay in dbt; Go reads and formats. Items living in Go (`quality_audit.go`, `personal_baseline.go`, `stress_validation.go`) are fixed in place or move to dbt along the way.
+7. **Uneven recording is not penalised** (the owner's requirement, 2026-12-08). Users wear the watch and sync the phone differently: some take the watch off at night, some sync once every few days. A missed night, a missed day or a late sync must not worsen a score, advice or debt, must not cause alarms and must not leave the screen empty for long. Details in §5a; every change is checked by a thinning run (§3).
+6. **Be honest about small n.** The owner has 34 check-ins and one labelled illness episode (`baselines F33`). Sensitivity and PPV are not assessed on this data; the test bench only bounds the alarm frequency and the delay. Many decisions are taken on a priori arguments and the literature, and `CALCULATION_UPDATES.md` says so plainly.
 
-## 2. Признано обеими сторонами (без развилок)
+## 2. Accepted by both sides (no forks)
 
-- Основа остаётся: медиана и MAD×1,4826, окно 30 дней без сегодняшнего дня, правило «два дня подряд», сброс баз по эпохам источника, приоритет Apple Watch над RingConn, порог сна 7 ч, формула SRI, NULL вместо 0, нет единого балла стресса, недиагностические тексты.
-- Модельные цифры аудита («33 %», «65 %», «60–90 %», «10–14 ложных дней») — гипотезы; в `CALCULATION_UPDATES.md` как обоснование не используются.
-- Опровергнуто: «совет отбоя даёт на 20–45 мин меньше» для основного пути. Основной путь вычитает запас и округляет (`worker_insight_decisions_v3.sql:119–128`); запасная ветка Go — нет (`internal/insight/present.go:84–94`). Остаточный недобор по оценке Fable ≈ 19 мин — измеряется, не вводится.
-- Подтверждены по коду: пропуск измерения ограничивает готовность 65, нулевой суммарный вес даёт 70 (`readiness_score_v1.sql`); правило «2 категории 2 ночи» считает категории по датам раздельно (`insight_candidates_v1.sql:14–24`).
+- The basis stays: median and MAD×1.4826, a 30-day window without today, the "two days in a row" rule, resetting baselines by source epochs, Apple Watch priority over RingConn, the 7 h sleep threshold, the SRI formula, NULL instead of 0, no single stress score, non-diagnostic texts.
+- The audit's model figures ("33 %", "65 %", "60–90 %", "10–14 false days") are hypotheses; they are not used as justification in `CALCULATION_UPDATES.md`.
+- Refuted: "bedtime advice gives 20–45 min less" for the main path. The main path subtracts the buffer and rounds (`worker_insight_decisions_v3.sql:119–128`); the Go fallback branch does not (`internal/insight/present.go:84–94`). The remaining shortfall, by Fable's estimate ≈ 19 min, is measured, not introduced.
+- Confirmed by the code: a measurement gap caps readiness at 65, a zero total weight gives 70 (`readiness_score_v1.sql`); the "2 categories 2 nights" rule counts categories by date separately (`insight_candidates_v1.sql:14–24`).
 
-## 3. Этап 0 — стенд (только чтение)
+## 3. Stage 0 — test bench (read-only)
 
-**Решено ревью (D-1 = C, D-2 = B):** вопросы из раздела 4 отчётов Fable прогоняются на хронологическом стенде Codex. Для каждого вопроса **заранее** фиксируются одна первичная метрика, период и критерий. Данные — профиль владельца; другие профили — только по отдельному разрешению, с расчётом внутри профиля и агрегированным результатом. Критерий «знак у 4 из 5 профилей» не используется: при случайном знаке он выпадает в 19 % случаев.
+**Decided by the review (D-1 = C, D-2 = B):** the questions from section 4 of the Fable reports are run on Codex's chronological test bench. For each question one primary metric, a period and a criterion are fixed **in advance**. The data is the owner's profile; other profiles only with separate permission, computed within the profile and with an aggregated result. The criterion "sign in 4 of 5 profiles" is not used: with a random sign it comes up in 19 % of cases.
 
-**Ограничения реконструкции «на утро» (найдены обоими ревью):**
-- `metric_points.received_at` перезаписывается при повторной отправке точки (`internal/storage/db.go:667–676`) и равен времени импорта для XML-истории (`import_run.go:592`). Фильтр `received_at ≤ 09:00` теряет точки, которые утром уже были, и не восстанавливает перезаписанные значения.
-- Момент решения — не фиксированные 09:00, а фактическое время утреннего решения (из `report_history`/`notification_deliveries`).
-- Честный срез возможен только за период живого приёма. Стенд показывает долю реконструируемых утр и границу периода; импортированная задним числом история используется только для ретроспективного сравнения.
-- Метки `suspect` уже применены к истории. Замеры разброса и автокорреляции сначала делаются на копии с восстановленным состоянием «до чистки» (`quality='suspect'` → `ok` в копии).
+**Limits of the "as of the morning" reconstruction (found by both reviews):**
+- `metric_points.received_at` is overwritten when a point is resent (`internal/storage/db.go:667–676`) and equals the time of import for XML history (`import_run.go:592`). A filter `received_at ≤ 09:00` loses points that were already there in the morning and does not restore overwritten values.
+- The decision moment is not a fixed 09:00 but the actual time of the morning decision (from `report_history`/`notification_deliveries`).
+- An honest slice is possible only for the period of live ingestion. The test bench shows the share of reconstructible mornings and the period boundary; history imported retroactively is used only for retrospective comparison.
+- The `suspect` marks are already applied to history. Spread and autocorrelation measurements are first done on a copy with the "before cleanup" state restored (`quality='suspect'` → `ok` in the copy).
 
-**Методика:**
-- Блоки последовательных дней не короче 7 (автокорреляция); отложенный период разбит по эпохам устройств, иначе смена часов смешается с эффектом варианта.
-- Финальный отложенный отрезок трогается один раз, после выбора всех вариантов (29 решений на одном профиле иначе «сожгут» его).
-- «Дни с изменённым советом» считаются с направлением (строже/мягче, к болезни/от неё). Метрика без направления поощряет статус-кво.
-- Replay не публикует inbox/APNs и не перезаписывает показанные отчёты.
+**Method:**
+- Blocks of consecutive days of at least 7 (autocorrelation); the held-out period is split by device epochs, otherwise a change of watch gets mixed with the effect of the variant.
+- The final held-out segment is touched once, after all variants are chosen (29 decisions on one profile would otherwise "burn" it).
+- "Days with changed advice" are counted with direction (stricter/softer, toward illness/away from it). A metric without direction favours the status quo.
+- Replay does not publish inbox/APNs and does not overwrite reports already shown.
 
-**Работы:**
-1. Снимок истории (`scripts/bench/`), локально, не в git; копия «до чистки».
-2. Режим расчёта «на момент решения D» по сохранённым снимкам входов и воспроизводимым событиям.
-3. Отчёт «до/после»: видимые значения, флаги, вердикты Energy, ограничения readiness, сообщения; эпизоды, задержка, дни с изменённым советом по направлению.
-4. Первые замеры: совпадение `suspect` с отметками болезни и соседними замерами; автокорреляция ночных HRV/RHR/дыхания; доля «вне обычного» и вердиктов Energy по часам; ночи с двумя источниками HRV и смесь SDNN/RMSSD по метаданным; эпизоды «2 категории 2 ночи» с разными категориями; ночи со структурным нулём awake; доля `display_bank = 0` и скачок утреннего банка при опоздавших ккал; распределение сырой оценки readiness и оценки после ограничений.
+**Work:**
+1. A snapshot of history (`scripts/bench/`), locally, not in git; a "before cleanup" copy.
+2. A mode of calculation "as of decision moment D" from saved input snapshots and reproducible events.
+3. A "before/after" report: visible values, flags, Energy verdicts, readiness caps, messages; episodes, delay, days with changed advice by direction.
+4. First measurements: the match of `suspect` with illness marks and adjacent measurements; autocorrelation of night HRV/RHR/breathing; share of "out of usual" and Energy verdicts by hour; nights with two HRV sources and the SDNN/RMSSD mix by metadata; "2 categories 2 nights" episodes with different categories; nights with a structural zero of awake; share of `display_bank = 0` and the jump of the morning bank with late kcal; distribution of the raw readiness score and of the score after caps.
 
-**Этап 2 (детерминированные ошибки) не ждёт стенда:** достаточно отчёта «до/после» на копии.
+**Stage 2 (deterministic errors) does not wait for the test bench:** a "before/after" report on the copy is enough.
 
-## 4. Решения, согласованные обоими ревью (подтверждены владельцем пакетом 2026-12-08)
+## 4. Decisions approved by both reviews (confirmed by the owner as a package on 2026-12-08)
 
-| ID | Решение | Основание |
+| ID | Decision | Basis |
 |---|---|---|
-| D-0 | Порядок: пропуск≠0 → разделение 3σ → одно сопоставимое наблюдение → базы и выбор оценщика, затем пороги → Energy | Fable сменил позицию: пропуск = 0 — ошибка без порогов; состав базы зависит от чистки |
-| D-1 | Вопросы Fable на хронологическом стенде с заранее заданной метрикой | §3 |
-| D-2 | Данные владельца; другие профили — по отдельному разрешению | §3 |
-| D-4 | Развести достоверность измерения, необычность и допуск; необычное не исключать ни из сигнала, ни из базы; артефакты — по контексту (соседние замеры, смена прибора). Базу перевести на медиану/MAD одновременно (`illness M2`): медиана терпит загрязнение, mean/SD — нет | `baselines F29` первым вариантом предлагал отключить автоматическую чистку — совпадает с B |
-| D-5 | Точки внутри интервалов сна по моментам времени (не текстовым локальным часам); температура — своё окно; запасное окно HRV 23–09 помечается как запасное | Совпадает с `hrv P1`, `stress §3.13`, `baselines F6`; «полдень–полдень» — только присвоение даты |
-| D-6 | Наблюдение и база строятся одинаково внутри когорты «источник + эпоха + метод»; SDNN и RMSSD в одном среднем запрещены; неизвестный метод — отдельно; перед этим проверить смесь по метаданным | Равный вес часов допустим, но теряет смысл после ночной медианы |
-| D-8 | `week_shift`: сначала покрытие, затем варианты на блоках дат; без SE/√7 (предполагает независимость); тексты по направлению; запасной вариант Fable — убрать `week_shift` из текстов о болезни или «N ночей подряд» | Fable сменил позицию |
-| D-9 | `max_jump`: показывать скачок сразу с пометкой «требует подтверждения», совет не усиливать; подтверждение — соседний канал той же ночи (`illness M18`) или следующий день (`baselines F10`) | Варианты дополняют друг друга |
-| D-10 | Показывать категории за каждую из двух ночей; пересечение категорий вводить, только если стенд покажет шум | Не была развилкой: оба варианта — Codex |
-| D-11 | Порог показа (1,5), порог неблагоприятного статуса (2,0, `baselines F7`) и положительный тренд (`max(1·SD, min_delta)`, F14) — три отдельных решения на стенде | |
-| D-12 | Запасную ветку Go привести к основной политике (`buffer_min`, `round_min`), проверить округление около полуночи; новую формулу не вводить | Fable сменил «ошибка» на «измерить» |
-| D-14 | Утренний совет Energy — по утренней ёмкости (банк после сна до расхода); остаток дня показывать отдельно как прогресс; процентили выбирать после стенда и после D-13/D-16/D-23 | Сравнение «тот же час» отражает расход за день, а не восстановление |
-| D-15 | HRV-ворота Energy: не переносить 7-дневный протокол бегунов; на стенде измерить вклад и задержку; `push_hard` по высокому HRV убрать — источник его не поддерживает (`verification-literature` (c) п. 4) | Fable сменил позицию |
-| D-16 | Стадии сна остаются в описании; влияние на советы, Energy (`structure_factor`) и баллы секции снимается согласованно | Fable сменил позицию: личный p10 шумной оценки штрафует 10 % ночей по построению; `load #4` допускал «убрать» |
-| D-18 | SRI — только описание; ни 75, ни 80 пока не меняют оценку | Fable сменил позицию |
-| D-19 | ln SDNN — только если лучше на отложенных датах одного метода; пол разброса сделать относительным и менять вместе со шкалой | Fable сменил позицию |
-| D-20 | Веса readiness не трогать до сравнения с равными весами и проверки двойного вклада сна и HRV | При 1–5 профилях веса не оцениваются |
-| D-21 | Полосы readiness: сначала измерить распределения сырой оценки и оценки после ограничений; личные квантили не вводить (задают долю `low` конструкцией) | Fable сменил позицию |
-| D-22 | Acute Risk: распространённость метки, качество прогноза и влияние на совет — разные величины; оценка на неперекрывающихся окнах или блочным бутстрэпом | |
-| D-23 | α Energy: сначала измерить нули, запоздалые ккал, вырождение полос; затем тест нормировки `alpha_factor = 500 / median_56d(kcal)`, clamp [0,4; 2,0] (`load #5`), с проверкой нулевой медианы и первых 56 дней | В ред. 1 clamp ошибочно относился к `drain` |
-| D-24 | Цикл: только по добровольным отметкам `menstrual_cycle_start` и при повторяемом эффекте внутри профиля; база по тем же дням цикла (`illness M9`); пол температурного порога 0,4 / 0,8 °C ввести независимо от цикла | «Подавления канала» у Fable не было |
-| D-27 | Сейчас переименовать дневные флаги в «пульс выше обычного», без утверждения причины; фильтр движения, времени суток и покрытия — потом, решая судьбу каждого флага отдельно (`stress §3.7`, §3.8) | Не была развилкой |
-| D-28 | MCP-аномалии: для «отклонения от прежней нормы» — только прошлые даты (30 дней, медиана/MAD, минимум 14, порог 2,5–3 по `baselines F24`); ретроспективный внутривыборочный режим — только с подписью и минимумом n (max\|z\| = √(n−1)) | |
+| D-0 | Order: gap≠0 → splitting 3σ → one comparable observation → baselines and estimator choice, then thresholds → Energy | Fable changed position: gap = 0 is an error without thresholds; the composition of the baseline depends on the cleanup |
+| D-1 | Fable's questions on the chronological test bench with a metric set in advance | §3 |
+| D-2 | The owner's data; other profiles only with separate permission | §3 |
+| D-4 | Separate measurement validity, unusualness and tolerance; do not exclude the unusual either from the signal or from the baseline; artifacts by context (adjacent measurements, device change). Move the baseline to median/MAD at the same time (`illness M2`): the median tolerates contamination, mean/SD does not | `baselines F29` proposed as its first option to turn off the automatic cleanup — matches B |
+| D-5 | Points inside sleep intervals by instants (not by text local hours); temperature has its own window; the 23–09 HRV fallback window is marked as a fallback | Matches `hrv P1`, `stress §3.13`, `baselines F6`; "noon to noon" is only date assignment |
+| D-6 | Observation and baseline are built the same way inside the cohort "source + epoch + method"; SDNN and RMSSD in one average are forbidden; unknown method separately; before this, check the mix by metadata | Equal weighting of hours is acceptable but loses its meaning after the night median |
+| D-8 | `week_shift`: coverage first, then variants on date blocks; without SE/√7 (assumes independence); texts by direction; Fable's fallback is to remove `week_shift` from the illness texts or "N nights in a row" | Fable changed position |
+| D-9 | `max_jump`: show the jump at once marked "needs confirmation", do not strengthen advice; confirmation is the adjacent channel of the same night (`illness M18`) or the next day (`baselines F10`) | The variants complement each other |
+| D-10 | Show the categories for each of the two nights; introduce intersection of categories only if the test bench shows noise | Was not a fork: both variants are Codex's |
+| D-11 | The display threshold (1.5), the unfavourable status threshold (2.0, `baselines F7`) and the positive trend (`max(1·SD, min_delta)`, F14) are three separate decisions on the test bench | |
+| D-12 | Bring the Go fallback branch to the main policy (`buffer_min`, `round_min`), check rounding around midnight; do not introduce a new formula | Fable changed "error" to "measure" |
+| D-14 | Morning Energy advice by morning capacity (bank after sleep before drain); show the rest of the day separately as progress; choose percentiles after the test bench and after D-13/D-16/D-23 | The "same hour" comparison reflects the day's drain, not Recovery |
+| D-15 | Energy HRV gates: do not transfer the runners' 7-day protocol; measure contribution and delay on the test bench; remove `push_hard` on high HRV — the source does not support it (`verification-literature` (c) item 4) | Fable changed position |
+| D-16 | Sleep stages stay in the description; their influence on advice, Energy (`structure_factor`) and section points is removed consistently | Fable changed position: a personal p10 of a noisy score penalises 10 % of nights by construction; `load #4` allowed "remove" |
+| D-18 | SRI is description only; neither 75 nor 80 change the score for now | Fable changed position |
+| D-19 | ln SDNN only if it is better on held-out dates of one method; make the spread floor relative and change it together with the scale | Fable changed position |
+| D-20 | Do not touch the readiness weights until the comparison with equal weights and the check of the double contribution of sleep and HRV | With 1–5 profiles the weights cannot be assessed |
+| D-21 | Readiness bands: first measure the distributions of the raw score and of the score after caps; do not introduce personal quantiles (they set the share of `low` by construction) | Fable changed position |
+| D-22 | Acute Risk: label prevalence, forecast quality and influence on advice are different quantities; evaluate on non-overlapping windows or with block bootstrap | |
+| D-23 | Energy α: first measure zeros, late kcal, band degeneration; then a test of the normalisation `alpha_factor = 500 / median_56d(kcal)`, clamp [0.4; 2.0] (`load #5`), with a check of a zero median and the first 56 days | In rev. 1 the clamp was wrongly applied to `drain` |
+| D-24 | Cycle: only from voluntary `menstrual_cycle_start` marks and with a repeatable effect inside the profile; baseline on the same cycle days (`illness M9`); introduce the temperature threshold floor of 0.4 / 0.8 °C independently of the cycle | Fable had no "channel suppression" |
+| D-27 | Now rename the daytime flags to "heart rate above usual", without asserting a cause; the filter for movement, time of day and coverage later, deciding the fate of each flag separately (`stress §3.7`, §3.8) | Was not a fork |
+| D-28 | MCP anomalies: for "deviation from the previous norm" only past dates (30 days, median/MAD, minimum 14, threshold 2.5–3 per `baselines F24`); the retrospective in-sample mode only with a caption and a minimum n (max\|z\| = √(n−1)) | |
 
-## 5. Развилки, решённые владельцем (2026-12-08)
+## 5. Forks decided by the owner (2026-12-08)
 
-Здесь рекомендации Codex и Fable после ревью разошлись. Владелец принял рекомендации лида:
+Here the recommendations of Codex and Fable differed after the review. The owner accepted the lead's recommendations:
 
-| ID | Решение | Почему |
+| ID | Decision | Why |
 |---|---|---|
-| D-3 | **Fable, с подписью.** Цель пользователя, иначе 7 ч. API отдаёт источник цели (`user` / `default`); клиенты пишут «цель 7 ч, по умолчанию» и предлагают задать свою | Без цели функция пропала бы у всех профилей, кроме владельца; 7 ч — популяционный минимум AASM/SRS, а не среднее по данным пользователя, поэтому правило 4 не нарушается |
-| D-7 | **Fable.** Базы меньше 7 разных дат запрещены сразу (состояние «база набирается»); 7 vs 14 — уточняется на стенде | Ограничение только убирает шумный вывод, неверного числа не даёт |
-| D-13 | **Codex.** Эффективность «неизвестно» (NULL) во всех потребителях, включая Energy. Energy в такую ночь считает восстановление без компонента эффективности (перенормировка) и показывает, что компонента нет | Подстановка личной медианы — это подстановка среднего вместо отсутствующего значения (правило 4) |
-| D-17 | **Fable.** Обрезка z сна до ±2,5 и потолок положительного вклада +1 — сразу (в этапе 2 как отдельная версия формулы); точные границы — уточняются на стенде | +15,75 балла от одного z — дефект усиления, не калибровка; обрезка стандартна и откатывается |
-| D-25 | **Codex.** Сначала разделить M5 и M6 и проверить их раздельно; роль канала — после | `illness_signal` выключен, срочности нет; по §7 изменения болезни всё равно включаются одним пакетом |
-| D-26 | **Fable.** `low` убрать из выдачи пользователю; внутри считать дальше, чтобы стенд его видел | При одном эпизоде стенд не откалибрует слабый уровень никогда; допустимое число ложных тревог — продуктовое решение |
+| D-3 | **Fable, with a caption.** The user's goal, otherwise 7 h. The API returns the goal source (`user` / `default`); clients write "7 h goal, by default" and offer to set your own | Without a goal the feature would disappear for all profiles except the owner; 7 h is the AASM/SRS population minimum, not an average of the user's data, so rule 4 is not violated |
+| D-7 | **Fable.** Baselines of fewer than 7 distinct dates are forbidden at once (state "baseline is building"); 7 vs 14 is refined on the test bench | The limit only removes a noisy conclusion, it gives no wrong number |
+| D-13 | **Codex.** Efficiency "unknown" (NULL) in all consumers, including Energy. On such a night Energy computes Recovery without the efficiency component (renormalisation) and shows that the component is missing | Substituting a personal median is substituting an average for a missing value (rule 4) |
+| D-17 | **Fable.** Clipping the sleep z to ±2.5 and a ceiling of +1 on the positive contribution — at once (in stage 2 as a separate formula version); exact bounds are refined on the test bench | +15.75 points from a single z is an amplification defect, not calibration; clipping is standard and can be rolled back |
+| D-25 | **Codex.** First separate M5 and M6 and check them separately; the channel's role after that | `illness_signal` is off, there is no urgency; per §7 the illness changes are enabled in one package anyway |
+| D-26 | **Fable.** Remove `low` from what the user is shown; keep computing it internally so that the test bench sees it | With one episode the test bench will never calibrate a weak level; the acceptable number of false alarms is a product decision |
 
-Исходные позиции сторон сохранены ниже для истории.
+The original positions of the sides are kept below for history.
 
-**D-3. Цель недельного долга сна, если пользователь не задал свою** (`sleep #32`).
-- **Codex:** только явная цель пользователя; без неё долг не считать, показывать покрытие и длительность. Популяционный минимум не задаёт личный долг.
-- **Fable:** цель пользователя, иначе 7 ч (AASM). Личная норма узаконивает хронический недосып.
-- Общее: цель умножается на число **пригодных измеренных ночей**, а не на 7.
+**D-3. The weekly sleep debt goal if the user has not set their own** (`sleep #32`).
+- **Codex:** only the user's explicit goal; without it do not compute debt, show coverage and duration. A population minimum does not set a personal debt.
+- **Fable:** the user's goal, otherwise 7 h (AASM). A personal norm legitimises chronic sleep deprivation.
+- Common: the goal is multiplied by the number of **usable measured nights**, not by 7.
 
-**D-7. Минимум базы до стенда.**
-- **Codex:** сравнить 2/7/14 разных дат на стенде с учётом покрытия и минимально значимой разницы; ничего не менять заранее.
-- **Fable:** форма та же, но базы меньше 7 дат запретить сразу: SD по двум точкам несостоятельна без всякого стенда. (Отчёты Fable между собой расходятся в числах: `illness M1` — 5/7/7, `baselines F3` и `stress §3.3` — 7/14/14.)
+**D-7. Baseline minimum before the test bench.**
+- **Codex:** compare 2/7/14 distinct dates on the test bench, taking into account coverage and the minimal meaningful difference; change nothing in advance.
+- **Fable:** the same form, but forbid baselines of fewer than 7 dates at once: an SD over two points is untenable without any test bench. (Fable's reports disagree with each other on the numbers: `illness M1` — 5/7/7, `baselines F3` and `stress §3.3` — 7/14/14.)
 
-**D-13. Ночь с нулём awake** (структурный ноль; `sleep #4` считает правило ошибкой, `load #3` — подтверждённым).
-- **Codex:** эффективность «неизвестно» (NULL) во всех потребителях; различать отсутствие наблюдения и явно записанный ноль.
-- **Fable:** NULL для показа и баллов сна; в Energy — личная медиана эффективности с флагом `imputed`, чтобы банк не терял восстановление.
+**D-13. A night with zero awake** (a structural zero; `sleep #4` considers the rule an error, `load #3` — supported).
+- **Codex:** efficiency "unknown" (NULL) in all consumers; distinguish the absence of an observation from an explicitly recorded zero.
+- **Fable:** NULL for display and sleep points; in Energy, the personal median of efficiency with an `imputed` flag so that the bank does not lose Recovery.
 
-**D-17. Z сна в readiness** (`sleep #14`).
-- **Codex:** обрезку z, пол MAD и потолок положительного z подобрать на стенде; отдельно проверить двойное включение сегодняшнего сна в оценку и тренд.
-- **Fable:** минимум базы — в этапе 5, но обрезку z до ±2,5 и потолок +1 ввести сразу: неограниченный z даёт до +15,75 балла.
+**D-17. Sleep z in readiness** (`sleep #14`).
+- **Codex:** fit the z clipping, MAD floor and positive z ceiling on the test bench; separately check the double inclusion of today's sleep in the score and the trend.
+- **Fable:** baseline minimum in stage 5, but introduce z clipping to ±2.5 and the +1 ceiling at once: an unbounded z gives up to +15.75 points.
 
-**D-25. SpO₂** (`illness M5` — ночное среднее, M6 — кластер низких чтений; в ред. 1 они были смешаны).
-- **Codex:** разделить M5 и M6, проверить ночное среднее и кластер раздельно, затем общий голос и влияние на `moderate`; роль канала решать после.
-- **Fable:** сразу понизить роль до `support` и перейти на долю ночных чтений < 90 % по приоритетному источнику (M6); для среднего — убрать абсолютную ветку 0,7 п.п. или требовать одновременно Δ ≥ 1,5 п.п. и z ≤ −2 (M5); пороги — со стенда.
+**D-25. SpO₂** (`illness M5` — night mean, M6 — cluster of low readings; in rev. 1 they were mixed up).
+- **Codex:** separate M5 and M6, check the night mean and the cluster separately, then the common voice and the effect on `moderate`; decide the channel's role after.
+- **Fable:** at once lower the role to `support` and move to the share of night readings < 90 % by the priority source (M6); for the mean, remove the absolute 0.7 pp branch or require Δ ≥ 1.5 pp and z ≤ −2 at the same time (M5); thresholds from the test bench.
 
-**D-26. Уровни болезни `low`/`moderate`/`high`.**
-- **Codex:** считать на стенде эпизоды, задержку и дни ограничения активности; дни без отметки — «неизвестно»; потом решать.
-- **Fable:** пороги — по стенду, но `low` убрать из выдачи сразу (в прогоне проекта `none` лишь 16–17 дней из 90); целевой бюджет — 6–8 дней `moderate` в год; первый день — наблюдение без ограничения.
+**D-26. Illness levels `low`/`moderate`/`high`.**
+- **Codex:** count episodes, delay and activity-restriction days on the test bench; days without a mark are "unknown"; decide later.
+- **Fable:** thresholds from the test bench, but remove `low` from output at once (in the project run `none` is only 16–17 days of 90); target budget 6–8 `moderate` days per year; the first day is observation without restriction.
 
-## 5a. Пользователи с разной дисциплиной записи (правило 7)
+## 5a. Users with different recording discipline (rule 7)
 
-**Типичные сценарии, на которые проверяется каждый этап:**
-- часы снимают на ночь 2–4 раза в неделю (зарядка, неудобство);
-- часы не носят днём, только ночью — или наоборот;
-- телефон синхронизируется раз в 1–3 дня, данные ночи приходят после утра;
-- перерыв на неделю и больше (отпуск, сломанные часы), затем возврат;
-- смена прибора (новая эпоха источника).
+**Typical scenarios each stage is checked against:**
+- the watch is taken off at night 2–4 times a week (charging, discomfort);
+- the watch is not worn during the day, only at night, or the reverse;
+- the phone syncs once every 1–3 days, night data arrives after the morning;
+- a break of a week or more (holiday, broken watch), then a return;
+- a device change (new source epoch).
 
-**Требования:**
-1. **Отсутствие ≠ плохой результат.** Пропущенная ночь не добавляет долг, не снижает готовность, не уменьшает восстановление Energy и не участвует в правиле «N дней подряд» как ухудшение. Пропуск не подтверждает и не сбрасывает серию: «два дня подряд» считается по соседним **измеренным** датам с разрывом не больше 3 дней; при большем разрыве серия начинается заново без тревоги.
-2. **Ответ вместо пустоты.** Нет сегодняшнего значения → последнее значение и его дата (правило 4). Вердикт или совет на старом значении явно помечается как устаревший и не формулируется как сегодняшний; через 3 дня без данных совет по этому сигналу не даётся, показывается только последнее значение с датой.
-3. **Покрытие вместо отказа.** Недельные и периодные величины считаются по измеренным дням и показывают покрытие («по 3 ночам из 7»). Порог «нет оценки» — минимальный для честного ответа, а не «почти каждый день»: для недельного долга — 3 пригодные ночи из 7 (а не 5).
-4. **Базы при редкой записи.** База строится по разным измеренным датам; если в 30-дневном окне меньше минимума (D-7), окно расширяется назад до набора минимума, но не дальше 90 дней и не через границу эпохи источника. Решение о расширении окна проверяется на стенде (прореживание ниже); до проверки действует 30 дней + «база набирается».
-5. **Поздняя синхронизация.** Данные, пришедшие позже, пересчитывают свою дату и зависимые величины; уже отправленные уведомления не повторяются, а утренний отчёт без данных за ночь не говорит о плохой ночи. Тревоги (болезнь, стресс) по дате, где данные ещё могут прийти, не отправляются: решение принимается после прихода данных или по истечении окна ожидания.
-6. **Возврат после перерыва.** После разрыва больше 14 дней первые дни — без тревог и без советов о «резком изменении» относительно старой базы, пока база не наберёт минимум свежих дат.
-7. **Никаких напоминаний-упрёков.** Пропуск данных не порождает отрицательных текстов («вы плохо спали», «восстановление низкое»); допустимо нейтральное «за ночь нет данных».
+**Requirements:**
+1. **Absence ≠ a bad result.** A missed night does not add debt, does not lower readiness, does not reduce Energy recovery and does not take part in an "N days in a row" rule as a deterioration. A gap neither confirms nor resets a series: "two days in a row" is counted over adjacent **measured** dates with a gap of no more than 3 days; with a larger gap the series starts anew without an alarm.
+2. **An answer instead of emptiness.** No value today → the latest value and its date (rule 4). A verdict or advice on an old value is explicitly marked as stale and is not worded as today's; after 3 days without data no advice is given on that signal, only the latest value with its date is shown.
+3. **Coverage instead of refusal.** Weekly and period quantities are computed over measured days and show coverage ("from 3 nights out of 7"). The "no score" threshold is the minimum for an honest answer, not "almost every day": for weekly debt, 3 usable nights out of 7 (not 5).
+4. **Baselines with sparse recording.** The baseline is built over distinct measured dates; if the 30-day window has fewer than the minimum (D-7), the window widens backwards until the minimum is gathered, but no further than 90 days and not across a source epoch boundary. The decision to widen the window is checked on the test bench (thinning below); until checked, 30 days + "baseline is building" applies.
+5. **Late sync.** Data that arrives later recalculates its date and dependent quantities; notifications already sent are not repeated, and a morning report without the night's data does not speak of a bad night. Alarms (illness, stress) for a date where data may still arrive are not sent: the decision is made after the data arrives or when the waiting window expires.
+6. **Return after a break.** After a gap of more than 14 days the first days have no alarms and no advice about a "sharp change" relative to the old baseline, until the baseline gathers the minimum of fresh dates.
+7. **No reproachful reminders.** A data gap produces no negative texts ("you slept badly", "Recovery is low"); a neutral "no data for the night" is acceptable.
 
-**Проверка — прогон с прореживанием (часть стенда §3).** На копии данных владельца:
-- удалить случайные 30 % и 50 % ночей; удалить все выходные; оставить через ночь;
-- сдвинуть приход данных на 1 и 3 дня (по `received_at` копии, не прода);
-- вставить перерыв 21 день.
+**Check — the thinning run (part of the §3 test bench).** On a copy of the owner's data:
+- remove a random 30 % and 50 % of nights; remove all weekends; keep every other night;
+- shift data arrival by 1 and 3 days (by `received_at` of the copy, not of prod);
+- insert a 21-day break.
 
-Метрики: доля дней с ответом (значение или последнее с датой), число смен совета против полного ряда, число тревог и ложных серий, сдвиг баз и долга. Заранее фиксируемый критерий: при прореживании не появляется ни одной тревоги или ухудшения, которых нет в полном ряде; доля дней с ответом не ниже 90 % при 30 % пропусков.
+Metrics: share of days with an answer (a value or the latest with its date), number of advice changes against the full series, number of alarms and false series, shift of baselines and debt. A criterion fixed in advance: thinning produces no alarm or deterioration that is absent in the full series; the share of days with an answer is at least 90 % with 30 % gaps.
 
-**Срез покрытия по профилям.** Чтобы проверить сценарии на реальных привычках, нужен агрегированный срез по всем профилям: ночей с данными в неделю, разрывы, задержка синхронизации — только счётчики, без значений измерений. По D-2 требует отдельного разрешения владельца.
+**Coverage slice by profiles.** To check the scenarios against real habits, an aggregated slice over all profiles is needed: nights with data per week, gaps, sync delay — counters only, without measurement values. Under D-2 it needs separate permission from the owner.
 
-## 6. Этапы и пункты
+## 6. Stages and items
 
-### Этап 1 — документация и тексты (сразу, отдельный PR)
+### Stage 1 — documentation and texts (at once, a separate PR)
 
-- `SCORING.md`: ссылки [1], [2], [6], [7]/[25], [8], [10], [18], [19], [20], [31], [33], [36], [37], [39]; [30] — цифра +5 уд/мин в источнике есть, но относится к пациентам с сердечной недостаточностью и недельному среднему (неприменимость, а не отсутствие); [18] проверена по аннотации; «Impellizzeri 2023»; формула готовности (z-модель 0,40/0,25/0,35, `70 + 15·Z`, перенормировка); пересып; текст про CV > 15 % (`hrv F19`, обоснование переписать: Plews 2012 против Esco 2025).
-- `CLAUDE.md` / `AGENTS.md`: раздел «Readiness Scoring».
-- `ENERGY_BANK.md`: критическое r = 0,361 при n = 30; убрать «переобучение невозможно»; медиана 21 дня, а не «all-time»; ACWR — «не поддержан как прогностическая основа»; методика автоподбора α (план v2.5, `load #21`) — пометить ошибочной; память банка ≈ 1 сутки.
-- `STRESS_MEASUREMENT.md`: Apple отдаёт SDNN; неточные атрибуции; шкала «|z| ≤ 1 / 1–2 / > 2».
-- `quality.go` и документы: пределы — пределы приёма данных прибора, не физиология.
-- Тексты: «риск», «болезнь», «валидировано», «стресс» — только где доказано; `recovery_debt` не называет причину (`stress §3.10`); текст Energy про стресс при выключенной β (`stress §3.16`); комментарий `labels.go:59` (`illness`).
+- `SCORING.md`: references [1], [2], [6], [7]/[25], [8], [10], [18], [19], [20], [31], [33], [36], [37], [39]; [30] — the +5 bpm figure is in the source but concerns heart failure patients and a weekly mean (inapplicable, not absent); [18] checked by abstract; "Impellizzeri 2023"; the readiness formula (z model 0.40/0.25/0.35, `70 + 15·Z`, renormalisation); oversleeping; the text on CV > 15 % (`hrv F19`, rewrite the justification: Plews 2012 against Esco 2025).
+- `CLAUDE.md` / `AGENTS.md`: the "Readiness Scoring" section.
+- `ENERGY_BANK.md`: the critical r = 0.361 at n = 30; remove "overfitting is impossible"; the 21-day median rather than "all-time"; ACWR — "not supported as a predictive basis"; mark the α auto-tuning method (plan v2.5, `load #21`) as erroneous; bank memory ≈ 1 day.
+- `STRESS_MEASUREMENT.md`: Apple exposes SDNN; inaccurate attributions; the scale "|z| ≤ 1 / 1–2 / > 2".
+- `quality.go` and the documents: the limits are limits of accepting device data, not physiology.
+- Texts: "risk", "illness", "validated", "stress" only where proven; `recovery_debt` does not name a cause (`stress §3.10`); the Energy text about stress with β off (`stress §3.16`); the comment `labels.go:59` (`illness`).
 
-### Этап 2 — пропуск не равен нулю (не ждёт стенда)
+### Stage 2 — a gap is not zero (does not wait for the test bench)
 
-| Пункт | Что меняем | Где |
+| Item | What we change | Where |
 |---|---|---|
-| 2.1 | Недельный долг: только ночи с известной длительностью (включая coarse), минимум 3 пригодные ночи из 7 (§5a п. 3), цель × число пригодных ночей; цель — пользователя или 7 ч с полем источника цели (D-3); покрытие отдаётся в ответе | `chip_recovery_sleep_v1.sql`, `chip_recovery_sleep_sql.go:47` |
-| 2.2 | Начало эпохи не создаёт долг (следует из 2.1) | там же |
-| 2.3 | MCP сравнение периодов: пустой A, B или оба → «нет данных»; измеренный ноль остаётся нулём; дни покрытия и среднее за день с данными; проверить типы полей для клиентов | `mcp_period_compare_v1.sql`, `mcpserver/tools.go:148–166` |
-| 2.4 | Готовность: пропуск не даёт ограничения 65 и «сырых 70»; при нехватке компонентов — «нет оценки» с последней оценкой и датой; ограничение по реально наблюдаемому сигналу сохраняется | `readiness_score_v1.sql:38–49,69–86` |
-| 2.5 | Ночь с нулём awake: эффективность NULL везде; Energy — восстановление без компонента эффективности (D-13) | `semantic_sleep_quality.sql`, `energy_bank_v3.sql` |
-| 2.6 | Знаменатель 8 ч в качестве сна и в восстановлении Energy (`sleep #6`, `load #2`): `min(1, total / need)`, need = цель или 7 ч (по D-3) | `semantic_sleep_quality.sql`, `energy_bank_v3.sql` |
-| 2.7 | Разные нижние границы длительности ночи 3 / 3,95 ч (`sleep #1`) — одна граница | sleep-макросы |
-| 2.8 | `NOW()` в UTC против локальной даты профиля (`illness M23` п. 6) | illness-макросы |
-| 2.9 | Z сна в readiness: обрезка ±2,5, потолок положительного вклада +1 (D-17) | `readiness_score_v1.sql` |
-| 2.10 | Пропущенная ночь не уменьшает восстановление Energy и не ломает серии (§5a п. 1); совет на устаревшем значении помечается, через 3 дня без данных не даётся (§5a п. 2) | `energy_bank_v3.sql`, insight-кандидаты |
+| 2.1 | Weekly debt: only nights with a known duration (coarse included), at least 3 usable nights out of 7 (§5a item 3), goal × number of usable nights; goal is the user's or 7 h with a goal source field (D-3); coverage returned in the response | `chip_recovery_sleep_v1.sql`, `chip_recovery_sleep_sql.go:47` |
+| 2.2 | The start of an epoch creates no debt (follows from 2.1) | same |
+| 2.3 | MCP period comparison: empty A, B or both → "no data"; a measured zero stays zero; coverage days and mean per day with data; check field types for clients | `mcp_period_compare_v1.sql`, `mcpserver/tools.go:148–166` |
+| 2.4 | Readiness: a gap gives no 65 cap and no "raw 70"; with insufficient components, "no score" with the latest score and date; a cap from an actually observed signal is kept | `readiness_score_v1.sql:38–49,69–86` |
+| 2.5 | A night with zero awake: efficiency NULL everywhere; Energy — Recovery without the efficiency component (D-13) | `semantic_sleep_quality.sql`, `energy_bank_v3.sql` |
+| 2.6 | The 8 h denominator in sleep quality and in Energy recovery (`sleep #6`, `load #2`): `min(1, total / need)`, need = goal or 7 h (per D-3) | `semantic_sleep_quality.sql`, `energy_bank_v3.sql` |
+| 2.7 | Different lower bounds of night duration 3 / 3.95 h (`sleep #1`) — one bound | sleep macros |
+| 2.8 | `NOW()` in UTC against the profile's local date (`illness M23` item 6) | illness macros |
+| 2.9 | Sleep z in readiness: clipping ±2.5, ceiling of +1 on the positive contribution (D-17) | `readiness_score_v1.sql` |
+| 2.10 | A missed night does not reduce Energy recovery and does not break series (§5a item 1); advice on a stale value is marked, after 3 days without data it is not given (§5a item 2) | `energy_bank_v3.sql`, insight candidates |
 
-Новые поля ответа (источник цели, покрытие, «устарело») — необязательные, по правилу кросс-репо контракта; клиенты форматируют, не считают.
+New response fields (goal source, coverage, "stale") are optional, per the cross-repo contract rule; clients format, they do not compute.
 
-### Этап 3 — разделение 3σ (D-4)
+### Stage 3 — splitting 3σ (D-4)
 
-- Пометка сравнивается с базой без самой точки, по одному источнику; повторный прогон воспроизводит ночные запуски по порядку.
-- Чистка задевает также `body_mass` и `vo2_max` — их правило решается тут же.
-- DST: следующий запуск — «03:00 местного времени следующего дня», а не +24 ч (`cmd/server/main.go:1399–1406`).
-- Пересмотр существующих меток — миграция данных с сохранением ключей изменённых строк (§8), отдельное «да».
+- A mark is compared with a baseline without the point itself, over one source; a repeat run reproduces the night runs in order.
+- The cleanup also touches `body_mass` and `vo2_max` — their rule is decided here.
+- DST: the next run is "03:00 local time of the next day", not +24 h (`cmd/server/main.go:1399–1406`).
+- Re-evaluating existing marks is a data migration with the keys of changed rows preserved (§8), a separate "yes".
 
-### Этап 4 — одно сопоставимое наблюдение за дату пробуждения (D-5, D-6)
+### Stage 4 — one comparable observation per wake date (D-5, D-6)
 
-- Одно наблюдение за дату на канал с полями источник, метод, покрытие, окно; одинаково для «сегодня» и базы; общий ряд для readiness, `illness_like`, `illness_suspicion`, Energy.
-- RHR утром — ночной пульс (`hrv P7`); суточный RHR Apple — история.
-- Один источник оценки на метрику вместо выбора между двумя (`illness M3`); прошлый и сегодняшний RHR для персистентности — одним путём (`illness M12`).
-- Минимум пульса за 5 минут зависит от плотности записи (`stress §3.1`) — оценка часа, не зависящая от частоты замеров.
-- **Шкала базы решается здесь, до этапа 5** (D-6 и D-19 меняют её; иначе два пересчёта и две версии).
+- One observation per date per channel with fields source, method, coverage, window; the same for "today" and the baseline; a common series for readiness, `illness_like`, `illness_suspicion`, Energy.
+- RHR in the morning is night heart rate (`hrv P7`); Apple's daily RHR is history.
+- One score source per metric instead of choosing between two (`illness M3`); past and today's RHR for persistence by one path (`illness M12`).
+- The 5-minute heart rate minimum depends on recording density (`stress §3.1`) — an hourly estimate that does not depend on measurement frequency.
+- **The baseline scale is decided here, before stage 5** (D-6 and D-19 change it; otherwise two recomputes and two versions).
 
-### Этап 4 — контракт (лид, 2026-12-11)
+### Stage 4 — contract (lead, 2026-12-11)
 
-**Что есть сейчас** (разведка по коду, 2026-12-11):
-- Ночной ряд v5 (`readiness_night_vitals_v1`): одно значение пульса и ВСР за дату пробуждения, с источником, эпохой и методом. Нигде не сохраняется. Go считает его на лету (`storage.readinessNights`, `readiness_night.go:43`) для readiness и пояснения.
-- `illness_suspicion`, пульс: два оценщика (ночной `baseline_hr_overnight` и дневной `rhr_avg` = пульс покоя Apple), лучший выбирается по ситуации (`illness_channels_v1.sql:50–56`, M3). Для D-1 и D-2 дневной оценщик не добавляется (`illness_evidence.go:86–91, 148`, M12).
-- `illness_suspicion`, ВСР: отдельные точки 23–09 за окно «полдень–полдень»; база — медиана и MAD по точкам за 30 окон, а не по ночам (`personal_baseline.go:371–390, 490–506`).
-- Флаги `rhr_shift`, `hrv_drop` (`multi_channel_stress.go:142–174`) идут из тех же каналов и попадают в Energy v3.
-- Монитор и `illness_like` (`insight_day.go:129–147`): дневные `rhr_avg` и `hrv_avg`.
-- Energy, `hrv_z` вердикта (`energy_guidance_sql.go:41`, `energy_legacy_v1.sql:3–27`): дневные `hrv_avg`, `rhr_avg`, база — среднее и SD дней 8–30.
-- Стресс: час = медиана 5-минутных минимумов при ≥ 3 корзинах (`hourly_hr_series.go:83–143`), зависит от частоты замеров.
+**What exists now** (code reconnaissance, 2026-12-11):
+- The v5 night series (`readiness_night_vitals_v1`): one heart rate and HRV value per wake date, with source, epoch and method. Not stored anywhere. Go computes it on the fly (`storage.readinessNights`, `readiness_night.go:43`) for readiness and the explanation.
+- `illness_suspicion`, heart rate: two estimators (night `baseline_hr_overnight` and daily `rhr_avg` = Apple resting heart rate), the best is chosen by situation (`illness_channels_v1.sql:50–56`, M3). For D-1 and D-2 the daily estimator is not added (`illness_evidence.go:86–91, 148`, M12).
+- `illness_suspicion`, HRV: individual 23–09 points over a "noon to noon" window; the baseline is the median and MAD over points for 30 windows, not over nights (`personal_baseline.go:371–390, 490–506`).
+- The `rhr_shift`, `hrv_drop` flags (`multi_channel_stress.go:142–174`) come from the same channels and go into Energy v3.
+- The monitor and `illness_like` (`insight_day.go:129–147`): daily `rhr_avg` and `hrv_avg`.
+- Energy, the verdict's `hrv_z` (`energy_guidance_sql.go:41`, `energy_legacy_v1.sql:3–27`): daily `hrv_avg`, `rhr_avg`, baseline is the mean and SD of days 8–30.
+- Stress: an hour = the median of 5-minute minima with ≥ 3 buckets (`hourly_hr_series.go:83–143`), depends on measurement frequency.
 
-**Решения этапа 4.**
-- **S4-1. Один ряд.** Наблюдение пульса и ВСР за дату пробуждения — строка `readiness_night_vitals_v1` (значение, n, источник, эпоха, метод, причина, а также длительность окна и доля покрытых часов: потребитель видит, что ночь короткая). Его берут readiness, `illness_suspicion` (сегодня, D-1, D-2 и база), флаги `rhr_shift`/`hrv_drop`, монитор и `illness_like`, Energy. Дневной пульс покоя Apple и дневное среднее ВСР остаются только в истории и графиках метрик.
-- **S4-2. Одна загрузка за проход.** Go-загрузчик `nightObservations(ctx, from, to)` — обёртка над `readinessNights`. Один вызов на окно D-32..D на проход derived, запрос брифинга или сбор `insight_day`; результат передаётся потребителям, а не запрашивается каждым. Таблицы не заводим: контракт схемы не меняется. Если замер покажет, что повторные вызовы дорогие, хранение — отдельное решение.
-- **S4-3. База — те же ночи, что у v5.** Ночи D-29..D-7 той же когорты (источник + эпоха + метод), не меньше 7; смена когорты сбрасывает базу на 7 ночей. Смена когорты выключает канал примерно на 14 дней (база начинается с D-7 и требует 7 ночей); для illness это слепое окно, оно отражается в причине «нет базы», а не тихим отсутствием. Оценщик (среднее/SD или медиана/MAD) на этапе 4 у каждого потребителя прежний; общий выбор — этап 5 (D-7…D-9). Пол разброса вводится уже здесь (4.0): разброс пульса не меньше 1 уд/мин, разброс ВСР не меньше 5 % медианы базы; значения уточняются на стенде 4.E. Illness и Energy берут `z_today` (сегодняшняя ночь против базы), а не смесь 0,6/0,4 из readiness.
-- **S4-4. Шкала решается в этапе 4.** Стенд 4.E на копии admin сравнивает линейную шкалу и ln ВСР на отложенных датах одного метода (D-19); побеждает ln только при явном выигрыше, иначе линейная. Решение фиксируется до слияния 4.A–4.C, чтобы не было второго пересчёта. Пульс — линейный.
-- **S4-4a. Смесь методов (D-6).** Ночной ряд v5 принимает живые точки ВСР без указанного метода и метит их `sdnn` (`readiness_night_vitals_v1.sql:19–29, 237–247, 313–317`). Основание: тип HealthKit `heart_rate_variability` по определению — SDNN, а точка с явно другим методом не входит (`other_method`). Это допущение формулы 5 записано в макросе. Проверка 4.0 (`scripts/stand/hrv_method_mix.sql`) считает точки по статусу метода. Прод, 2026-12-11, 365 дней, все пять профилей: входят только `unknown_method`/`live_unattributed`, точек `other_method` и явного RMSSD нет. Если такие появятся, ряд разделяет их в свою когорту (метод входит в ключ когорты), а не усредняет.
-- **S4-5. Сегодня до полудня.** Ночь сегодня до полуденной фиксации предварительная (v5, #452). Потребители берут её с той же пометкой: монитор показывает значение с пометкой «предварительно», `illness_suspicion` и Energy считают её как обычную, видя пометку и длительность окна; после полной ночи значение пересчитывается так же, как readiness. Пуш и сообщение во входящих по предварительной ночи откладываются до полуденной фиксации: прочитанный пуш отозвать нельзя. Сохранённая находка по предварительной ночи пересчитывается вместе с ночью и заменяется новой ревизией, без отдельного уведомления. Правило «неполный день» из этапа 5 (#439) для пульса и ВСР больше не нужно: ночное значение относится к дате пробуждения, а не к незаконченным суткам.
-- **S4-6. Нет ночи — нет значения.** Если ночи нет или она `ambiguous_segment`, наблюдения нет. Подстановки из дневных значений нет. Монитор показывает последнее ночное значение с его датой (правило 4).
-- **S4-7. Версии и включение.** Каждый потребитель повышает свою версию формулы (illness, insight, energy guidance); полный пересчёт разрешён (решение 2026-12-09). **Условие:** после этапа 4 пороги illness не откалиброваны (база ВСР по ночам уже, чем по точкам, z вырастут), поэтому сигнал болезни остаётся выключенным на проде до этапа 5; ограничения readiness от illness на этом промежутке тоже проверяются на стенде.
-- **S4-8. Ограничения ночного пульса.** Медиана ночи растёт от алкоголя, позднего ужина, поздней нагрузки, жары и фазы цикла на те же 2–5 уд/мин, что и болезнь. Одна ночь одного канала — «необычно», не «болезнь»: нужна персистентность или второй канал. Короткое окно смещает медиану вверх, поэтому `rhr_shift` не срабатывает на ночи короче порога покрытия. `hrv_drop` при n = 3 не срабатывает в одиночку. Температура и прочие каналы illness (дыхание, SpO2) — вне этапа 4.
+**Stage 4 decisions.**
+- **S4-1. One series.** The heart rate and HRV observation per wake date is a row of `readiness_night_vitals_v1` (value, n, source, epoch, method, reason, and also window length and share of covered hours: the consumer sees that the night is short). It is taken by readiness, `illness_suspicion` (today, D-1, D-2 and the baseline), the `rhr_shift`/`hrv_drop` flags, the monitor and `illness_like`, Energy. Apple's daily resting heart rate and the daily HRV mean stay only in history and metric charts.
+- **S4-2. One load per pass.** A Go loader `nightObservations(ctx, from, to)` is a wrapper over `readinessNights`. One call for the window D-32..D per derived pass, briefing request or `insight_day` assembly; the result is passed to consumers rather than requested by each. No table is created: the schema contract does not change. If a measurement shows that repeated calls are expensive, storage is a separate decision.
+- **S4-3. The baseline is the same nights as v5.** Nights D-29..D-7 of the same cohort (source + epoch + method), at least 7; a cohort change resets the baseline for 7 nights. A cohort change turns the channel off for about 14 days (the baseline starts at D-7 and needs 7 nights); for illness this is a blind window, reflected in the reason "no baseline" rather than a silent absence. The estimator (mean/SD or median/MAD) stays as before for every consumer at stage 4; the common choice is stage 5 (D-7…D-9). A spread floor is introduced already here (4.0): heart rate spread at least 1 bpm, HRV spread at least 5 % of the baseline median; the values are refined on test bench 4.E. Illness and Energy take `z_today` (tonight against the baseline), not the 0.6/0.4 mix from readiness.
+- **S4-4. The scale is decided at stage 4.** Test bench 4.E on the admin copy compares the linear scale and ln HRV on held-out dates of one method (D-19); ln wins only with a clear gain, otherwise linear. The decision is fixed before merging 4.A–4.C so that there is no second recompute. Heart rate is linear.
+- **S4-4a. Method mix (D-6).** The v5 night series accepts live HRV points without a stated method and labels them `sdnn` (`readiness_night_vitals_v1.sql:19–29, 237–247, 313–317`). Basis: the HealthKit type `heart_rate_variability` is SDNN by definition, and a point with an explicitly different method does not enter (`other_method`). This formula 5 assumption is written in the macro. Check 4.0 (`scripts/stand/hrv_method_mix.sql`) counts points by method status. Prod, 2026-12-11, 365 days, all five profiles: only `unknown_method`/`live_unattributed` enter, there are no `other_method` points and no explicit RMSSD. If such points appear, the series separates them into their own cohort (the method is part of the cohort key) rather than averaging.
+- **S4-5. Today before noon.** Tonight's night before the noon commitment is provisional (v5, #452). Consumers take it with the same mark: the monitor shows the value marked "preliminary", `illness_suspicion` and Energy count it as an ordinary one, seeing the mark and the window length; after the full night the value is recalculated the same way as readiness. A push and an inbox message on a provisional night are postponed until the noon commitment: a read push cannot be recalled. A saved finding on a provisional night is recalculated together with the night and replaced by a new revision, without a separate notification. The "incomplete day" rule of stage 5 (#439) is no longer needed for heart rate and HRV: the night value belongs to the wake date, not to an unfinished day.
+- **S4-6. No night — no value.** If there is no night or it is `ambiguous_segment`, there is no observation. No substitution from daily values. The monitor shows the latest night value with its date (rule 4).
+- **S4-7. Versions and enabling.** Every consumer bumps its formula version (illness, insight, energy guidance); a full recompute is allowed (decision of 2026-12-09). **Condition:** after stage 4 the illness thresholds are not calibrated (the HRV baseline over nights is narrower than over points, z will grow), so the illness signal stays off on prod until stage 5; readiness caps from illness in this interval are also checked on the test bench.
+- **S4-8. Limits of night heart rate.** The night median rises from alcohol, a late dinner, late exercise, heat and cycle phase by the same 2–5 bpm as illness. One night of one channel is "unusual", not "illness": persistence or a second channel is needed. A short window shifts the median upward, so `rhr_shift` does not fire on nights shorter than the coverage threshold. `hrv_drop` with n = 3 does not fire on its own. Temperature and the other illness channels (breathing, SpO2) are outside stage 4.
 
-**Юниты.**
+**Units.**
 
-| Юнит | Что | Владеет | Зависит от | Приёмка |
+| Unit | What | Owns | Depends on | Acceptance |
 |---|---|---|---|---|
-| 4.0 | Загрузчик S4-2 с полями S4-1, общий помощник базы и пол разброса S4-3, проверка смеси методов S4-4a, версии, запись в `CALCULATION_UPDATES.md` | лид | — | Тест: один запрос на проход; база совпадает с readiness v5 на тех же ночах; смесь методов разделяется |
-| 4.E | Стенд шкалы (S4-4) и пола разброса на копии admin, отложенные даты одного метода | Sonnet, решение лида | 4.0 | Отчёт: линейная против ln; решение записано до слияния 4.A–4.C |
-| 4.F | Readiness: z ВСР на ln-шкале (по итогу 4.E), версия формулы и `ScoreVersion` | лид | 4.E | z ВСР readiness = `ZToday` общего ряда на тех же ночах; полный пересчёт |
-| 4.A | `illness_suspicion`: каналы пульса и ВСР из ночного ряда, один оценщик (убрать выбор `picked`, M3), D-1 и D-2 тем же рядом (M12), флаги `rhr_shift`/`hrv_drop` | `illness_evidence.go`, `illness_channels_v1.sql`, `multi_channel_stress.go`, канальные функции `personal_baseline.go` | 4.0 | Тесты: один оценщик; сегодня и прошлые дни одним путём; нет ночи — нет канала, не ноль |
-| 4.B | Монитор и `illness_like`: ряды `resting_hr` и `hrv` из ночного ряда; пометка «предварительно» до полудня; подписи в `metric_presentation.yml` («пульс во сне») | `insight_day.go`, `insight_monitor_v1.sql`, `metric_presentation.yml`, тесты insight | 4.0 | Плитки = ночные значения readiness; последнее значение с датой при пропуске; `make contract-check` зелёный |
-| 4.C | Energy: `hrv_z` и пульс вердикта из ночного ряда с базой S4-3 | `energy_guidance_sql.go`, `energy_legacy_v1.sql`, тесты energy | 4.0 | `z_today` ВСР и пульса совпадает с z readiness на тех же ночах, когда разброс базы выше пола; ниже пола Energy получает z с полом, а readiness v5 пока без пола (выравнивание readiness — этап 5 вместе с выбором оценщика); нет ночи — компонента нет |
-| 4.D | Стресс §3.1: оценка часа без зависимости от частоты | `hourly_hr_series.go`, `hrAwakeBaselineSQL` | — | Сначала сравнение кандидатов на копии admin с прореживанием; решение лида; отдельный PR |
+| 4.0 | The S4-2 loader with the S4-1 fields, the common baseline helper and the S4-3 spread floor, the S4-4a method mix check, versions, an entry in `CALCULATION_UPDATES.md` | lead | — | Test: one query per pass; the baseline matches readiness v5 on the same nights; the method mix is separated |
+| 4.E | Test bench for the scale (S4-4) and the spread floor on the admin copy, held-out dates of one method | Sonnet, lead decides | 4.0 | Report: linear against ln; decision recorded before merging 4.A–4.C |
+| 4.F | Readiness: HRV z on the ln scale (per the result of 4.E), formula version and `ScoreVersion` | lead | 4.E | Readiness HRV z = `ZToday` of the common series on the same nights; full recompute |
+| 4.A | `illness_suspicion`: heart rate and HRV channels from the night series, one estimator (remove the `picked` choice, M3), D-1 and D-2 by the same series (M12), the `rhr_shift`/`hrv_drop` flags | `illness_evidence.go`, `illness_channels_v1.sql`, `multi_channel_stress.go`, channel functions of `personal_baseline.go` | 4.0 | Tests: one estimator; today and past days by one path; no night — no channel, not zero |
+| 4.B | Monitor and `illness_like`: the `resting_hr` and `hrv` series from the night series; "preliminary" mark before noon; labels in `metric_presentation.yml` ("heart rate in sleep") | `insight_day.go`, `insight_monitor_v1.sql`, `metric_presentation.yml`, insight tests | 4.0 | Tiles = readiness night values; latest value with date on a gap; `make contract-check` green |
+| 4.C | Energy: the verdict's `hrv_z` and heart rate from the night series with the S4-3 baseline | `energy_guidance_sql.go`, `energy_legacy_v1.sql`, energy tests | 4.0 | HRV and heart rate `z_today` matches readiness z on the same nights when the baseline spread is above the floor; below the floor Energy gets z with the floor, while readiness v5 has no floor yet (aligning readiness is stage 5, together with the estimator choice); no night — no component |
+| 4.D | Stress §3.1: an hourly estimate without dependence on frequency | `hourly_hr_series.go`, `hrAwakeBaselineSQL` | — | First a comparison of candidates on the admin copy with thinning; lead decides; a separate PR |
 
-4.A, 4.B и 4.C не пересекаются по файлам и идут параллельно после 4.0. Ревью Codex — один раз на собранную ветку 4.0–4.C, второй раунд только по критическим. Приёмка — до/после на локальной копии admin: число дней с изменённым вердиктом illness, доля дней со срабатыванием флагов `rhr_shift`/`hrv_drop`, плитки монитора и `hrv_z` Energy, с объяснением крупных расхождений. Научная сверка консультантом проведена 2026-12-11 (вердикт «править»), все 7 замечаний внесены.
+4.A, 4.B and 4.C do not overlap in files and run in parallel after 4.0. Codex review once on the assembled 4.0–4.C branch, a second round only for critical findings. Acceptance: before/after on the local admin copy: number of days with a changed illness verdict, share of days with `rhr_shift`/`hrv_drop` flags firing, monitor tiles and Energy `hrv_z`, with an explanation of large divergences. A scientific check by the consultant was done on 2026-12-11 (verdict "revise"), all 7 remarks were incorporated.
 
-**Перенесено в этап 5 из ревью этапа 4 (2026-12-11):**
-- Порог `rhr_shift` (z > 0,5, `briefing_stress_signals.sql`) на ночном пульсе срабатывает в 37 % дат (стенд 2026-12-11, 167 дат); ни один порог до 2,0 не даёт ≤ 5 % (при 2,0 — 20 %, хвост тяжелее нормального). Калибровать в этапе 5 вместе с оценщиком пульса. Порог `hrv_drop` уже выставлен в этапе 4: 2,0 (формула стресс-флагов 3).
-- Покрытие ночным рядом: с 2026-07-22 — 93–97 % дат, до этого ~30 % (нет `completed_night_sleep`); закрывается загрузкой истории из iOS 1.1.
-- Монитор (insight_day/5) судит ночные плитки по своей прежней базе: медиана/MAD по точкам до D−1, без когорты, ВСР в мс. После смены устройства возможна находка против базы старого устройства. В этапе 5 монитор переходит на общую базу (D−29..D−7, когорта, минимум 7 ночей, ln для ВСР, пол разброса); в чек insight_day кладутся когорта и метод.
-- Энергия (журнал energy_legacy/2) по-прежнему требует 9 дней дневных массивов ВСР и пульса для доступности банка, хотя z уже ночные. В этапе 5 условие доступности переводится на ночной ряд.
-- Полный пересчёт: readiness-история перечитывает ночной ряд на каждый пропуск с недавним предшественником (`cache_maintenance_phases.go`). Замерить после деплоя этапа 4; если заметно — пакетная загрузка.
+**Moved to stage 5 from the stage 4 review (2026-12-11):**
+- The `rhr_shift` threshold (z > 0.5, `briefing_stress_signals.sql`) on night heart rate fires on 37 % of dates (test bench 2026-12-11, 167 dates); no threshold up to 2.0 gives ≤ 5 % (at 2.0 it is 20 %, the tail is heavier than normal). Calibrate in stage 5 together with the heart rate estimator. The `hrv_drop` threshold was already set in stage 4: 2.0 (stress flags formula 3).
+- Coverage by the night series: from 2026-07-22 93–97 % of dates, before that ~30 % (no `completed_night_sleep`); closed by the history upload from iOS 1.1.
+- The monitor (insight_day/5) judges night tiles by its old baseline: median/MAD over points up to D−1, no cohort, HRV in ms. After a device change a finding against the old device's baseline is possible. In stage 5 the monitor moves to the common baseline (D−29..D−7, cohort, minimum 7 nights, ln for HRV, spread floor); cohort and method are put into the insight_day receipt.
+- Energy (journal energy_legacy/2) still requires 9 days of daily HRV and heart rate arrays for bank availability, although z is already night-based. In stage 5 the availability condition moves to the night series.
+- Full recompute: the readiness history re-reads the night series for every gap with a recent predecessor (`cache_maintenance_phases.go`). Measure after the stage 4 deploy; if noticeable, batch loading.
 
-**Итог 4.E (2026-12-11, копия admin, `scripts/stand/night_scale`).** Правило записано до просмотра данных: ln побеждает, если на отложенной трети дат для `mean_sd` ошибка калибровки хвостов E_ln < 0,8 × E_lin и |асимметрия z| меньше хотя бы на 0,2. Результат (391 дата с базой ВСР, отложено 131): линейная — асимметрия 0,72, P(z>2) 7,6 %, P(z<−2) 0,8 %, E = 0,069; ln — асимметрия 0,04, 3,8 % и 2,3 %, E = 0,016. **Решение: ln SDNN для z ВСР во всех потребителях, включая readiness (юнит 4.F).** Пульс — линейный. Пол разброса ВСР в ln-единицах — ln(1,05); на этом профиле пол ВСР не срабатывает, пол пульса по MAD срабатывает в 3 % дат. Оговорки: отложенная выборка мала (131 дата, соседние даты коррелированы); один профиль — проверить на втором профиле при приёмке этапа. 4.D — после 4.A–4.C.
+**Result of 4.E (2026-12-11, admin copy, `scripts/stand/night_scale`).** Rule written before looking at the data: ln wins if on the held-out third of dates the `mean_sd` tail calibration error E_ln < 0.8 × E_lin and |z asymmetry| is smaller by at least 0.2. Result (391 dates with an HRV baseline, 131 held out): linear — asymmetry 0.72, P(z>2) 7.6 %, P(z<−2) 0.8 %, E = 0.069; ln — asymmetry 0.04, 3.8 % and 2.3 %, E = 0.016. **Decision: ln SDNN for HRV z in all consumers, including readiness (unit 4.F).** Heart rate is linear. The HRV spread floor in ln units is ln(1.05); on this profile the HRV floor does not fire, the heart rate MAD floor fires on 3 % of dates. Caveats: the held-out sample is small (131 dates, adjacent dates are correlated); one profile — check on a second profile at stage acceptance. 4.D after 4.A–4.C.
 
-### Этап 5 — базы по датам, выбор оценщика, затем пороги (D-7, D-8, D-9, D-11)
+### Stage 5 — baselines by dates, estimator choice, then thresholds (D-7, D-8, D-9, D-11)
 
-- Единица базы — дата; прогрев, n и разброс в датах (`baselines #2`, `illness M1`, `stress §3.3/#4`).
-- Дневной запасной оценщик болезни: медиана/MAD, n ≥ 14 (`illness M2`).
-- Нулевой MAD: явный пол разброса по каналу, а не `insufficient` до `min_delta`; пол HRV относительный (`baselines F5`).
-- Выбор оценщика болезни: явный приоритет сопоставимого ночного ряда (`illness_channels_v1.sql:45–54`).
-- Свежесть базы: ≥ k ночей за 14 дней (`baselines F4`); фильтр `value > 0` (F15 п. 4); `z45` чипа от двух точек (F17); эпохи неизвестны `personal_baseline`, монитору и `week_shift` (F31).
-- Сумма z и покрытие стресса растут с длиной дня (`stress §3.5, §3.6`) — нормировать на число доступных часов; общая дневная база не смешивает часы суток.
-- Пороги нагрузки для illness → личный p90 (`stress §3.14`); заголовок «стресс» по двум признакам сна с ограничением 65 (`stress §3.15`) — переименовать и снять ограничение до стенда.
-- Ограничения 45/65 без источника (`hrv F7, F8`) — проверить на стенде вместе с порогами.
-- Правдоподобность значения дня — одно правило для всех потребителей. Случай 2026-12-08: утренний пульс покоя 53 при норме около 66 (скачок больше `max_jump` 12) монитор отбросил как неправдоподобный, а готовность взяла его в полную силу (+9,5); позже Apple Health уточнил значение до 57.
-  - Монитор не прячет значение: вместо «—» и «мало данных» показывает число с пометкой «необычно, проверим по следующим данным» (правило 4: последнее значение с датой, без пропуска).
-  - Готовность, Energy и находки применяют ту же проверку скачка, что и монитор (`max_jump` из `insight_policy.monitor`). Неподтверждённый скачок не даёт полного вклада: вклад ограничивается или откладывается до подтверждения следующим днём. Вариант выбрать на стенде.
-  - Значение, уточнённое позже в тот же день, пересчитывает все потребители одинаково.
-- Значение незакончившегося дня — не итог дня. Случай 2026-12-08 вечером: пульс покоя за сегодня 57 при обычных 64–70, «Хороший знак», +9,5 к восстановлению. Apple Health уточняет дневной пульс покоя в течение дня: ночной пульс у владельца каждый день 53–60, итоговый за день 64–68; утром в значении в основном ночь (53 → 57 к 17:05). Скачок 10 меньше `max_jump` 12, поэтому правило правдоподобности выше этот случай не ловит.
-  - Пульс покоя и ВСР за сегодняшнюю локальную дату — частичные. Монитор, экран метрики и пояснение показывают число с пометкой «за неполный день» и без вывода («хороший знак», «ниже обычного» как оценка).
-  - Готовность, восстановление, Energy, находки и утренний отчёт берут последний полный день с его датой (правило 4), а не частичное значение. Обычного 0 или среднего нет; история полных дней не меняется, пересчёт истории не нужен.
-  - Проверка выбросов (> 3σ от 30-дневной базы, `MarkSuspectPoints`) сейчас идёт раз в сутки в 03:00, поэтому выброс текущего дня входит в его среднее до следующей ночи. Случай: ВСР 145,5 мс в 02:45 08.12 (`quality='ok'`) дала среднее 47 вместо ~35; такой же выброс 172 мс 07.12 к вечеру уже `suspect`. Та же проверка применяется к новым точкам автономных метрик при приёме, до пересчёта кэша дня; ночной проход остаётся страховкой.
-  - Тесты: частичный день не меняет оценку и вывод; выброс текущего дня исключён из среднего сразу после приёма; полный вчерашний день даёт тот же результат, что и раньше.
+- The unit of a baseline is a date; warm-up, n and spread in dates (`baselines #2`, `illness M1`, `stress §3.3/#4`).
+- Daytime fallback illness estimator: median/MAD, n ≥ 14 (`illness M2`).
+- Zero MAD: an explicit spread floor per channel rather than `insufficient` up to `min_delta`; the HRV floor is relative (`baselines F5`).
+- Illness estimator choice: an explicit priority of the comparable night series (`illness_channels_v1.sql:45–54`).
+- Baseline freshness: ≥ k nights in 14 days (`baselines F4`); the filter `value > 0` (F15 item 4); the chip's `z45` from two points (F17); unknown epochs for `personal_baseline`, the monitor and `week_shift` (F31).
+- The z sum and stress coverage grow with day length (`stress §3.5, §3.6`) — normalise by the number of available hours; the common daytime baseline does not mix hours of the day.
+- Load thresholds for illness → personal p90 (`stress §3.14`); the "stress" headline from two sleep signs with a 65 cap (`stress §3.15`) — rename and remove the cap until the test bench.
+- The 45/65 caps without a source (`hrv F7, F8`) — check on the test bench together with the thresholds.
+- Plausibility of the day's value — one rule for all consumers. Case of 2026-12-08: the morning resting heart rate of 53 with a norm of about 66 (a jump larger than `max_jump` 12) was rejected by the monitor as implausible, while readiness took it at full strength (+9.5); later Apple Health revised the value to 57.
+  - The monitor does not hide the value: instead of "—" and "little data" it shows the number marked "unusual, we will check against the next data" (rule 4: latest value with date, no gap).
+  - Readiness, Energy and findings apply the same jump check as the monitor (`max_jump` from `insight_policy.monitor`). An unconfirmed jump gives no full contribution: the contribution is limited or postponed until confirmed the next day. Choose the variant on the test bench.
+  - A value revised later the same day recalculates all consumers in the same way.
+- The value of an unfinished day is not the day's total. Case of the evening of 2026-12-08: today's resting heart rate 57 against the usual 64–70, "Good sign", +9.5 to Recovery. Apple Health refines the daily resting heart rate over the day: the owner's night heart rate is 53–60 every day, the final daily one is 64–68; in the morning the value is mostly the night (53 → 57 by 17:05). The jump of 10 is smaller than `max_jump` 12, so the plausibility rule above does not catch this case.
+  - Resting heart rate and HRV for today's local date are partial. The monitor, the metric screen and the explanation show the number marked "for an incomplete day" and without a conclusion ("good sign", "below usual" as a judgement).
+  - Readiness, Recovery, Energy, findings and the morning report take the last complete day with its date (rule 4), not the partial value. There is no usual 0 or average; the history of complete days does not change, a history recompute is not needed.
+  - The outlier check (> 3σ from the 30-day baseline, `MarkSuspectPoints`) currently runs once a day at 03:00, so an outlier of the current day enters its mean until the next night. Case: HRV 145.5 ms at 02:45 on 08.12 (`quality='ok'`) gave a mean of 47 instead of ~35; a similar outlier of 172 ms on 07.12 was already `suspect` by evening. The same check is applied to new points of the autonomic metrics at ingest, before the day's cache recompute; the night pass stays as a safety net.
+  - Tests: a partial day changes neither score nor conclusion; an outlier of the current day is excluded from the mean right after ingest; a complete yesterday gives the same result as before.
 
-### Этап 6 — Energy (D-13, D-14, D-15, D-16, D-23)
+### Stage 6 — Energy (D-13, D-14, D-15, D-16, D-23)
 
-Порядок внутри этапа: сначала то, что меняет сам банк (D-13, D-16, D-23), затем калибровка полос (D-14), иначе полосы калибруются дважды.
-- Утром не подставлять полный дневной расход вместо неизвестных ккал (`load #8`).
-- Эталон полос: исключить оцениваемый день, разделить реальные внутридневные и синтетические вечерние снимки (`energy_verdict_bands_v1.sql:3`).
-- Защита от вырождения полос: `push − rest ≥ 10`, иначе дефолты; одна шкала полос вместо двух (70/40/20 и 15/41/55).
-- `activity_vs_usual`: сравнивать «к этому часу», а не неполный день с полными (`load #18`); контекст тренировки в illness (`load #20`); свежесть входов (`load #9`).
-- Legacy strain и legacy stress z (`load #14–17`) — удалить после проверки, что v2 покрывает новые профили; убрать `acwr_spike`.
+Order within the stage: first what changes the bank itself (D-13, D-16, D-23), then band calibration (D-14), otherwise the bands are calibrated twice.
+- In the morning, do not substitute the full daily drain for unknown kcal (`load #8`).
+- Band reference: exclude the day being assessed, separate real intraday and synthetic evening snapshots (`energy_verdict_bands_v1.sql:3`).
+- Protection against band degeneration: `push − rest ≥ 10`, otherwise defaults; one band scale instead of two (70/40/20 and 15/41/55).
+- `activity_vs_usual`: compare "by this hour", not an incomplete day with full ones (`load #18`); workout context in illness (`load #20`); input freshness (`load #9`).
+- Legacy strain and legacy stress z (`load #14–17`) — remove after checking that v2 covers new profiles; remove `acwr_spike`.
 
-### Этап 7 — домены второй очереди
+### Stage 7 — second-priority domains
 
-**Сон.** Без развилки:
-- убрать штраф за пересып (`sleep #11`, `hrv P10`);
-- статус секции `fair` (#21);
-- источник с полным покрытием ночи при расхождении (#36);
-- «уверенность записи» — класс, не среднее (#5);
-- границы цели 5…11 ч;
-- день только с дневным сном (#18);
-- запасная регулярность по ≥ 10 ночам (#20);
-- двойное включение сегодняшней ночи (#14);
-- медиана вместо среднего (#27);
-- удалить `low_sleep_quality` (#23).
+**Sleep.** No fork:
+- remove the oversleeping penalty (`sleep #11`, `hrv P10`);
+- section status `fair` (#21);
+- the source with full coverage of the night on divergence (#36);
+- "recording confidence" is a class, not a mean (#5);
+- goal bounds 5…11 h;
+- a day with only a nap (#18);
+- fallback regularity over ≥ 10 nights (#20);
+- double inclusion of tonight (#14);
+- median instead of mean (#27);
+- remove `low_sleep_quality` (#23).
 
-Затем по одному, со стендом: #13, #17, #22, #29, #30, #33, #40; совместная проверка произведения факторов (#9).
+Then one by one, with the test bench: #13, #17, #22, #29, #30, #33, #40; a joint check of the product of factors (#9).
 
-**Готовность.**
-- Календарные окна вместо позиционных (`hrv P4`).
-- Медиана/MAD (`hrv P6`).
-- Убрать «RHR +5» как клинический порог (P14).
-- Перекрытие окон `Chronic Load` и основание `Passive Efficiency` (`hrv F15, F16`) — проверить и задокументировать.
-- Остальное — по §4 (D-19 … D-22).
+**Readiness.**
+- Calendar windows instead of positional ones (`hrv P4`).
+- Median/MAD (`hrv P6`).
+- Remove "RHR +5" as a clinical threshold (P14).
+- The window overlap of `Chronic Load` and the basis of `Passive Efficiency` (`hrv F15, F16`) — check and document.
+- The rest per §4 (D-19 … D-22).
 
-**Болезнь.**
-- Два детектора на общих наблюдениях этапа 4; расхождения объясняются в тексте; пороги уведомления и ограничения активности могут различаться.
-- `high` по одной ночи signature → две ночи (`illness M14`).
-- Тексты по направлению сдвига и список неспецифичных причин (M24, M25).
-- Проверка конфаундеров (тренировка, алкоголь, поездка) и цены `rest_day` (M13).
+**Illness.**
+- Two detectors on the common observations of stage 4; divergences are explained in the text; notification and activity restriction thresholds may differ.
+- `high` from one night of signature → two nights (`illness M14`).
+- Texts by the direction of the shift and a list of non-specific causes (M24, M25).
+- Check of confounders (workout, alcohol, travel) and the cost of `rest_day` (M13).
 
-**Стресс.**
-- Удалить `parasympathetic_rebound`.
-- В аналитике валидации убрать двойной голос `sleep_awake` и связать дневную нагрузку со **следующей** ночью (`stress_validation.go:150–172, 229–257`). Удаление метки `validated` этого не исправляет.
-- Убрать повтор «до первого успеха».
-- Состояние калибровки — в днях.
+**Stress.**
+- Remove `parasympathetic_rebound`.
+- In the validation analytics, remove the double vote of `sleep_awake` and link daytime load with the **next** night (`stress_validation.go:150–172, 229–257`). Removing the `validated` label does not fix this.
+- Remove the "until first success" repeat.
+- Calibration state in days.
 
-**Карточки и MCP.**
-- `best=max` → «максимум/минимум» для всех метрик, где больше не лучше (не только RHR).
-- Невзвешенные корзины, `last − first`, цвет карточек от 1 % и проценты для шкал с произвольным нулём (`baselines F20–F26`).
-- Проверка калибровки чипов против базовой частоты (F20).
+**Cards and MCP.**
+- `best=max` → "maximum/minimum" for all metrics where more is not better (not only RHR).
+- Unweighted buckets, `last − first`, card colour from 1 % and percentages for scales with an arbitrary zero (`baselines F20–F26`).
+- Check of chip calibration against the base rate (F20).
 
-## 7. Зависимости выпуска
+## 7. Release dependencies
 
-- **Болезнь — одна активация.** Этапы 3, 4, 5 и D-25/D-26 разрабатываются раздельно, но для болезни включаются вместе. Каждый из них меняет `n`, z и состав базы; все доходят до ограничений 45/65, Energy и карточек. До включения на стенде проверяется весь путь: нулевой MAD, выбор оценщика сегодня и в прошлые даты, задержка эпизода, расхождение карточки с советом. «Временный порог» требует той же проверки.
-- **Шкала базы** (D-6, D-19) — до этапа 5.
-- **Energy** — D-13/D-16/D-23 до D-14.
-- **Сон** — D-16 (стадии) снимается одновременно в Energy, качестве сна и секции.
-- **Этап 2** — независим, выпускается первым.
+- **Illness — one activation.** Stages 3, 4, 5 and D-25/D-26 are developed separately, but for illness they are enabled together. Each of them changes `n`, z and the composition of the baseline; all reach the 45/65 caps, Energy and cards. Before enabling, the whole path is checked on the test bench: zero MAD, estimator choice today and on past dates, episode delay, divergence of the card from the advice. A "temporary threshold" requires the same check.
+- **Baseline scale** (D-6, D-19) — before stage 5.
+- **Energy** — D-13/D-16/D-23 before D-14.
+- **Sleep** — D-16 (stages) is removed at the same time in Energy, sleep quality and the section.
+- **Stage 2** — independent, released first.
 
-## 8. Предпосылки отката и пересчёта (до первой активации)
+## 8. Rollback and recompute prerequisites (before the first activation)
 
-- Сейчас `SUPPORTED_FORMULAS` держит одну версию `energy_bank` и `readiness` (`tenant_aggregate_worker.py:53`). Переходный период «старая и новая версии» требует отдельной работы: два вычислителя, версии входных снимков, пины читателя (`native_published_decisions.sql`) и репетиция отката всей пары backend+worker.
-- Смена расчётной идентичности может запустить пересчёт при старте backend. Поэтому «да» на пересчёт берётся до деплоя, а деплой делается в окно вне 03:00 UTC.
-- «≈ 6 мин на 3 500 дней» — синтетический bootstrap на ноутбуке; replay решений измерен отдельно (~100 с на 7 000 квитанций). Перед первым прод-пересчётом — замер на копии прода.
-- Откат меток `quality`: ключи изменённых строк сохраняются до миграции; откат восстанавливает зависимые кэши, не перезаписывая новых синхронизаций.
-- **Изолированная репетиция пути до включения:** обе смены DST, поездка со сменой offset, две записи одной ночи, неизвестный метод HRV, температура до отбоя, поздняя синхронизация, отзыв измерения. Один результат проверяется через API, web/iOS, MCP и утренний отчёт. Допустимые изменения покрытия, ограничений и задержки фиксируются до просмотра отложенного периода.
+- At present `SUPPORTED_FORMULAS` holds one version of `energy_bank` and `readiness` (`tenant_aggregate_worker.py:53`). A transition period of "old and new versions" requires separate work: two calculators, versions of input snapshots, reader pins (`native_published_decisions.sql`) and a rollback rehearsal of the whole backend+worker pair.
+- A change of the calculation identity may start a recompute at backend startup. So the "yes" to a recompute is taken before the deploy, and the deploy is done in a window outside 03:00 UTC.
+- "≈ 6 min for 3,500 days" is a synthetic bootstrap on a laptop; decision replay was measured separately (~100 s for 7,000 receipts). Before the first prod recompute, measure on a copy of prod.
+- Rollback of `quality` marks: the keys of changed rows are saved before the migration; rollback restores dependent caches without overwriting new syncs.
+- **Isolated rehearsal of the path before enabling:** both DST changes, a trip with an offset change, two records of one night, an unknown HRV method, temperature before bedtime, late sync, withdrawal of a measurement. One result is checked through the API, web/iOS, MCP and the morning report. Allowed changes in coverage, caps and delay are fixed before looking at the held-out period.
 
-## 9. Исполнение и распределение по моделям
+## 9. Execution and distribution across models
 
-**Принцип.** Сильная модель решает, дешёвая делает. Лид (Opus) пишет контракты, брифы и критерии приёмки, принимает дифф и делает всё, что касается прода. Реализацию по готовому брифу ведут Sonnet и Haiku. Fable подключается только там, где нужна научная экспертиза автора аудита. Codex — внешнее ревью рискованных этапов. Задача лида — сделать бриф настолько точным, чтобы его исполнила дешёвая модель; если бриф не получается, это сигнал, что решение ещё не принято, а не повод отдать реализацию Opus.
+**Principle.** The strong model decides, the cheap one does. The lead (Opus) writes contracts, briefs and acceptance criteria, accepts the diff and does everything that touches prod. Implementation from a ready brief is done by Sonnet and Haiku. Fable is brought in only where the scientific expertise of the audit's author is needed. Codex is an external review of the risky stages. The lead's task is to make the brief precise enough for a cheap model to execute; if the brief does not work out, it is a sign that the decision has not been made yet, not a reason to give the implementation to Opus.
 
-**Роли.**
+**Roles.**
 
-| Роль | Модель | Что делает | Чего не делает |
+| Role | Model | What it does | What it does not do |
 |---|---|---|---|
-| Лид | Opus | Контракты и необязательные поля API, брифы юнитов, версии формул, `CALCULATION_UPDATES.md`, интеграция, приёмка диффа; запуск готовых скриптов на проде (деплой, срез покрытия, копия для стенда) — только потому, что агенты прод не трогают | Не пишет реализацию юнита, если бриф можно отдать Sonnet/Haiku |
-| Исполнитель | Sonnet | SQL/dbt и Go-изменения с логикой, тесты, прогоны стенда | Не меняет контракт и чужие файлы; не трогает прод, не пушит, не создаёт PR |
-| Исполнитель | Haiku | Механические правки по точному списку: ссылки в документах, переименования, тексты, границы-константы, зеркалирование `CLAUDE.md` → `AGENTS.md` | Не принимает решений о формулах |
-| Научный консультант | Fable | Метрики стенда и критерии до просмотра данных (этап 0); одна сверка формул этапов 3–6 с отчётом аудита | Не реализует; один проход на этап |
-| Внешнее ревью | Codex | Этапы 3–6, не более двух раундов | Этапы 1–2 и 7 не смотрит (там ревью лида) |
+| Lead | Opus | Contracts and optional API fields, unit briefs, formula versions, `CALCULATION_UPDATES.md`, integration, diff acceptance; running ready scripts on prod (deploy, coverage slice, copy for the test bench) — only because agents do not touch prod | Does not write a unit's implementation if the brief can be given to Sonnet/Haiku |
+| Executor | Sonnet | SQL/dbt and Go changes with logic, tests, test bench runs | Does not change the contract or other people's files; does not touch prod, does not push, does not create PRs |
+| Executor | Haiku | Mechanical edits from an exact list: links in documents, renames, texts, bound constants, mirroring `CLAUDE.md` → `AGENTS.md` | Takes no decisions about formulas |
+| Scientific consultant | Fable | Test bench metrics and criteria before looking at the data (stage 0); one check of the stage 3–6 formulas against the audit report | Does not implement; one pass per stage |
+| External review | Codex | Stages 3–6, no more than two rounds | Does not look at stages 1–2 and 7 (lead review there) |
 
-**Этап 0 — стенд.**
+**Stage 0 — test bench.**
 
-| Юнит | Модель | Владеет | Зависит от | Приёмка |
+| Unit | Model | Owns | Depends on | Acceptance |
 |---|---|---|---|---|
-| 0.1 Метрики, критерии, отложенный период | Fable → лид утверждает | `docs/science-audit/stand-protocol.md` (новый) | — | Метрики и пороги записаны до первого прогона |
-| 0.2 Копия до чистки (pre-sweep) и выгрузка | Haiku пишет скрипт выгрузки, восстановления и сверки; лид только запускает его на проде (агенты прод не трогают) | `scripts/stand/copy_prod.sh` (новый), локальный scratch PG, данные не в git | — | Копия поднимается, количество строк сверено с продом |
-| 0.3 Обвязка стенда: хронологический replay без публикации | Sonnet | `scripts/stand/` (новый) | 0.1, 0.2 | Повторный прогон даёт тот же результат; в прод ничего не пишет |
-| 0.4 Прогон с прореживанием (§5a) | Sonnet | `scripts/stand/thinning.py` (новый) | 0.3 | Все сценарии §5a, отчёт с метриками |
+| 0.1 Metrics, criteria, held-out period | Fable → lead approves | `docs/science-audit/stand-protocol.md` (new) | — | Metrics and thresholds recorded before the first run |
+| 0.2 Pre-sweep copy and export | Haiku writes the export, restore and reconciliation script; the lead only runs it on prod (agents do not touch prod) | `scripts/stand/copy_prod.sh` (new), local scratch PG, data not in git | — | The copy comes up, row counts reconciled with prod |
+| 0.3 Test bench harness: chronological replay without publication | Sonnet | `scripts/stand/` (new) | 0.1, 0.2 | A repeat run gives the same result; writes nothing to prod |
+| 0.4 Thinning run (§5a) | Sonnet | `scripts/stand/thinning.py` (new) | 0.3 | All §5a scenarios, a report with metrics |
 
-**Этап 1 — документация (параллельно с этапом 0).**
+**Stage 1 — documentation (in parallel with stage 0).**
 
-| Юнит | Модель | Владеет | Приёмка |
+| Unit | Model | Owns | Acceptance |
 |---|---|---|---|
-| 1.1 `SCORING.md`: формула готовности, пересып, CV | Sonnet | `docs/SCORING.md` (разделы формул) | Соответствует коду `semantic_readiness_score_v1.sql`; лид сверяет |
-| 1.2 Ссылки в `SCORING.md` | Haiku | `docs/SCORING.md` (список литературы) | Каждая правка по `verification-literature.md`; после 1.1 (один файл — последовательно) |
-| 1.3 `ENERGY_BANK.md`, `STRESS_MEASUREMENT.md` | Haiku | оба файла | Пункты списка этапа 1 закрыты по одному |
-| 1.4 Тексты в коде («риск», «болезнь», флаги, `labels.go`) | Haiku | строки и комментарии, без логики | Тесты строк зелёные; список изменённых строк в отчёте |
-| 1.5 `CLAUDE.md` → `AGENTS.md` | Haiku | раздел «Readiness Scoring» в обоих | Тексты совпадают |
+| 1.1 `SCORING.md`: readiness formula, oversleeping, CV | Sonnet | `docs/SCORING.md` (formula sections) | Matches the code of `semantic_readiness_score_v1.sql`; the lead checks |
+| 1.2 References in `SCORING.md` | Haiku | `docs/SCORING.md` (bibliography) | Every edit per `verification-literature.md`; after 1.1 (one file — sequentially) |
+| 1.3 `ENERGY_BANK.md`, `STRESS_MEASUREMENT.md` | Haiku | both files | The stage 1 list items closed one by one |
+| 1.4 Texts in code ("risk", "illness", flags, `labels.go`) | Haiku | strings and comments, no logic | String tests green; list of changed strings in the report |
+| 1.5 `CLAUDE.md` → `AGENTS.md` | Haiku | the "Readiness Scoring" section in both | The texts match |
 
-Ревью этапа 1 — лид по диффу.
+Stage 1 review: the lead, on the diff.
 
-**Этап 2 — пропуск ≠ 0.** Сначала лид делает 2.0, затем юниты 2.A–2.F параллельно, каждый в своём worktree от ветки этапа; лид собирает их в один PR.
+**Stage 2 — gap ≠ 0.** First the lead does 2.0, then units 2.A–2.F in parallel, each in its own worktree off the stage branch; the lead assembles them into one PR.
 
-| Юнит | Пункты | Модель | Владеет | Приёмка |
+| Unit | Items | Model | Owns | Acceptance |
 |---|---|---|---|---|
-| 2.0 Контракт и версии | — | Лид | Go-типы ответов (источник цели, покрытие, «устарело» — необязательные), `make contract-generate`, версии формул, `SCHEMA_VERSION` при необходимости | `make contract-check` зелёный; брифы 2.A–2.F |
-| 2.A Недельный долг | 2.1, 2.2 | Sonnet | `chip_recovery_sleep_v1.sql`, `chip_recovery_sleep_sql.go` | Тесты: 3/7 ночей, начало эпохи, цель по умолчанию с источником |
-| 2.B Качество сна и восстановление Energy | 2.5, 2.6, энергетическая часть 2.10 | Sonnet | модели качества сна, `semantic_energy_bank_v3.sql` | Пропущенная ночь не уменьшает восстановление; ноль awake → NULL без подстановки |
-| 2.C Готовность | 2.4, 2.9 | Sonnet | `semantic_readiness_score_v1.sql` | Нет 65/70 из-за пропуска; z обрезан, вклад ≤ +1 |
-| 2.D Сравнение периодов MCP | 2.3 | Sonnet | `mcp_period_compare_v1.sql`, `mcpserver/tools.go` | Пустой период → «нет данных»; измеренный ноль остаётся нулём |
-| 2.E Мелкие исправления | 2.7, 2.8 | Haiku | sleep-макросы границ, illness-макросы `NOW()` | Одна граница длительности; локальная дата профиля |
-| 2.F Устаревший совет и серии | часть 2.10 | Sonnet | insight-кандидаты | Совет на старом значении помечен, через 3 дня не даётся; серия по измеренным датам с разрывом ≤ 3 дней |
+| 2.0 Contract and versions | — | Lead | Go response types (goal source, coverage, "stale" — optional), `make contract-generate`, formula versions, `SCHEMA_VERSION` if needed | `make contract-check` green; briefs 2.A–2.F |
+| 2.A Weekly debt | 2.1, 2.2 | Sonnet | `chip_recovery_sleep_v1.sql`, `chip_recovery_sleep_sql.go` | Tests: 3/7 nights, epoch start, default goal with source |
+| 2.B Sleep quality and Energy recovery | 2.5, 2.6, the energy part of 2.10 | Sonnet | sleep quality models, `semantic_energy_bank_v3.sql` | A missed night does not reduce Recovery; zero awake → NULL without substitution |
+| 2.C Readiness | 2.4, 2.9 | Sonnet | `semantic_readiness_score_v1.sql` | No 65/70 because of a gap; z clipped, contribution ≤ +1 |
+| 2.D MCP period comparison | 2.3 | Sonnet | `mcp_period_compare_v1.sql`, `mcpserver/tools.go` | Empty period → "no data"; a measured zero stays zero |
+| 2.E Small fixes | 2.7, 2.8 | Haiku | sleep bound macros, illness `NOW()` macros | One duration bound; the profile's local date |
+| 2.F Stale advice and series | part of 2.10 | Sonnet | insight candidates | Advice on an old value is marked, not given after 3 days; a series over measured dates with a gap ≤ 3 days |
 
-Общий файл `CALCULATION_UPDATES.md` пишет только лид: юниты возвращают текст записи в отчёте. Приёмка этапа: интеграционные тесты на scratch PG и прогон прореживания 0.4 на собранной ветке.
+The common file `CALCULATION_UPDATES.md` is written only by the lead: units return the entry text in their report. Stage acceptance: integration tests on scratch PG and a thinning run 0.4 on the assembled branch.
 
-**Этапы 3–6.** Лид пишет контракт и брифы; Fable один раз сверяет брифы с отчётом аудита; реализация — Sonnet по юнитам с непересекающимися файлами; Codex — ревью, до двух раундов; стенд 0.3/0.4 — обязательная приёмка. Болезнь (3–5) собирается в одну ветку и включается одной активацией (§7).
+**Stages 3–6.** The lead writes the contract and briefs; Fable checks the briefs against the audit report once; implementation is Sonnet by units with non-overlapping files; Codex reviews, up to two rounds; test bench 0.3/0.4 is mandatory acceptance. Illness (3–5) is assembled into one branch and enabled by one activation (§7).
 
-**Этап 7.** По одному пункту: Sonnet для логики, Haiku для текстов и констант; ревью лида.
+**Stage 7.** One item at a time: Sonnet for logic, Haiku for texts and constants; lead review.
 
-**Правила для всех юнитов.**
-- Бриф содержит: результат и критерии приёмки, владение файлами, запреты, команды проверки, что вернуть (изменённые файлы, результаты проверок, ограничения, открытые вопросы).
-- Агенты не трогают прод, не пушат, не создают PR; это делает лид.
-- Два неудачных цикла исправления по одному юниту → лид разбирается в причине (бриф, декомпозиция, модель) и меняет бриф или переводит юнит на модель сильнее; тот же промпт третий раз не отправляется.
-- Зелёные тесты исполнителя не заменяют приёмку лида по диффу.
+**Rules for all units.**
+- A brief contains: the result and acceptance criteria, file ownership, prohibitions, check commands, what to return (changed files, check results, limitations, open questions).
+- Agents do not touch prod, do not push, do not create PRs; the lead does that.
+- Two unsuccessful fix cycles on one unit → the lead investigates the cause (brief, decomposition, model) and changes the brief or moves the unit to a stronger model; the same prompt is not sent a third time.
+- The executor's green tests do not replace the lead's acceptance on the diff.
 
-**Риски исполнения:**
-- переход на ночи даст больше дней «нет оценки» у новых профилей (смягчает показ последнего значения с датой и §5a);
-- смена смысла вердикта Energy (D-14) заметна пользователю, нужен текст в changelog приложения.
+**Execution risks:**
+- the move to nights will give more "no score" days for new profiles (softened by showing the latest value with its date and §5a);
+- the change of meaning of the Energy verdict (D-14) is noticeable to the user, a text in the app changelog is needed.
 
-## 10. Статус
+## 10. Status
 
-- 2026-12-11. Владелец утвердил порядок: этот план до конца, по одному PR на пункт, затем автоподключение воркера и перенос скоринга в dbt.
-- Выполнено: этап 0 (#427), этап 1 (#428), этап 2 (#430), этап 3 (#440, исправление правила #441, пересмотр меток на всех профилях 2026-12-09). Из этапа 4: ночные пульс и ВСР как одно наблюдение за дату пробуждения для readiness (план v5, #442, #452). Из этапа 5: одно правило правдоподобности и неполный день (#434, #436, #437, #439).
-- 2026-12-11, этап 5 (PR «readiness + ночные базы»): готовность формулы 7 (`ScoreVersion` 7) берёт тот же разброс, что монитор (пол пульса 1 уд/мин), и свежесть базы (≥ 3 ночей из D-20..D-7, иначе `stale`: значение видно, вывода нет); `headline_v3`; `value > 0` и база по датам; insight_day/8 с причиной `stale`; пересчёт истории готовности читает дневные ряды один раз на диапазон (ночные — по-прежнему на каждую дыру). Illness и Energy на свежесть ещё не переведены.
-- 2026-12-11, этап 5 «болезнь + стресс» (PR #473): базы болезни по датам, медиана/MAD с прогнозным разбросом и полом по каналу, свежесть k = 3 даты за 14 дней, приоритет ночного ряда (`illness_channels_v2`); личные пороги нагрузки q90/q95 (тип 6, от 20 дат) с полом 1,5/2,0 (`illness_hr_load_v2`); стресс формула 4 — нагрузка на оценённый час; подпись «организм под нагрузкой». Отложено: база часа по часу суток — в 4.D; логика заголовка «стресс» (автономный сигнал, без ограничения 65) — в формулу readiness 7.
-- 2026-12-11, этап 6 «Energy» (PR этапа 6): банк ревизии 6 — без поправки на стадии (D-16), расход относительно медианы ккал окна D-56..D-1 (28-е измеренное значение, при меньше 28 измерениях — множитель 0,4, чтобы пропуски не увеличивали расход) с ограничением [0,4; 2,0] (D-23), неизвестные ккал сегодня не подставляются (load #8), `stale` только по хвосту из 5 дней, утренняя ёмкость; вердикт формулы 2 по утренней ёмкости без `push_hard` (D-14, D-15); полосы формулы 2 (утренняя ёмкость, без оцениваемого дня, p10/p30/p70, защита `push − rest ≥ 10`, одна шкала 40/70/90); запасной банк формулы 3 (доступность по ночи, вердикт по готовности, без `acwr_spike`); поле `availability` («предварительно»); 4.D — оценка часа по медианам 5-минутных корзин (`AuxiliaryCacheVersion` 6). Отложено: процентили и пороги на стенде, `activity_vs_usual` «к этому часу» (load #18), контекст тренировки в illness (load #20), удаление legacy strain/stress (load #14–17), свежесть базы Energy, пометка вердикта после 3 дней удержания.
-- 2026-12-11, этап 7 (PR «сон в готовности + карточки»): по решению владельца сделаны четыре пункта — без штрафа за пересып (`sleep #11`, `hrv P10`) и сегодняшняя ночь один раз в z сна (#14): готовность формулы 8 (`ScoreVersion` 8); медиана вместо среднего в «обычной длительности» сна (#27, правило `sleep_duration_reference_v2`, контракт схемы v31); «максимум/минимум» вместо «лучшее = максимум» в карточках и MCP по `good_direction` каталога (`baselines F26`). Остальные пункты этапа 7 — в бэклоге.
-- Осталось: этап 5 кроме сделанного (свежесть базы для Energy, пороги на стенде, нормировка стресса), отложенное из этапа 6 (выше), остальные пункты этапа 7 (бэклог).
+- 2026-12-11. The owner approved the order: this plan to the end, one PR per item, then worker auto-enrollment and moving scoring into dbt.
+- Done: stage 0 (#427), stage 1 (#428), stage 2 (#430), stage 3 (#440, rule fix #441, re-evaluation of marks on all profiles 2026-12-09). From stage 4: night heart rate and HRV as one observation per wake date for readiness (plan v5, #442, #452). From stage 5: one plausibility rule and incomplete day (#434, #436, #437, #439).
+- 2026-12-11, stage 5 (PR "readiness + night baselines"): readiness formula 7 (`ScoreVersion` 7) takes the same spread as the monitor (heart rate floor 1 bpm) and baseline freshness (≥ 3 nights from D-20..D-7, otherwise `stale`: the value is visible, there is no conclusion); `headline_v3`; `value > 0` and baseline by dates; insight_day/8 with reason `stale`; the readiness history recompute reads the daily series once per range (the night ones still for every gap). Illness and Energy have not yet been moved to freshness.
+- 2026-12-11, stage 5 "illness + stress" (PR #473): illness baselines by dates, median/MAD with a predictive spread and a per-channel floor, freshness k = 3 dates in 14 days, night series priority (`illness_channels_v2`); personal load thresholds q90/q95 (type 6, from 20 dates) with a floor of 1.5/2.0 (`illness_hr_load_v2`); stress formula 4 — load per assessed hour; the caption "body under load". Deferred: hour-of-day baseline — to 4.D; the logic of the "stress" headline (autonomic signal, no 65 cap) — to readiness formula 7.
+- 2026-12-11, stage 6 "Energy" (stage 6 PR): bank revision 6 — no stage correction (D-16), drain relative to the median kcal of the window D-56..D-1 (the 28th measured value; with fewer than 28 measurements the multiplier is 0.4, so that gaps do not increase drain) with a bound of [0.4; 2.0] (D-23), unknown kcal today are not substituted (load #8), `stale` only by a tail of 5 days, morning capacity; verdict formula 2 by morning capacity without `push_hard` (D-14, D-15); bands formula 2 (morning capacity, without the day being assessed, p10/p30/p70, `push − rest ≥ 10` protection, one scale 40/70/90); fallback bank formula 3 (availability by night, verdict by readiness, without `acwr_spike`); field `availability` ("preliminary"); 4.D — hourly estimate by medians of 5-minute buckets (`AuxiliaryCacheVersion` 6). Deferred: percentiles and thresholds on the test bench, `activity_vs_usual` "by this hour" (load #18), workout context in illness (load #20), removal of legacy strain/stress (load #14–17), Energy baseline freshness, marking the verdict after 3 days of holding.
+- 2026-12-11, stage 7 (PR "sleep in readiness + cards"): by the owner's decision four items were done — no oversleeping penalty (`sleep #11`, `hrv P10`) and tonight counted once in sleep z (#14): readiness formula 8 (`ScoreVersion` 8); median instead of mean in the "usual duration" of sleep (#27, rule `sleep_duration_reference_v2`, schema contract v31); "maximum/minimum" instead of "best = maximum" in cards and MCP by the catalog's `good_direction` (`baselines F26`). The other stage 7 items are in the backlog.
+- Remaining: stage 5 apart from what is done (baseline freshness for Energy, thresholds on the test bench, stress normalisation), what was deferred from stage 6 (above), the other stage 7 items (backlog).
 
-Ниже — запись на 2026-12-08:
-- Код не менялся.
-- Редакция 3: пакет §4 и шесть развилок §5 решены владельцем 2026-12-08; добавлено правило 7 и §5a.
-- Следующее: этап 1 (документация) и этап 2 (пропуск ≠ 0, включая 2.9–2.10); стенд с прогоном прореживания.
-- Нужно от владельца: разрешение на агрегированный срез покрытия по всем профилям (§5a, только счётчики).
-- Мерж и деплой — по действующему разрешению; полный пересчёт на проде — отдельное «да» до деплоя; релиз iOS — отдельное «да».
+Below is the entry as of 2026-12-08:
+- The code has not been changed.
+- Revision 3: the §4 package and the six forks of §5 were decided by the owner on 2026-12-08; rule 7 and §5a were added.
+- Next: stage 1 (documentation) and stage 2 (gap ≠ 0, including 2.9–2.10); test bench with a thinning run.
+- Needed from the owner: permission for an aggregated coverage slice over all profiles (§5a, counters only).
+- Merge and deploy — under the standing permission; a full recompute on prod — a separate "yes" before the deploy; an iOS release — a separate "yes".

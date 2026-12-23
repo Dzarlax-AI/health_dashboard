@@ -202,7 +202,7 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 	}
 	var ch illnessDayChannels
 	// In a grid pass each date's rows are read once: D-1 and D-2 of one
-	// evaluation are the evaluated day of earlier ones (stage 6д).
+	// evaluation are the evaluated day of earlier ones (stage 6d).
 	if batch := gridBatchFor(ctx, s); batch != nil && ctx.Err() == nil {
 		ch = batch.dayChannels(date, day)
 	} else {

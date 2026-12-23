@@ -535,7 +535,7 @@ func legacyReadinessHistoryInputs(dates []string, hrvMap, rhrMap, sleepMap map[s
 
 // explanationHistory is the history-reader decisions of [from, through]. With
 // the night formula it evaluates the inputs the grid pass stored for those
-// dates (stage 6в′; equal to the assembly from the source series), so the
+// dates (stage 6v′; equal to the assembly from the source series), so the
 // explanation no longer rereads 60 days of nights; without a stored row for
 // every date it assembles them from the source series.
 func (s *DB) explanationHistory(ctx context.Context, from, through string, nightMode bool) ([]readinessMacroRow, error) {

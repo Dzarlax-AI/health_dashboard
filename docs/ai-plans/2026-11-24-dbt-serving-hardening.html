@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Надёжность dbt-публикации и чтения Health</title>
+  <title>Reliability of dbt publication and Health reads</title>
   <style>
     :root { color-scheme: light; --ink: #172c29; --muted: #405b56; --paper: #f3f6f4; --line: #d3e1db; --accent: #126153; }
     * { box-sizing: border-box; }
@@ -27,89 +27,89 @@
 <body>
 <main>
   <header>
-    <p class="meta">Health Processing · 24 ноября 2026 · Редакция 1 · Реализовано локально</p>
-    <h1>Надёжность dbt-публикации и чтения Health</h1>
-    <p>Сохранить общий источник формул в dbt и один Health API. Перед расширением чтения из dbt подтвердить корректность отзыва данных, резервного чтения и публикации при параллельном синке. Оптимизации выбирать по парным замерам.</p>
-    <p class="note">База ревью и планирования — чистая <code>main</code> на <code>73164a9</code>. Перед исполнением сверить актуальную ветку, пересекающиеся изменения и состояние рабочих файлов.</p>
+    <p class="meta">Health Processing · 2026-11-24 · Revision 1 · Implemented locally</p>
+    <h1>Reliability of dbt publication and Health reads</h1>
+    <p>Keep one source of formulas in dbt and one Health API. Before widening reads from dbt, confirm the correctness of data retraction, fallback reads and publication during parallel sync. Choose optimizations from paired measurements.</p>
+    <p class="note">The review and planning base is a clean <code>main</code> on <code>73164a9</code>. Before execution, check the current branch, overlapping changes and the state of working files.</p>
   </header>
 
   <section class="gate" aria-labelledby="approval">
-    <h2 id="approval">Согласованный объём</h2>
-    <p>Локальное исполнение редакции 1 одобрено. В объём входят этапы 1–4, изолированный PostgreSQL, синтетические сценарии для двух профилей и изменения контракта хранения для долговечной обработки отзыва и очереди. Расширение архитектуры публикации требует решения по результатам замеров.</p>
-    <p>Расширение rollout, доступ к данным production, миграция и деплой требуют отдельного решения после приёмки. Коммиты, push, PR и merge имеют отдельные разрешения.</p>
+    <h2 id="approval">Approved scope</h2>
+    <p>Local execution of revision 1 is approved. The scope includes stages 1–4, an isolated PostgreSQL, synthetic scenarios for two profiles and storage contract changes for durable handling of retraction and the queue. Extending the publication architecture requires a decision based on measurement results.</p>
+    <p>Widening the rollout, access to production data, migration and deploy require a separate decision after acceptance. Commits, push, PR and merge have separate permissions.</p>
   </section>
 
   <section aria-labelledby="current">
-    <h2 id="current">От чего отталкиваемся</h2>
+    <h2 id="current">Where we start from</h2>
     <ul>
-      <li>Инкрементальная витрина может перенести прежнюю строку после отзыва метрики. История, где остался только агрегат, тоже использует эту ветку. Для сна выбор охватывает согласованный набор фаз. <a href="../../experiments/dbt_metrics/models/daily_metrics.sql">Дневная модель</a> · <a href="../../internal/storage/daily_catalog_reader.go">Чтение витрины</a></li>
-      <li>Резервный расчёт шагов после сбоя публикации продолжает обращаться к dbt-таблицам. Ingest и публикация пересекаются по блокировкам журнала и <code>hdbt_state</code>. <a href="../../internal/storage/hdbt_steps.go">Чтение шагов</a> · <a href="../../internal/storage/hdbt.go">Журнал записи</a></li>
-      <li>Предусмотренный smoke-тест проверяет отказ при расхождении решений, после чего вручную убирает проблемную запись, чтобы очередь продолжилась. <a href="../../experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py">Smoke-тест воркера</a></li>
-      <li>Генератор OpenAPI добавляет ограничения даты обычным параметрам. На базе ревью <code>make contract-check</code> прошёл, хотя сравнение JSON выявило 31 добавленное ошибочное ограничение на уровне операции и параметра. <a href="../../internal/api/openapi.go">Генератор</a></li>
+      <li>The incremental mart can carry over the previous row after a metric is retracted. History where only the aggregate remains also uses this branch. For sleep, the selection covers a consistent set of phases. <a href="../../experiments/dbt_metrics/models/daily_metrics.sql">Daily model</a> · <a href="../../internal/storage/daily_catalog_reader.go">Mart read</a></li>
+      <li>The fallback step calculation after a publication failure still reads the dbt tables. Ingest and publication overlap on the journal locks and <code>hdbt_state</code>. <a href="../../internal/storage/hdbt_steps.go">Step read</a> · <a href="../../internal/storage/hdbt.go">Write journal</a></li>
+      <li>The provided smoke test checks the failure on diverging decisions and then manually removes the problem record so the queue can continue. <a href="../../experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py">Worker smoke test</a></li>
+      <li>The OpenAPI generator adds date constraints to ordinary parameters. On the review base <code>make contract-check</code> passed, although a JSON comparison revealed 31 added erroneous constraints at operation and parameter level. <a href="../../internal/api/openapi.go">Generator</a></li>
     </ul>
   </section>
 
   <section aria-labelledby="execution">
-    <h2 id="execution">Этапы исполнения</h2>
+    <h2 id="execution">Execution stages</h2>
 
-    <h3>1. Исправить контракт и снять исходные замеры</h3>
+    <h3>1. Fix the contract and capture baseline measurements</h3>
     <ul>
-      <li>Выделить явные помощники для дат, сверить типы и ограничения с обработчиками. Проверить <code>schema</code>, <code>filename</code>, <code>cursor</code>, <code>date_field</code>, <code>limit</code>, обязательные <code>from</code> и <code>to</code>. Добавить проверку семантики параметров в <code>internal/api/openapi_test.go</code>, обновить производные файлы штатной генерацией и запустить <code>make contract-check</code>. Сравнить список операций, обязательность параметров и успешные ответы.</li>
-      <li>На одинаковых синтетических данных сравнить <code>d03f13d</code> и <code>73164a9</code> для общих сценариев. Поведение, доступное только на новой версии, измерить на ней отдельно. Прогнать брифинг, Readiness за 30 и 365 дней, шаги и одну не-шаговую метрику за неделю и за всю историю, а также ingest во время bootstrap и публикации. Использовать поддерживаемые комбинации версии API, представления и флагов.</li>
-      <li>Зафиксировать p50, p95, число SQL-вызовов, таймауты, ожидание блокировок и занятость пула. Сравнивать одинаковые размеры данных, настройки и нагрузки, с опубликованными данными и с выключенным чтением. Для дорогих SQL-путей приложить планы исполнения. Результат и метод замера записать в этот документ. Масштаб оптимизации определяется этими данными.</li>
+      <li>Extract explicit helpers for dates, check types and constraints against the handlers. Check <code>schema</code>, <code>filename</code>, <code>cursor</code>, <code>date_field</code>, <code>limit</code>, the required <code>from</code> and <code>to</code>. Add a parameter semantics check to <code>internal/api/openapi_test.go</code>, update the derived files by regular generation and run <code>make contract-check</code>. Compare the list of operations, parameter requiredness and successful responses.</li>
+      <li>On identical synthetic data, compare <code>d03f13d</code> and <code>73164a9</code> for common scenarios. Measure behavior available only on the new version separately on it. Run the briefing, Readiness for 30 and 365 days, steps and one non-step metric for a week and for the whole history, and also ingest during bootstrap and publication. Use supported combinations of API version, views and flags.</li>
+      <li>Record p50, p95, the number of SQL calls, timeouts, lock waits and pool usage. Compare equal data sizes, settings and loads, with published data and with reading switched off. For expensive SQL paths, attach execution plans. Write the result and measurement method into this document. The scale of optimization is determined by this data.</li>
     </ul>
 
-    <h3>2. Сохранить корректность данных и чтения шагов</h3>
+    <h3>2. Preserve data correctness and step reads</h3>
     <ul>
-      <li>Проследить отзыв через повторную классификацию, исправление импорта и перенос даты до worker capture и публикации. Предлагаемый контракт — новое валидное значение публикуется, подтверждённый отзыв последнего значения даёт <code>NULL</code>, история только в агрегате сохраняется. Для сна применять правила к согласованному набору фаз. Учитывать сохранённые шаги, измеренный ноль и замены из другого валидного источника.</li>
-      <li>Переиспользовать проверенные признаки отзыва там, где хватает их гранулярности. <code>hdbt_dirty</code> сообщает о необходимости пересчёта. Для подтверждённого отзыва нужна отдельная долговечная информация, доступная dbt даже после подтверждения Go-ремонта. Зафиксировать таблицу сценариев и владельца подтверждения до правок миграции. Если нужна новая запись, она хранит область отзыва и поколение, создаётся в транзакции исходной мутации и подтверждается вместе с соответствующей публикацией. При изменении контракта тенанта использовать штатную офлайн-миграцию и проверку ACL.</li>
-      <li>Довести резервное чтение шагов до результата при недоступной dbt-публикации. Проверить, какие признаки отозванных значений доступны обычному пути, и использовать их при возврате исторического агрегата. Где достоверность значения без dbt доказать нельзя, сохранить отсутствие данных по действующему контракту.</li>
-      <li>Основные места — <code>cache_maintenance_hrv.go</code>, <code>hdbt.go</code>, точки мутаций в <code>internal/storage</code>, макросы <code>daily_retained_values.sql</code> и <code>daily_retained_sleep.sql</code>, worker capture/publish, <code>hdbt_steps.go</code> и <code>step_daily_series.go</code>. Прогнать сценарии отзыва, сохранённой истории, удаления последнего значения, измеренного нуля, падения перед подтверждением и повтора после рестарта. Два изолированных профиля с одинаковыми датами должны показывать собственные результаты.</li>
+      <li>Trace a retraction through reclassification, import correction and date transfer to worker capture and publication. The proposed contract: a new valid value is published, a confirmed retraction of the last value gives <code>NULL</code>, history only in the aggregate is kept. For sleep, apply the rules to the consistent set of phases. Account for stored steps, a measured zero and replacements from another valid source.</li>
+      <li>Reuse the verified retraction markers where their granularity is enough. <code>hdbt_dirty</code> reports the need for a recompute. A confirmed retraction needs separate durable information available to dbt even after the Go repair is acknowledged. Fix the scenario table and the owner of the acknowledgment before migration edits. If a new record is needed, it stores the retraction scope and generation, is created in the transaction of the source mutation and is acknowledged together with the matching publication. When the tenant contract changes, use the regular offline migration and ACL check.</li>
+      <li>Make the fallback step read return a result when the dbt publication is unavailable. Check which markers of retracted values are available to the ordinary path and use them when returning a historical aggregate. Where the validity of a value cannot be proven without dbt, keep the absence of data per the current contract.</li>
+      <li>The main places are <code>cache_maintenance_hrv.go</code>, <code>hdbt.go</code>, the mutation points in <code>internal/storage</code>, the macros <code>daily_retained_values.sql</code> and <code>daily_retained_sleep.sql</code>, worker capture/publish, <code>hdbt_steps.go</code> and <code>step_daily_series.go</code>. Run the scenarios of retraction, stored history, deletion of the last value, a measured zero, a crash before acknowledgment and a retry after restart. Two isolated profiles with the same dates must show their own results.</li>
     </ul>
 
-    <h3>3. Развязать ошибки очереди решений и публикацию агрегатов</h3>
+    <h3>3. Decouple decision queue errors from aggregate publication</h3>
     <ul>
-      <li>Сохранить для подтверждённого несовпадения идентификатор и безопасный код причины, исключить его из обычной повторной выборки и обработать корректные записи. Для временной ошибки сохранить повтор с ограниченной задержкой в контуре решений. Повтор уже опубликованного ключа подтверждать только при совпадении версии формулы и результата. Агрегаты продолжают собственный цикл после ошибки решений.</li>
-      <li>Основные места — <code>tenant_aggregate_worker.py</code>, <code>hdbt_decision_inputs.sql</code> и существующий worker smoke. В сценарии с плохой записью дождаться здорового результата и новой публикации агрегатов без ручного удаления входа. Проверить повтор, перезапуск и отсутствие содержимого решений в диагностических логах. Новые долговечные состояния провести через контракт схемы и штатное provisioning.</li>
+      <li>For a confirmed mismatch, store the identifier and a safe reason code, exclude it from the ordinary retry selection and process the correct records. For a temporary error, keep a retry with a bounded delay in the decision loop. Acknowledge a repeat of an already published key only when the formula version and result match. Aggregates continue their own cycle after a decision error.</li>
+      <li>The main places are <code>tenant_aggregate_worker.py</code>, <code>hdbt_decision_inputs.sql</code> and the existing worker smoke. In the scenario with a bad record, wait for a healthy result and a new aggregate publication without removing the input manually. Check retry, restart and the absence of decision content in diagnostic logs. Put new durable states through the schema contract and regular provisioning.</li>
     </ul>
 
-    <h3>4. Убрать измеренные узкие места и провести совместную приёмку</h3>
+    <h3>4. Remove measured bottlenecks and run joint acceptance</h3>
     <ul>
-      <li>Если профиль брифинга подтверждает издержки baseline, первым проверить пакетный расчёт нескольких каналов с действующими SQL-макросами. Держать одинаковыми окно дат, локальную зону, численный результат и настройки захвата. Сверить полный ответ. Аналогичным способом проверять повторные загрузки настроек и лишние обращения к данным на выбранных маршрутах.</li>
-      <li>Для конкуренции синка с публикацией отдельно измерить bootstrap и обычный батч. При необходимости проверить меньший батч или сокращение времени блокировки. Сохранить порядок блокировок, проверку поколения, формулы и эпохи, атомарную видимость итогов и подтверждение только вычисленных ревизий. Проверить синк внутри окна зависимостей и за его пределами, восстановление после прерывания и следующий успешный цикл. Если локальных мер недостаточно, по результатам замеров согласовать переход к публикации через короткое переключение версии. Размер окна зависимостей доказать по фактическим запросам до изменения проверки поколения.</li>
-      <li>Сравнить исправленную ветку с <code>73164a9</code> по тем же измерениям. Для каждого выбранного узкого места показать улучшение целевой метрики при сохранении ответа, отсутствие новых таймаутов и сопоставимые результаты контрольных сценариев. Если данных для вывода мало, приложить разброс и отложить изменение.</li>
+      <li>If the briefing profile confirms the baseline overhead, first check a batch calculation of several channels with the current SQL macros. Keep the date window, local zone, numeric result and capture settings the same. Compare the full response. In the same way, check repeated settings loads and extra data accesses on the selected routes.</li>
+      <li>For contention between sync and publication, measure bootstrap and an ordinary batch separately. If needed, check a smaller batch or shorter lock time. Keep the lock order, the generation, formula and epoch check, atomic visibility of totals and acknowledgment of computed revisions only. Check a sync inside the dependency window and outside it, recovery after interruption and the next successful cycle. If local measures are not enough, approve a move to publication through a short version switch based on the measurement results. Prove the size of the dependency window from actual queries before changing the generation check.</li>
+      <li>Compare the fixed branch with <code>73164a9</code> on the same measurements. For each chosen bottleneck, show an improvement of the target metric with the response preserved, no new timeouts and comparable results of control scenarios. If there is too little data for a conclusion, attach the spread and postpone the change.</li>
     </ul>
   </section>
 
   <section aria-labelledby="qa">
-    <h2 id="qa">Проверки и условия расширения rollout</h2>
+    <h2 id="qa">Checks and conditions for widening the rollout</h2>
     <ul>
-      <li><code>make contract-check</code>, <code>make test-db-storage</code>, целевые тесты Readiness при правках её пути и <a href="../../docs/DBT_WORKER.md">штатный worker smoke</a> на одноразовой базе. Для изменений схемы проверить чистое provisioning, обновление с v19 и tenant ACL. Результаты зафиксировать на объединённой версии.</li>
-      <li>По обычным путям React, iOS API и MCP проверить чтение шагов и других затронутых метрик. Для завершённого дня сверить брифинг и локальный предпросмотр утреннего отчёта. Использовать синтетику с отключёнными внешними отправками. При изменениях генерации клиентских типов запустить <code>make web-check</code> и проверить потребителей iOS по каноническому контракту.</li>
-      <li>Для следующего rollout предъявить сравнение по дням без необъяснённых расхождений, устойчивое опустошение исправной очереди, сохранение ранее опубликованного поколения при сбое и подтверждение новой ревизии после восстановления. После отдельного согласования включать дальнейшее чтение по одному профилю и семейству, проверять реальный пользовательский путь и готовность отката перед следующим переключением.</li>
+      <li><code>make contract-check</code>, <code>make test-db-storage</code>, targeted Readiness tests when its path is edited, and <a href="../../docs/DBT_WORKER.md">the regular worker smoke</a> on a disposable database. For schema changes, check clean provisioning, an upgrade from v19 and tenant ACL. Record the results on the merged version.</li>
+      <li>Through the ordinary React, iOS API and MCP paths, check reading of steps and other affected metrics. For a completed day, compare the briefing and the local preview of the morning report. Use synthetic data with external sends disabled. When client type generation changes, run <code>make web-check</code> and check iOS consumers against the canonical contract.</li>
+      <li>For the next rollout, present a day-by-day comparison without unexplained divergences, steady draining of a healthy queue, preservation of the previously published generation on failure and acknowledgment of a new revision after recovery. After separate approval, enable further reads one profile and family at a time, checking the real user path and rollback readiness before the next switch.</li>
     </ul>
   </section>
 
   <section aria-labelledby="recovery">
-    <h2 id="recovery">Риски, восстановление и границы</h2>
-    <p>При расхождении значения, таймаутах или росте отставания приостановить дальнейшие переключения. Для затронутого профиля использовать соответствующий переключатель чтения из <a href="../../docs/DBT_WORKER.md">runbook</a> после согласования операции. Проверить ответ канонического пути и сохранить данные, очередь и следы диагностики. Откат кода или схемы выполняется через штатную процедуру совместимости.</p>
-    <p>В этой редакции отдельно остаются исправления прежних дефектов <code>wake_time</code> и EWMA, общий переход режима pgx, глобальный кэш настроек и старые замечания по auth и инфраструктуре. Объём возможной миграции и бюджет производительности уточняются на этапах 1–3. Состояние флагов в production на дату плана не подтверждено.</p>
+    <h2 id="recovery">Risks, recovery and boundaries</h2>
+    <p>On a value divergence, timeouts or growing lag, pause further switches. For the affected profile, use the matching read switch from <a href="../../docs/DBT_WORKER.md">runbook</a> after approving the operation. Check the response of the canonical path and keep the data, the queue and the diagnostic traces. Code or schema rollback is done through the regular compatibility procedure.</p>
+    <p>This revision leaves separately the fixes of earlier defects in <code>wake_time</code> and EWMA, the general change of the pgx mode, a global settings cache and old notes on auth and infrastructure. The scope of a possible migration and the performance budget are refined in stages 1–3. The state of flags in production as of the plan date is not confirmed.</p>
   </section>
 
   <section aria-labelledby="record">
-    <h2 id="record">Исполнение и журнал</h2>
-    <p>Рабочая ветка <code>codex/dbt-serving-hardening</code> от <code>73164a9</code>. Luna выполнила изменение OpenAPI. Terra сняла измерения, реализовала изоляцию очереди и выполнила независимое ревью отдельными заданиями. Ведущий агент интегрировал изменения и выполнил приёмку. Astra участвовала в исходной оценке ревью.</p>
+    <h2 id="record">Execution and log</h2>
+    <p>The working branch <code>codex/dbt-serving-hardening</code> is from <code>73164a9</code>. Luna made the OpenAPI change. Terra took the measurements, implemented queue isolation and performed an independent review as separate tasks. The lead agent integrated the changes and did acceptance. Astra took part in the initial review assessment.</p>
     <ul>
-      <li>OpenAPI снимает 33 ошибочных ограничения даты и добавляет два недостающих ограничения для обязательных дат. Набор из 58 операций, их обязательные параметры и объявления ответов совпадают с базой.</li>
-      <li>Локальный контракт схемы v20 сохраняет подтверждения отзыва по метрике, дате и поколению. Live-переход проверяется после фактической записи. Воркер подтверждает обработку отзыва вместе с публикацией. Резервное чтение шагов учитывает обе очереди дат и сохраняет подтверждённую архивную историю вне затронутого окна.</li>
-      <li>Несовпавший результат решения помечается безопасной причиной и исключается из публикации и выдачи. Соседние результаты и агрегаты продвигаются. Временный сбой решений имеет свой интервал повтора.</li>
-      <li>В синтетическом парном замере брифинг на <code>d03f13d</code> давал медиану около 20 мс и 77 SQL-вызовов, на <code>73164a9</code> — около 52 мс и 124 вызова. По три профилированных запроса на <code>73164a9</code> показали 16 запросов статистики PersonalBaseline, 16 запросов его результата и 20 проверок доступности. В реализации повторно используется уже прочитанная информация текущего дня, включая отдельный личный RHR для проверки паттерна болезни. Формулы dbt остаются общими.</li>
-      <li>Изолированный A/B брифинга на PostgreSQL 17 сравнил <code>73164a9</code> с той же ревизией и изменённым <code>illness_evidence.go</code>. Порядок A–B–B–A, по два прогрева и 20 запросов на проход, 365 синтетических дней в дневных кэшах и 1095 raw-точек. Число SQL-вызовов снизилось со 124 до 105 по <code>pg_stat_statements</code>. Медиана снизилась с 51,6–52,4 до 44,1 мс, p95 — с 58,1–58,7 до 46,6–47,8 мс. Полные JSON-ответы совпали во всех четырёх проходах. Условия — dbt-чтение и sleep rollout выключены, без HTTP и параллельного ingest.</li>
-      <li>Годовые шаги на синтетике занимали медианно 75–95 мс, пульс — 2,4–6,9 мс. По 20 обращений после двух прогревочных, последовательность старый–новый–новый–старый, без HTTP, параллельного ingest и чтения dbt. Это ограниченное годовое окно, верхняя граница исключена. Разброс не позволяет сделать вывод о межверсионной регрессии. Кэшированная история Readiness за 30 и 365 дней в парном замере использовала по два SQL-вызова и занимала около 0,7–1,0 мс по медиане. Активный sleep rollout в этом прогоне был выключен.</li>
-      <li>Отдельная проверка блокировок на PostgreSQL 17 удерживала транзакцию три секунды. Читатель получил таймаут при <code>TRUNCATE</code> с лимитом 300 мс, а при <code>DELETE</code> увидел предыдущую строку за 45 мс с учётом запуска клиента. Bootstrap теперь удаляет строки обычной операцией <code>DELETE</code>. Проверка поколения и транзакционная публикация сохранены.</li>
-      <li>Прошли <code>go test ./...</code>, <code>make contract-check</code>, <code>make test-db-storage</code>, <code>make web-check</code> (165 тестов) и контейнерный smoke dbt-worker. На одноразовой базе отдельно прошли повторяемое обновление схемы, двухпрофильный provisioning, реальный HTTP-обработчик графика, MCP с проверкой изоляции и сборка данных локального отчёта. Проверка iOS ограничилась контрактом и HTTP-маршрутом.</li>
+      <li>OpenAPI removes 33 erroneous date constraints and adds two missing constraints for required dates. The set of 58 operations, their required parameters and response declarations match the base.</li>
+      <li>The local schema contract v20 keeps retraction acknowledgments by metric, date and generation. The live transition is checked after the actual write. The worker acknowledges retraction processing together with publication. The fallback step read accounts for both date queues and keeps the confirmed archive history outside the affected window.</li>
+      <li>A mismatched decision result is marked with a safe reason and excluded from publication and output. Neighboring results and aggregates advance. A temporary decision failure has its own retry interval.</li>
+      <li>In a synthetic paired measurement, the briefing on <code>d03f13d</code> gave a median of about 20 ms and 77 SQL calls, on <code>73164a9</code> — about 52 ms and 124 calls. Three profiled requests each on <code>73164a9</code> showed 16 PersonalBaseline statistics queries, 16 queries of its result and 20 availability checks. The implementation reuses the already read information of the current day, including a separate personal RHR for the illness pattern check. The dbt formulas stay shared.</li>
+      <li>An isolated briefing A/B on PostgreSQL 17 compared <code>73164a9</code> with the same revision and a changed <code>illness_evidence.go</code>. Order A–B–B–A, two warmups and 20 requests per pass, 365 synthetic days in the daily caches and 1095 raw points. The number of SQL calls fell from 124 to 105 by <code>pg_stat_statements</code>. The median fell from 51.6–52.4 to 44.1 ms, p95 from 58.1–58.7 to 46.6–47.8 ms. Full JSON responses matched in all four passes. Conditions: dbt read and sleep rollout off, no HTTP and no parallel ingest.</li>
+      <li>Yearly steps on synthetic data took a median of 75–95 ms, heart rate 2.4–6.9 ms. 20 calls each after two warmups, sequence old–new–new–old, without HTTP, parallel ingest or dbt reads. This is a limited one-year window with the upper bound excluded. The spread does not allow a conclusion about a cross-version regression. Cached Readiness history for 30 and 365 days in the paired measurement used two SQL calls each and took about 0.7–1.0 ms at the median. The active sleep rollout was off in this run.</li>
+      <li>A separate lock check on PostgreSQL 17 held a transaction for three seconds. The reader got a timeout with <code>TRUNCATE</code> and a 300 ms limit, and with <code>DELETE</code> saw the previous row in 45 ms including client startup. Bootstrap now deletes rows with an ordinary <code>DELETE</code>operation. The generation check and transactional publication are kept.</li>
+      <li>Passed: <code>go test ./...</code>, <code>make contract-check</code>, <code>make test-db-storage</code>, <code>make web-check</code> (165 tests) and the container smoke of dbt-worker. On a disposable database, repeatable schema upgrade, two-profile provisioning, the real HTTP chart handler, MCP with an isolation check and the data build of a local report passed separately. The iOS check was limited to the contract and the HTTP route.</li>
     </ul>
-    <p>Готовность к расширению rollout остаётся открытой. Для неё нужны измерения активного rollout и обычной публикации при конкурентном ingest, фактические настройки профилей и подтверждение пользовательского пути. Заранее опубликованные устаревшие значения проверяются отдельно. Развёртывание и проверка на реальном устройстве не проводились. <a href="2026-11-24-full-dbt-publication.html">Связанный план полной dbt-публикации</a></p>
+    <p>Readiness to widen the rollout remains open. It needs measurements of the active rollout and ordinary publication under concurrent ingest, actual profile settings and confirmation of the user path. Previously published stale values are checked separately. Deployment and a check on a real device were not performed. <a href="2026-11-24-full-dbt-publication.html">Related full dbt publication plan</a></p>
   </section>
 </main>
 </body>

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -117,174 +117,174 @@
 <body>
 <main>
   <header>
-    <div class="eyebrow">Implementation plan · 1 августа 2026</div>
-    <h1>Production-релиз tenant DB isolation</h1>
+    <div class="eyebrow">Implementation plan · 1 August 2026</div>
+    <h1>Production release of tenant DB isolation</h1>
     <p class="lead">
-      Это не обычный <code>docker compose pull</code>. Production работал на общей роли
-      <code>health_user</code>, поэтому релиз разделён на обратимую подготовку, canary-миграцию
-      и короткое контролируемое окно cutover. По уточнению пользователя scope был сужен до базы:
-      новый UI не входит в этот релиз.
+      This is not an ordinary <code>docker compose pull</code>. Production ran on the shared role
+      <code>health_user</code>, so the release is split into reversible preparation, a canary migration
+      and a short controlled cutover window. Per the user's clarification the scope was narrowed to the DB:
+      the new UI is not part of this release.
     </p>
     <div class="badges">
       <span class="badge green">DB isolation: deployed</span>
-      <span class="badge blue">UI PR #209: не деплоился</span>
-      <span class="badge green">3 tenant-а isolation-ready</span>
+      <span class="badge blue">UI PR #209: not deployed</span>
+      <span class="badge green">3 tenants isolation-ready</span>
       <span class="badge green">Authoritative audit: pass</span>
     </div>
   </header>
 
   <section>
-    <h2>Что подтверждено сейчас</h2>
+    <h2>What is confirmed now</h2>
     <div class="grid">
       <div class="card">
-        <strong>Текущий immutable image</strong>
+        <strong>Current immutable image</strong>
         <code>ghcr.io/dzarlax-ai/health_dashboard@sha256:46e3339f27153b6c344acc650d714138547b13df1b49a81e778944631833a7b1</code>
       </div>
       <div class="card">
         <strong>Production runtime</strong>
-        Один контейнер <code>health-health-receiver-1</code>, работает 12 дней, restart count 0.
+        One container <code>health-health-receiver-1</code>, running 12 days, restart count 0.
       </div>
       <div class="card">
-        <strong>Свежий backup</strong>
-        <code>/root/vol/backup/postgres/dump-2026-08-01.sql.gz</code>, 253&nbsp;585&nbsp;960 байт.
-        Архив успешно прошёл <code>gzip -t</code>.
+        <strong>Fresh backup</strong>
+        <code>/root/vol/backup/postgres/dump-2026-08-01.sql.gz</code>, 253&nbsp;585&nbsp;960 bytes.
+        The archive passed <code>gzip -t</code> successfully.
       </div>
       <div class="card">
-        <strong>Текущее состояние БД</strong>
-        PostgreSQL 17.9. Ролей <code>health_admin</code> и <code>health_registry</code> ещё нет.
-        Зарегистрировано 3 активных tenant-а; у всех есть identity metadata, но <code>db_isolation_ready=false</code>.
+        <strong>Current DB state</strong>
+        PostgreSQL 17.9. The roles <code>health_admin</code> and <code>health_registry</code> do not exist yet.
+        3 active tenants are registered; all have identity metadata, but <code>db_isolation_ready=false</code>.
       </div>
       <div class="card">
-        <strong>Текущий compose</strong>
-        Legacy single-service layout с образом <code>:latest</code>, Traefik labels и общей переменной
+        <strong>Current compose</strong>
+        Legacy single-service layout with the <code>:latest</code> image, Traefik labels and a shared variable
         <code>DATABASE_URL</code>.
       </div>
       <div class="card">
-        <strong>Новый UI</strong>
-        Draft PR #209 rebased на main, mergeable, обязательные CI lanes зелёные; локальные Go tests/build
-        и visual QA пройдены.
+        <strong>New UI</strong>
+        Draft PR #209 rebased on main, mergeable, mandatory CI lanes green; local Go tests/build
+        and visual QA passed.
       </div>
     </div>
     <p class="note">
-      Старый образ не имеет <code>/healthz</code> и <code>/readyz</code>, поэтому эти проверки становятся
-      обязательными только после запуска нового immutable image.
+      The old image has no <code>/healthz</code> and <code>/readyz</code>, so these checks become
+      mandatory only after the new immutable image is started.
     </p>
   </section>
 
   <section>
-    <h2>Желаемый результат</h2>
+    <h2>Desired result</h2>
     <ul>
-      <li>DB-only runtime работает из immutable GHCR digest; изменения нового dashboard не включены.</li>
-      <li>Frontend и backend пока остаются в текущем приложении. Разделение на отдельные images и общий API для web/mobile вынесено в следующий архитектурный этап.</li>
-      <li>Каждый из 3 tenant-ов подключается собственной DB-ролью; registry и administration используют отдельные least-privilege identities.</li>
-      <li>Никаких runtime-ссылок на mutable <code>:latest</code> во время cutover.</li>
-      <li>Traefik, Authentik и PostgreSQL-контейнеры не перезапускаются.</li>
-      <li>После релиза проходят health/readiness checks, fleet audit, login/API/ingest smoke tests и проверка стабильности контейнера.</li>
+      <li>The DB-only runtime runs from an immutable GHCR digest; new dashboard changes are not included.</li>
+      <li>Frontend and backend stay in the current application for now. Splitting into separate images and a common API for web/mobile is moved to the next architecture stage.</li>
+      <li>Each of the 3 tenants connects with its own DB role; registry and administration use separate least-privilege identities.</li>
+      <li>No runtime references to the mutable <code>:latest</code> during cutover.</li>
+      <li>Traefik, Authentik and PostgreSQL containers are not restarted.</li>
+      <li>After the release, health/readiness checks, fleet audit, login/API/ingest smoke tests and a container stability check pass.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Файлы и секретное состояние</h2>
+    <h2>Files and secret state</h2>
     <table>
       <thead>
-        <tr><th>Объект</th><th>Планируемое изменение</th><th>Правило безопасности</th></tr>
+        <tr><th>Object</th><th>Planned change</th><th>Safety rule</th></tr>
       </thead>
       <tbody>
         <tr>
           <td><code>personal_ai_stack/deploy/health/docker-compose.yml</code></td>
-          <td>Сохранить production Traefik/network layout, добавить immutable image input, healthcheck, graceful stop и isolation runtime contract.</td>
-          <td>Сначала локальный diff с remote; не копировать app-dev compose с локальным PostgreSQL.</td>
+          <td>Keep the production Traefik/network layout, add an immutable image input, healthcheck, graceful stop and isolation runtime contract.</td>
+          <td>First a local diff against remote; do not copy the app-dev compose with a local PostgreSQL.</td>
         </tr>
         <tr>
           <td><code>personal_ai_stack/deploy/health/.env.example</code></td>
-          <td>Документировать только имена новых DB-isolation переменных.</td>
-          <td>Никаких реальных паролей, DSN или master secret в git.</td>
+          <td>Document only the names of the new DB isolation variables.</td>
+          <td>No real passwords, DSNs or master secret in git.</td>
         </tr>
         <tr>
           <td><code>/root/health/.env</code></td>
-          <td>Добавить restricted admin/registry DSN, credential-free tenant base URL, master secret/version и staged isolation flag.</td>
-          <td>Меняется только после approval; резервная копия mode 0600; значения не печатаются в лог или ответ.</td>
+          <td>Add restricted admin/registry DSNs, a credential-free tenant base URL, master secret/version and a staged isolation flag.</td>
+          <td>Changed only after approval; backup copy mode 0600; values are not printed to logs or replies.</td>
         </tr>
         <tr>
           <td><code>/root/health/secure/</code></td>
-          <td>Хранить DB identity manifest, fleet/canary manifests и audit env.</td>
-          <td>Каталог root-owned 0700, файлы root-owned 0600, не попадают в git.</td>
+          <td>Store the DB identity manifest, fleet/canary manifests and audit env.</td>
+          <td>Directory root-owned 0700, files root-owned 0600, not committed to git.</td>
         </tr>
         <tr>
           <td><code>scripts/deploy-tenant-schema-gate.sh</code></td>
-          <td>Использовать проверенный скрипт из exact release commit.</td>
-          <td>Запуск от root; exact digest; скрипт останавливает и запускает только health service.</td>
+          <td>Use the verified script from the exact release commit.</td>
+          <td>Run as root; exact digest; the script stops and starts only the health service.</td>
         </tr>
       </tbody>
     </table>
   </section>
 
   <section>
-    <h2>Последовательность релиза</h2>
+    <h2>Release sequence</h2>
     <ol class="steps">
       <li>
-        <strong>Завершить UI PR и получить immutable artifact.</strong>
-        Перевести PR #209 из draft, дождаться review/CI, merge в <code>main</code>, дождаться main image workflow.
-        Разрешить опубликованный image в digest и дальше использовать только
+        <strong>Finish the UI PR and get an immutable artifact.</strong>
+        Take PR #209 out of draft, wait for review/CI, merge into <code>main</code>, wait for the main image workflow.
+        Resolve the published image to a digest and from then on use only
         <code>ghcr.io/dzarlax-ai/health_dashboard@sha256:…</code>.
       </li>
       <li>
-        <strong>Зафиксировать rollback baseline.</strong>
-        Повторно записать current digest, состояние контейнера и логи. Сделать отдельный on-demand pre-cutover
-        PostgreSQL backup и проверить архив. Ежедневный backup уже валиден, но cutover получает собственную контрольную точку.
+        <strong>Record the rollback baseline.</strong>
+        Record the current digest, container state and logs again. Make a separate on-demand pre-cutover
+        PostgreSQL backup and check the archive. The daily backup is already valid, but the cutover gets its own checkpoint.
       </li>
       <li>
-        <strong>Подготовить production compose без переключения runtime.</strong>
-        Изменить локальный <code>personal_ai_stack</code> compose, проверить <code>docker compose config</code>,
-        показать diff с remote, затем загрузить только non-secret config. Remote <code>.env</code> не перезаписывается копированием.
+        <strong>Prepare the production compose without switching the runtime.</strong>
+        Change the local <code>personal_ai_stack</code> compose, check <code>docker compose config</code>,
+        show the diff against remote, then upload only non-secret config. The remote <code>.env</code> is not overwritten by copying.
       </li>
       <li>
-        <strong>Безопасно подготовить DB identities и secrets.</strong>
-        Сгенерировать независимые пароли fixed roles и 32-byte tenant master secret, создать root-only secret files.
-        Bootstrap DSN хранить отдельно и использовать только для one-shot CLI; он не остаётся в runtime env.
-        На этом этапе <code>TENANT_DB_ISOLATION_ENABLED=false</code>.
+        <strong>Safely prepare DB identities and secrets.</strong>
+        Generate independent passwords of the fixed roles and a 32-byte tenant master secret, create root-only secret files.
+        Keep the bootstrap DSN separately and use it only for the one-shot CLI; it does not stay in the runtime env.
+        At this stage <code>TENANT_DB_ISOLATION_ENABLED=false</code>.
       </li>
       <li>
-        <strong>Bootstrap и pre-finalize verification.</strong>
-        Из exact target image запустить <code>bootstrap-db-identities</code> с checksum-protected manifest.
-        Затем выполнить read-only <code>verify-db-identities --allow-legacy-bridge</code>.
-        Любая неоднозначная роль, ACL drift или ошибка немедленно останавливает релиз.
+        <strong>Bootstrap and pre-finalize verification.</strong>
+        From the exact target image run <code>bootstrap-db-identities</code> with a checksum-protected manifest.
+        Then run the read-only <code>verify-db-identities --allow-legacy-bridge</code>.
+        Any ambiguous role, ACL drift or error stops the release immediately.
       </li>
       <li>
-        <strong>Inventory, dry-run и canary.</strong>
-        Прочитать реальные schema names из registry во время выполнения. Не придумывать имя tenant-а.
-        Выбрать один зарегистрированный non-primary schema как canary, выполнить inventory/dry-run,
-        затем <code>apply</code> и <code>verify</code> только для canary.
+        <strong>Inventory, dry run and canary.</strong>
+        Read the real schema names from the registry at run time. Do not invent a tenant name.
+        Choose one registered non-primary schema as canary, run inventory/dry-run,
+        then <code>apply</code> and <code>verify</code> for the canary only.
       </li>
       <li>
-        <strong>Мигрировать остальной fleet, primary последним.</strong>
-        После успешного canary применить ownership/credential migration ко всем оставшимся tenant-ам,
-        оставив canonical primary schema <code>health</code> последней. Подтвердить ровно 3 isolation-ready tenant-а.
+        <strong>Migrate the rest of the fleet, primary last.</strong>
+        After a successful canary, apply the ownership/credential migration to all remaining tenants,
+        leaving the canonical primary schema <code>health</code> last. Confirm exactly 3 isolation-ready tenants.
       </li>
       <li>
-        <strong>Контролируемое окно cutover.</strong>
-        Остановить только health application. Выполнить <code>finalize-db-identities</code>, удалить legacy bridge,
-        затем authoritative <code>verify-db-identities</code> без allow-legacy flag.
-        Это точка невозврата для простого application rollback.
+        <strong>Controlled cutover window.</strong>
+        Stop only the health application. Run <code>finalize-db-identities</code>, remove the legacy bridge,
+        then the authoritative <code>verify-db-identities</code> without the allow-legacy flag.
+        This is the point of no return for a simple application rollback.
       </li>
       <li>
-        <strong>Schema gate и запуск нового digest.</strong>
-        Установить <code>TENANT_DB_ISOLATION_ENABLED=true</code> и запустить
-        <code>deploy-tenant-schema-gate.sh</code> с exact digest, project/service/network/primary schema и root-owned audit env.
-        Gate выполняет audit до downtime, stopped-service migration, повторный audit, запуск target и stability/log checks.
+        <strong>Schema gate and start of the new digest.</strong>
+        Set <code>TENANT_DB_ISOLATION_ENABLED=true</code> and run
+        <code>deploy-tenant-schema-gate.sh</code> with the exact digest, project/service/network/primary schema and a root-owned audit env.
+        The gate runs an audit before downtime, a stopped-service migration, a repeat audit, the target start and stability/log checks.
       </li>
       <li>
-        <strong>Postflight и доказательство результата.</strong>
-        Проверить compose status, restart count, <code>/healthz</code>, <code>/readyz</code>, публичный UI,
-        authenticated dashboard/API, API-key ingest и MCP typed tools. Повторить authoritative fleet audit,
-        проверить tenant count и отсутствие новых ERROR/FATAL/panic. Issue #198 закрывать только после сохранения этих доказательств.
+        <strong>Postflight and proof of the result.</strong>
+        Check compose status, restart count, <code>/healthz</code>, <code>/readyz</code>, the public UI,
+        the authenticated dashboard/API, API-key ingest and MCP typed tools. Repeat the authoritative fleet audit,
+        check the tenant count and the absence of new ERROR/FATAL/panic. Close issue #198 only after this evidence is saved.
       </li>
     </ol>
   </section>
 
   <section>
-    <h2>Ключевые команды выполнения</h2>
-    <p>Команды ниже — форма runbook. Реальные digest, canary schema и secret paths подставляются только после read-only discovery.</p>
+    <h2>Key execution commands</h2>
+    <p>The commands below are the runbook form. Real digest, canary schema and secret paths are substituted only after read-only discovery.</p>
     <pre><code># Bootstrap fixed DB identities from exact target image
 /app/tenant_isolation \
   --mode bootstrap-db-identities \
@@ -323,166 +323,166 @@ scripts/deploy-tenant-schema-gate.sh \
   --network infra \
   --readiness-timeout 120</code></pre>
     <p class="note">
-      Команды с секретами не запускаются через shell history в открытом виде. Конкретное имя Docker network
-      будет подтверждено через <code>docker inspect</code>/<code>docker network ls</code>; <code>infra</code> выше — параметр,
-      который должен совпасть с фактическим production network до запуска gate.
+      Commands with secrets are not run through shell history in clear text. The specific Docker network name
+      will be confirmed via <code>docker inspect</code>/<code>docker network ls</code>; <code>infra</code> above is a parameter
+      that must match the actual production network before the gate is run.
     </p>
   </section>
 
   <section>
-    <h2>Проверки</h2>
-    <h3>Автоматические до production</h3>
+    <h2>Checks</h2>
+    <h3>Automated, before production</h3>
     <ul>
-      <li>Все обязательные PR и main CI lanes зелёные; image опубликован из merge commit.</li>
-      <li><code>go test ./... -count=1</code>, <code>make build</code>, container smoke/restart и DB-isolation tests.</li>
-      <li><code>docker compose config</code> на итоговом production compose с placeholder secrets.</li>
-      <li>Проверка exact image digest и embedded CLI version перед любыми DB mutations.</li>
+      <li>All mandatory PR and main CI lanes green; the image is published from the merge commit.</li>
+      <li><code>go test ./... -count=1</code>, <code>make build</code>, container smoke/restart and DB isolation tests.</li>
+      <li><code>docker compose config</code> on the final production compose with placeholder secrets.</li>
+      <li>Check of the exact image digest and embedded CLI version before any DB mutations.</li>
     </ul>
     <h3>Postflight</h3>
     <ul>
-      <li><code>docker compose ps</code>: service healthy, restart count не растёт.</li>
-      <li><code>/healthz</code> возвращает success; <code>/readyz</code> подтверждает DB/tenant readiness.</li>
-      <li>Fleet audit проходит без findings; registered tenant set, permanent marker set и role set совпадают.</li>
-      <li>Во всех трёх tenant-ах открываются собственные dashboard/metrics; cross-tenant access probes получают SQLSTATE 42501.</li>
-      <li>За наблюдаемое окно в логах нет новых ERROR/FATAL/panic и циклических reconnect/restart.</li>
+      <li><code>docker compose ps</code>: service healthy, restart count not growing.</li>
+      <li><code>/healthz</code> returns success; <code>/readyz</code> confirms DB/tenant readiness.</li>
+      <li>Fleet audit passes without findings; the registered tenant set, permanent marker set and role set match.</li>
+      <li>All three tenants open their own dashboard/metrics; cross-tenant access probes get SQLSTATE 42501.</li>
+      <li>Over the observed window there are no new ERROR/FATAL/panic and no cyclic reconnect/restart in the logs.</li>
     </ul>
-    <h3>Ручной QA</h3>
+    <h3>Manual QA</h3>
     <ul>
-      <li>Authentik login и восстановление session cookie.</li>
-      <li>RU/EN dashboard: один readiness gauge, компактные Energy Bank/Sleep cards, hero background, responsive layout.</li>
-      <li>Dashboard, settings и admin pages доступны только с правильными правами.</li>
-      <li>Тестовый authenticated ingest сохраняется и появляется в правильном tenant-е.</li>
-      <li>MCP typed tools работают; произвольный cross-tenant SQL не используется как smoke test.</li>
+      <li>Authentik login and session cookie recovery.</li>
+      <li>RU/EN dashboard: one readiness gauge, compact Energy Bank/Sleep cards, hero background, responsive layout.</li>
+      <li>Dashboard, settings and admin pages are accessible only with the right permissions.</li>
+      <li>A test authenticated ingest is saved and appears in the right tenant.</li>
+      <li>MCP typed tools work; arbitrary cross-tenant SQL is not used as a smoke test.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Фактическое выполнение</h2>
+    <h2>Actual execution</h2>
     <div class="grid">
       <div class="card">
         <strong>Production image</strong>
         <code>ghcr.io/dzarlax-ai/health_dashboard@sha256:88728bdddebfd3938b67261ba3d8e63d4d680e64c016872c5c7ef5bf3be2415d</code>
-        из merge commit <code>3f96f9179cf47f5417e884a187c63c87f0151306</code>.
+        from merge commit <code>3f96f9179cf47f5417e884a187c63c87f0151306</code>.
       </div>
       <div class="card">
         <strong>Backup</strong>
-        Создан и проверен <code>/root/health/pre-db-isolation-20260801.sql.gz</code>,
-        253&nbsp;680&nbsp;291 байт, mode 0600.
+        Created and checked <code>/root/health/pre-db-isolation-20260801.sql.gz</code>,
+        253&nbsp;680&nbsp;291 bytes, mode 0600.
       </div>
       <div class="card">
         <strong>Tenant fleet</strong>
-        Мигрированы <code>health_review</code> (canary), <code>health_tenant_b</code> и последним
-        primary <code>health</code>. Все 3 записи active и isolation-ready.
+        Migrated <code>health_review</code> (canary), <code>health_tenant_b</code> and last
+        the primary <code>health</code>. All 3 records active and isolation-ready.
       </div>
       <div class="card">
         <strong>Least privilege</strong>
-        Fixed admin/registry identities и отдельные tenant-роли проверены. Legacy bridge удалён;
-        строгий <code>verify-db-identities</code> проходит без <code>--allow-legacy-bridge</code>.
+        Fixed admin/registry identities and separate tenant roles checked. Legacy bridge removed;
+        strict <code>verify-db-identities</code> passes without <code>--allow-legacy-bridge</code>.
       </div>
       <div class="card">
         <strong>Authoritative audit</strong>
-        Contract version 4, 3 markers, 3 roles, 0 findings, 0 незавершённых операций.
-        Все 36 из 36 cross-tenant probes отклонены.
+        Contract version 4, 3 markers, 3 roles, 0 findings, 0 unfinished operations.
+        All 36 of 36 cross-tenant probes rejected.
       </div>
       <div class="card">
         <strong>Runtime postflight</strong>
-        Контейнер healthy, restart count 0; <code>/healthz</code> и <code>/readyz</code> успешны;
-        authenticated dashboard smoke успешен; severe log matches — 0.
+        Container healthy, restart count 0; <code>/healthz</code> and <code>/readyz</code> succeed;
+        authenticated dashboard smoke succeeded; severe log matches — 0.
       </div>
     </div>
-    <h3>Изменения по ходу выполнения</h3>
+    <h3>Changes during execution</h3>
     <ul>
       <li>
-        Строгая проверка registry schema ошибочно считала физический порядок колонок частью контракта.
-        Исправление сравнивает колонки как неупорядоченный набор и закреплено unit-тестами в PR #210.
+        The strict registry schema check wrongly treated the physical column order as part of the contract.
+        The fix compares columns as an unordered set and is pinned by unit tests in PR #210.
       </li>
       <li>
-        Main CI run <code>30708384298</code> полностью зелёный: build/vet/tests, DB lifecycle,
-        container smoke/restart и публикация amd64 image.
+        Main CI run <code>30708384298</code> fully green: build/vet/tests, DB lifecycle,
+        container smoke/restart and publication of the amd64 image.
       </li>
       <li>
-        Загруженная рабочая копия release-gate скрипта получила CRLF из локального checkout.
-        На VPS переносы строк нормализованы до LF до повторного запуска; сам gate после этого прошёл.
+        The uploaded working copy of the release gate script got CRLF from the local checkout.
+        On the VPS line endings were normalised to LF before rerunning; the gate itself passed after that.
       </li>
     </ul>
-    <h3>Известные ограничения и follow-up</h3>
+    <h3>Known limitations and follow-up</h3>
     <ul>
       <li>
-        CLI сравнивает пустой ACL slice <code>[]</code> и <code>nil</code> через
-        <code>reflect.DeepEqual</code>. Для текущей миграции использован безопасный workflow:
-        dry-run без manifest, затем apply с новым manifest path. Сравнение стоит нормализовать отдельно.
+        The CLI compares an empty ACL slice <code>[]</code> and <code>nil</code> via
+        <code>reflect.DeepEqual</code>. For the current migration a safe workflow was used:
+        dry run without a manifest, then apply with a new manifest path. The comparison should be normalised separately.
       </li>
       <li>
-        PR #209 с новым UI оставлен открытым и не вошёл в production image.
+        PR #209 with the new UI is left open and did not enter the production image.
       </li>
       <li>
-        Следующий архитектурный этап: monorepo, отдельные frontend/backend images и единый versioned API
-        для web-клиента и мобильного приложения.
+        Next architecture stage: monorepo, separate frontend/backend images and a single versioned API
+        for the web client and mobile app.
       </li>
     </ul>
   </section>
 
   <section>
-    <h2>Риски и стоп-условия</h2>
+    <h2>Risks and stop conditions</h2>
     <div class="grid">
       <div class="card">
-        <strong>Finalize необратим простым restart-ом</strong>
-        После удаления legacy bridge нельзя просто вернуть старый image. Нужен manifest-driven DB rollback.
+        <strong>Finalize is not reversible by a simple restart</strong>
+        After the legacy bridge is removed, the old image cannot simply be restored. A manifest-driven DB rollback is needed.
       </div>
       <div class="card">
         <strong>Credential mismatch</strong>
-        Ошибка master secret/version или role password заставляет runtime fail closed. Проверяем каждую restricted identity до cutover.
+        A wrong master secret/version or role password makes the runtime fail closed. We check every restricted identity before cutover.
       </div>
       <div class="card">
         <strong>Shared PostgreSQL budget</strong>
-        Tenant pools ограничены; не увеличивать MaxConns и не перезапускать PostgreSQL/Authentik.
+        Tenant pools are limited; do not raise MaxConns and do not restart PostgreSQL/Authentik.
       </div>
       <div class="card">
-        <strong>Повторные уведомления</strong>
-        Перед rollback или повторным запуском проверить delivery state; schedulers не должны повторно отправить ambiguous report.
+        <strong>Repeated notifications</strong>
+        Before a rollback or rerun, check delivery state; schedulers must not resend an ambiguous report.
       </div>
     </div>
     <p class="note danger">
-      Немедленный STOP: невалидный backup, CI/image mismatch, неизвестный tenant schema, manifest checksum error,
-      ACL/schema drift, canary verify failure, tenant count не равен registry count, authoritative audit finding
-      или растущий restart count. Такие ошибки не «чинятся на ходу» в production.
+      Immediate STOP: invalid backup, CI/image mismatch, unknown tenant schema, manifest checksum error,
+      ACL/schema drift, canary verify failure, tenant count not equal to registry count, authoritative audit finding
+      or a growing restart count. Such errors are not “fixed on the fly” in production.
     </p>
   </section>
 
   <section>
     <h2>Rollback</h2>
-    <h3>До finalize</h3>
+    <h3>Before finalize</h3>
     <p>
-      Оставить <code>TENANT_DB_ISOLATION_ENABLED=false</code>, вернуть проверенный compose и текущий immutable digest,
-      при необходимости откатить подготовленные tenant manifests штатной CLI-командой. Legacy app продолжает использовать
-      общий credential; fixed roles могут оставаться подготовленными и неактивными.
+      Leave <code>TENANT_DB_ISOLATION_ENABLED=false</code>, restore the verified compose and current immutable digest,
+      if needed roll back the prepared tenant manifests with the standard CLI command. The legacy app keeps using
+      the shared credential; fixed roles may stay prepared and inactive.
     </p>
-    <h3>После finalize</h3>
+    <h3>After finalize</h3>
     <ol>
-      <li>Оставить приложение остановленным и отключить notification schedulers на время восстановления.</li>
-      <li>Сначала выполнить <code>rollback-db-identities</code> из сохранённого DB identity manifest.</li>
-      <li>Затем выполнить tenant fleet <code>rollback</code> из canary/fleet manifests.</li>
-      <li>Проверить восстановленный legacy bridge и registry access.</li>
-      <li>Только после этого запустить записанный current digest <code>sha256:46e333…</code> с isolation disabled.</li>
-      <li>Повторить login/API/ingest/log smoke tests и сохранить evidence.</li>
+      <li>Leave the application stopped and disable notification schedulers during recovery.</li>
+      <li>First run <code>rollback-db-identities</code> from the saved DB identity manifest.</li>
+      <li>Then run the tenant fleet <code>rollback</code> from the canary/fleet manifests.</li>
+      <li>Check the restored legacy bridge and registry access.</li>
+      <li>Only after that start the recorded current digest <code>sha256:46e333…</code> with isolation disabled.</li>
+      <li>Repeat login/API/ingest/log smoke tests and save the evidence.</li>
     </ol>
     <p class="note danger">
-      Schema gate намеренно не делает автоматический DB rollback и не запускает старый image при ошибке.
-      Это защищает от запуска несовместимого приложения поверх частично изменённой модели ownership.
+      The schema gate deliberately does no automatic DB rollback and does not start the old image on error.
+      This protects against running an incompatible application on top of a partly changed ownership model.
     </p>
   </section>
 
   <section class="gate">
-    <h2>Approval gate — выполнен</h2>
-    <p><strong>Пользователь одобрил DB-only выполнение. В разрешённый scope вошли:</strong></p>
+    <h2>Approval gate — passed</h2>
+    <p><strong>The user approved DB-only execution. The permitted scope included:</strong></p>
     <ul>
-      <li>изменить production deploy config в <code>personal_ai_stack</code>;</li>
-      <li>создать root-owned secret/manifest files и аккуратно обновить <code>/root/health/.env</code> без раскрытия значений;</li>
-      <li>выполнить описанные DB identity/tenant migrations и controlled downtime только для health application;</li>
-      <li>запустить DB-only exact digest и выполнить полный postflight.</li>
+      <li>changing the production deploy config in <code>personal_ai_stack</code>;</li>
+      <li>creating root-owned secret/manifest files and carefully updating <code>/root/health/.env</code> without disclosing values;</li>
+      <li>performing the described DB identity/tenant migrations and controlled downtime for the health application only;</li>
+      <li>starting the DB-only exact digest and running the full postflight.</li>
     </ul>
-    <p><strong>Не выполнялось:</strong> merge/deploy UI PR #209, перезапуск PostgreSQL, Traefik или Authentik,
-      удаление данных/volumes, изменение других сервисов либо использование mutable <code>:latest</code>.</p>
+    <p><strong>Not done:</strong> merge/deploy of UI PR #209, restart of PostgreSQL, Traefik or Authentik,
+      removal of data/volumes, changes to other services or use of the mutable <code>:latest</code>.</p>
   </section>
 </main>
 </body>

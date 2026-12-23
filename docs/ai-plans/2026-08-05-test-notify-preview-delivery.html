@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>План и результат: Telegram test-notify preview</title>
+  <title>Plan and result: Telegram test-notify preview</title>
   <style>
     body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f5f7fa; color: #1f2937; line-height: 1.55; }
     main { max-width: 960px; margin: 0 auto; padding: 32px 20px 56px; }
@@ -21,107 +21,107 @@
 </head>
 <body>
 <main>
-  <h1>Telegram test-notify: повторяемый preview</h1>
-  <p class="badge">План одобрен 2026-08-05 · Реализация выполнена</p>
+  <h1>Telegram test-notify: repeatable preview</h1>
+  <p class="badge">Plan approved 2026-08-05 · Implementation done</p>
 
   <section>
-    <h2>Задача и подтверждённая причина</h2>
+    <h2>Task and confirmed cause</h2>
     <p>
-      «Тест утро» и «Тест вечер» вызывали production-функции отправки.
-      Они использовали дневные ключи <code>report:&lt;kind&gt;:&lt;date&gt;</code>
-      в <code>notification_deliveries</code>. После настоящего отчёта повторное
-      резервирование возвращало <code>reserved=false</code>, Telegram transport
-      не вызывался, а endpoint всё равно отвечал <code>message sent</code>.
+      «Тест утро» (“Test morning”) and «Тест вечер» (“Test evening”) called the production send functions.
+      They used the day keys <code>report:&lt;kind&gt;:&lt;date&gt;</code>
+      in <code>notification_deliveries</code>. After a real report, a repeated
+      reservation returned <code>reserved=false</code>, the Telegram transport
+      was not called, and the endpoint still answered <code>message sent</code>.
     </p>
   </section>
 
   <section class="decision">
-    <h2>Согласованное поведение</h2>
+    <h2>Agreed behaviour</h2>
     <ul>
-      <li>Каждое нажатие test-notify отправляет сообщение; cooldown отсутствует.</li>
-      <li>Отчёт заново собирается из актуальных детерминированных метрик.</li>
-      <li>AI provider не вызывается: используются сохранённые блоки, включая <code>SYNTHESIS</code> и legacy fallback.</li>
-      <li>Preview не создаёт и не меняет production delivery-key.</li>
-      <li>Scheduler и proactive delivery сохраняют durable at-most-once семантику.</li>
+      <li>Every test-notify press sends a message; there is no cooldown.</li>
+      <li>The report is rebuilt from current deterministic metrics.</li>
+      <li>The AI provider is not called: saved blocks are used, including <code>SYNTHESIS</code> and the legacy fallback.</li>
+      <li>Preview does not create or change the production delivery key.</li>
+      <li>Scheduler and proactive delivery keep durable at-most-once semantics.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Рассмотренные варианты</h2>
+    <h2>Options considered</h2>
     <ol>
-      <li>Удалять production delivery-key — отклонено как нарушение at-most-once гарантии.</li>
-      <li>Создавать minute-bucket test-key — отклонено после решения не ограничивать частоту.</li>
-      <li>Явный preview delivery без durable reservation — выбран и реализован.</li>
+      <li>Delete the production delivery key — rejected as a violation of the at-most-once guarantee.</li>
+      <li>Create a minute-bucket test key — rejected after deciding not to limit frequency.</li>
+      <li>Explicit preview delivery without a durable reservation — chosen and implemented.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Фактические изменения</h2>
+    <h2>Actual changes</h2>
     <ul>
-      <li><code>internal/notify/report.go</code>: добавлены политики durable/preview и функции <code>SendMorningPreview</code>, <code>SendEveningPreview</code>.</li>
-      <li>Production и preview используют одинаковый путь подготовки payload и одинаковый Rich Message fallback.</li>
-      <li><code>cmd/server/main.go</code>: admin test callback переключён только на preview API; provider regeneration отсутствует.</li>
-      <li><code>internal/notify/report_test.go</code>: preview дважды проходит поверх уже занятого production-key, reservation store не вызывается; production остаётся at-most-once; transport error распространяется.</li>
+      <li><code>internal/notify/report.go</code>: added durable/preview policies and the functions <code>SendMorningPreview</code>, <code>SendEveningPreview</code>.</li>
+      <li>Production and preview use the same payload preparation path and the same Rich Message fallback.</li>
+      <li><code>cmd/server/main.go</code>: the admin test callback is switched to the preview API only; there is no provider regeneration.</li>
+      <li><code>internal/notify/report_test.go</code>: preview passes twice over an already taken production key, the reservation store is not called; production stays at-most-once; the transport error is propagated.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Воздействие</h2>
+    <h2>Impact</h2>
     <ul>
-      <li><strong>БД и миграции:</strong> изменений нет.</li>
-      <li><strong>HTTP API:</strong> URL и JSON-форма ответа не меняются.</li>
-      <li><strong>Auth/tenant routing:</strong> без изменений.</li>
-      <li><strong>Стоимость AI:</strong> дополнительных вызовов нет.</li>
-      <li><strong>UX:</strong> несколько кликов намеренно создают несколько сообщений.</li>
+      <li><strong>DB and migrations:</strong> no changes.</li>
+      <li><strong>HTTP API:</strong> the URL and JSON response shape do not change.</li>
+      <li><strong>Auth/tenant routing:</strong> no changes.</li>
+      <li><strong>AI cost:</strong> no extra calls.</li>
+      <li><strong>UX:</strong> several clicks intentionally create several messages.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Проверки</h2>
+    <h2>Checks</h2>
     <ul>
-      <li>Baseline: <code>go test ./... -count=1</code> — pass до изменений.</li>
-      <li>Red: новые delivery-тесты сначала не собирались из-за отсутствующих preview API/policy.</li>
-      <li>Targeted: <code>go test ./internal/notify ./cmd/server -count=1</code> — pass после реализации.</li>
-      <li>Targeted policy tests — pass; preview error propagation также покрыта.</li>
-      <li><code>go test ./... -count=1</code> — pass после реализации.</li>
+      <li>Baseline: <code>go test ./... -count=1</code> — pass before changes.</li>
+      <li>Red: the new delivery tests at first did not compile because the preview API/policy were missing.</li>
+      <li>Targeted: <code>go test ./internal/notify ./cmd/server -count=1</code> — pass after implementation.</li>
+      <li>Targeted policy tests — pass; preview error propagation is also covered.</li>
+      <li><code>go test ./... -count=1</code> — pass after implementation.</li>
       <li><code>go vet ./...</code> — pass.</li>
       <li><code>make contract-check</code> — pass.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Manual QA после деплоя</h2>
+    <h2>Manual QA after deploy</h2>
     <ul>
-      <li>После настоящего morning report дважды нажать «Тест утро» и получить два сообщения.</li>
-      <li>Дважды нажать «Тест вечер» и получить два сообщения.</li>
-      <li>Проверить отсутствие новых AI generation событий.</li>
-      <li>Проверить, что test clicks не добавили production delivery rows.</li>
+      <li>After a real morning report, press «Тест утро» twice and receive two messages.</li>
+      <li>Press «Тест вечер» twice and receive two messages.</li>
+      <li>Check that there are no new AI generation events.</li>
+      <li>Check that test clicks did not add production delivery rows.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>Риски и ограничения</h2>
+    <h2>Risks and limitations</h2>
     <ul>
-      <li>Повторные клики могут создать Telegram spam; это явно выбранная семантика без cooldown.</li>
-      <li>Transport timeout остаётся неоднозначным: Telegram мог принять сообщение даже при ошибке ответа; автоматический retry не добавлен.</li>
-      <li>Полное готовое сообщение не кешируется, поэтому deterministic metrics остаются актуальными на момент preview.</li>
+      <li>Repeated clicks can create Telegram spam; this is the explicitly chosen semantics without a cooldown.</li>
+      <li>A transport timeout remains ambiguous: Telegram may have accepted the message even with a response error; no automatic retry was added.</li>
+      <li>The full finished message is not cached, so deterministic metrics stay current at preview time.</li>
     </ul>
   </section>
 
   <section>
     <h2>Rollback</h2>
     <p>
-      Вернуть test callback к <code>SendMorning</code>/<code>SendEvening</code>
-      и удалить preview policy/API. Миграций и очистки данных не требуется.
+      Return the test callback to <code>SendMorning</code>/<code>SendEvening</code>
+      and remove the preview policy/API. No migrations or data cleanup needed.
     </p>
   </section>
 
   <section class="approval">
-    <h2>Git и deployment gate</h2>
+    <h2>Git and deployment gate</h2>
     <p>
-      Реализация находится в отдельной ветке от свежего <code>origin/main</code>.
-      Commit, push, PR, merge и deployment выполняются только после отдельного
-      разрешения пользователя.
+      The implementation is on a separate branch from a fresh <code>origin/main</code>.
+      Commit, push, PR, merge and deployment are done only after separate
+      permission from the user.
     </p>
   </section>
 </main>

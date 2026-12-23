@@ -1,209 +1,209 @@
-# Научный аудит: сон
+# Scientific audit: sleep
 
-База: `origin/main` @ `15015d2e`. Код не менялся. Пути ниже — относительно `experiments/dbt_metrics/`, если не указано иное.
+Base: `origin/main` @ `15015d2e`. Code was not changed. Paths below are relative to `experiments/dbt_metrics/` unless stated otherwise.
 
-## Главное (по убыванию влияния)
+## Key points (by decreasing impact)
 
-1. **Абсолютные пороги стадий (deep ≥ 15 %, REM ≥ 20 %) применяются к оценкам Apple Watch, которые занижают deep на 25–43 мин за ночь** (Robbins 2024; Schyvens 2025). Для носителя часов штраф `structure_factor` и потеря баллов секции сна срабатывают почти всегда и отражают прибор, а не сон. Нужна шкала относительно собственной нормы в когорте источника.
-2. **Штраф за долгий сон не обоснован как дневной сигнал.** Li 2025 — когортная ассоциация по самоотчётам (I² = 92 %, значимый тест Эггера); консенсус AASM/SRS прямо отказался считать > 9 ч вредным и назвал его уместным при восстановлении; MR причинного эффекта не находит. К тому же документы (`SCORING.md`, `CLAUDE.md`: ≥ 9 ч) не совпадают с кодом (≥ 9,5 ч и ≥ 10 ч по 7-дневному среднему).
-3. **Порог SRI ≥ 75 перенесён между несопоставимыми реализациями SRI.** В Cribb 2023 75 — это 95-й перцентиль (медиана 60), в Windred 2024 медиана 81 и 75 лежит в нижних 40 %. Приложение считает SRI третьим способом (сегменты носимого устройства). Порог надо калибровать на своём распределении.
-4. **Время отбоя = типичный подъём − потребность во сне** игнорирует латентность и ночные пробуждения: `sleep_total` — время сна, а не время в постели. Совет систематически даёт на 20–45 мин меньше сна, чем заявленная потребность.
-5. **«Структурный ноль» бодрствования превращается в эффективность 1,0.** Ночь без единой минуты бодрствования — артефакт записи, а не идеальный сон; это завышает качество сна и восстановление Energy.
-6. **Z сна в readiness считается по среднему и SD, а база может состоять из двух ночей** (`sleep_n ≥ 9` при 7 «свежих»). Z не ограничен, а штраф за долгий сон противоречит знаку z.
-7. **`chip_recovery_sleep_v1` считает отсутствующие и непригодные ночи как 0 часов сна**: 7 ночей без данных = 52,5 ч «долга». Цель 7,5 ч на ночь — без источника.
-8. **Правило расхождения источников «> 1,4× → брать MIN»** предполагает, что ошибается всегда завышающий прибор. Частичная запись (кольцо снято, часы разрядились) даёт обратную ошибку. Валидации RingConn против ПСГ в литературе не найдено.
-9. **Смешение источников не учитывается нигде, кроме `sleep_duration_reference_v1`**: смена часы ↔ кольцо сдвигает TST на 10–40 мин и deep на 30–70 мин и создаёт ложные отклонения в z сна, секции сна и качестве.
-10. Подтверждены: порог 7 ч, формула SRI (Phillips 2017) и её окно, когортная база сравнения длительности (источник + эпоха + алгоритм), медианы с минимумом 7 ночей как «обычное» (но не «потребность»).
+1. **Absolute stage thresholds (deep ≥ 15%, REM ≥ 20%) are applied to Apple Watch estimates, which understate deep by 25–43 min per night** (Robbins 2024; Schyvens 2025). For a watch wearer the `structure_factor` penalty and the loss of sleep section points fire almost always and reflect the device, not sleep. A scale relative to one's own norm within a source cohort is needed.
+2. **The long sleep penalty is unsupported as a daily signal.** Li 2025 is a cohort association from self-reports (I² = 92%, a significant Egger test); the AASM/SRS consensus explicitly refused to consider > 9 h harmful and called it appropriate during recovery; MR finds no causal effect. Besides, the documents (`SCORING.md`, `CLAUDE.md`: ≥ 9 h) do not match the code (≥ 9.5 h and ≥ 10 h by the 7-day mean).
+3. **The SRI ≥ 75 threshold is carried over between incomparable SRI implementations.** In Cribb 2023, 75 is the 95th percentile (median 60); in Windred 2024 the median is 81 and 75 lies in the bottom 40%. The app computes SRI a third way (wearable segments). The threshold must be calibrated on its own distribution.
+4. **Bedtime = typical wake-up − sleep need** ignores latency and night awakenings: `sleep_total` is time asleep, not time in bed. The advice systematically gives 20–45 min less sleep than the stated need.
+5. **A "structural zero" of awake time turns into an efficiency of 1.0.** A night without a single minute awake is a recording artifact, not perfect sleep; this inflates sleep quality and Energy recovery.
+6. **The sleep z in readiness uses mean and SD, and the baseline may consist of two nights** (`sleep_n ≥ 9` with 7 "fresh"). Z is not bounded, and the long sleep penalty contradicts the sign of z.
+7. **`chip_recovery_sleep_v1` counts missing and unusable nights as 0 hours of sleep**: 7 nights without data = 52.5 h of "debt". The 7.5 h per night goal has no source.
+8. **The source disagreement rule "> 1.4× → take MIN"** assumes that the error is always made by the overstating device. A partial recording (ring taken off, watch ran flat) gives the reverse error. No validation of RingConn against PSG was found in the literature.
+9. **Source mixing is accounted for nowhere except `sleep_duration_reference_v1`**: a watch ↔ ring change shifts TST by 10–40 min and deep by 30–70 min and creates false deviations in sleep z, the sleep section and quality.
+10. Confirmed: the 7 h threshold, the SRI formula (Phillips 2017) and its window, the cohort comparison baseline for duration (source + epoch + algorithm), medians with a minimum of 7 nights as "usual" (but not as "need").
 
-Вердикт «не обоснована» здесь значит: нет источника и нет собственной проверки. Это не то же самое, что «неверна».
+The verdict "unsupported" here means: there is no source and no own check. It is not the same as "wrong".
 
-## 1. Реестр методик
+## 1. Method registry
 
-| # | Что считает (файл:строка) | Константы | Заявленный источник | Какое утверждение источника используется |
+| # | What it computes (file:line) | Constants | Claimed source | Which claim of the source is used |
 |---|---|---|---|---|
-| 1 | Правдоподобие длительности ночи — `macros/completed_night_duration_assessment_v1.sql:2-4` | 3…14 ч включительно → `plausible` | нет | порог без источника |
-| 2 | Финализация ночи и право на утверждение — `macros/completed_night_sleep_v1.sql:9,14,18` | финал в 18:00 местного времени даты подъёма; `eligible` = complete + plausible + final | нет | порог без источника |
-| 3 | Эффективность сна — `macros/recovery_sleep_assessment_v1.sql:17-20` | `total/(total+awake)`; total 3,95…14 ч; нужны стадии | `SCORING.md` §Sleep Analysis (без ссылки) | — |
-| 4 | Структурный ноль бодрствования — там же `:15,19-20`; `macros/readiness_evidence_v1.sql:37-41` | нет строки awake и `|staged−total|/total ≤ 0,02` → awake = 0, эффективность = 1,0 | нет | порог без источника |
-| 5 | Класс и «уверенность» записи — `recovery_sleep_assessment_v1.sql:6-10,32-34` | расхождение стадий > 25 % → mismatch; уверенность 0,95 / 0,55 / 0,50 / 0,35 / 0,25 / 0,20 / 0,15 / 0,05 / 0 | нет | порог без источника |
-| 6 | Качество сна: длительность — `macros/semantic_sleep_quality.sql:6` | `min(1, total/8)` | `ENERGY_BANK.md` §sleep_quality (без ссылки) | — |
-| 7 | Качество сна: непрерывность — `semantic_sleep_quality.sql:7` | `total/(total+awake)` | то же | — |
-| 8 | Качество сна: структура — `semantic_sleep_quality.sql:8-10` | `max(0,5; 1 − max(0; 0,15−deep%) − max(0; 0,20−REM%))` | то же | порог без источника |
-| 9 | Качество сна: итог — `semantic_sleep_quality.sql:27` | произведение трёх факторов × 100 | то же | — |
-| 10 | Свёртка свидетельств для плитки — `macros/dashboard_sleep_quality.sql:9-19` | отсутствие любой из 4 величин → нет оценки; stale → provisional | нет | логика, не формула |
-| 11 | Штраф за долгий сон в readiness — `macros/readiness_score_v1.sql:7-9` | 7-дн. среднее ≥ 10 ч → −1,0 z; ≥ 9,5 ч → −0,5 z. В `SCORING.md:102-117` и `CLAUDE.md:388` описано иначе: ≥ 9 / 9,5 / 10 ч → потолок 80 / 60 / 40 | Li 2025 [20] | долгий сон ≥ 9 ч: HR 1,34 общей смертности |
-| 12 | Штраф за короткий сон в readiness — `readiness_score_v1.sql:7-8` | 7-дн. среднее < 6 → −0,5; < 5,5 → −1; < 5 → −1,5 | Watson 2015 [8], Van Dongen 2003 [9] | ≥ 7 ч; накопление дефицита при 6 ч |
-| 13 | Штраф за вариабельность длительности — `readiness_score_v1.sql:10-11` | CV 7 ночей > 15 % → −0,25; > 25 % → −0,5 | нет | порог без источника |
-| 14 | Z сна в readiness — `readiness_score_v1.sql:20-24,31-35` | `0,6·z(сегодня)+0,4·z(7 дн.)`; база = ночи 8…30, среднее и `stddev_pop`; нужно `sleep_n ≥ 9`; вес 0,35 | `SCORING.md` [3]–[5] (веса) | — |
-| 15 | Секция сна: длительность — `macros/briefing_sections.sql:71` | среднее 3 ночей ≥ 7 → 3; ≥ 6 → 2; ≥ 5 → 1 | Watson 2015 [8] | ≥ 7 ч |
-| 16 | Секция сна: deep — `briefing_sections.sql:72-73` | deep/total ≥ 15 % → 2; ≥ 10 % → 1 | нет | порог без источника |
-| 17 | Секция сна: бодрствование — `briefing_sections.sql:74` | среднее 3 ночей < 0,5 ч → 1 | нет | порог без источника |
-| 18 | SRI — `macros/sleep_regularity_result.sql:19-44` | минутные маски, только соседние календарные дни, окно 14 завершённых дней, ≥ 7 дней и ≥ 6 пар; `200·(1−mismatch/(pairs·1440))−100` | Phillips 2017 | определение SRI |
-| 19 | Порог SRI — `briefing_sections.sql:75-76` | ≥ 75 → +1; < 50 «нерегулярно» (только отображение) | Cribb 2023 [33]; Huang 2024 [10]; RIRI [34] | SRI 41 → HR 1,53; SRI 75 → HR 0,90 |
-| 20 | Запасной путь регулярности — `briefing_sections.sql:77` | ≥ 7 ночей и SD длительности ≤ 0,5 ч → +1 | нет | порог без источника |
-| 21 | Статус секции сна — `briefing_sections.sql:83-84` | good: баллы ≥ 5 и среднее ≥ 6 ч; fair: баллы ≥ 3 **или** среднее ≥ 5 ч | `SCORING.md:262-266` (только баллы) | — |
-| 22 | Headline «sleep_debt» — `macros/headline_v1.sql:61,132`; фрагментация `:66` | одна ночь < 6,5 ч; awake > 0,5 ч; потолок readiness 65 | Watson 2015 [8], Li 2025 [20] | «ниже 7 ч, но выше худшей зоны» |
-| 23 | «Плохое качество сна» для readiness — `macros/readiness_evidence_v1.sql:56-58` | «качество» = доля deep, % | нет | порог без источника (и флаг почти никогда не срабатывает — R5 плана) |
-| 24 | Потребность во сне — `macros/insight_sleep_need_v1.sql:4-6,24-28` | цель, иначе медиана ≥ 7 ночей `available`+`final` за D−30…D−1 той же когорты | нет | порог без источника |
-| 25 | Время отбоя — `internal/insight/present.go:91-92` | `типичный подъём − need_h·60` | нет | — |
-| 26 | Типичный подъём — `macros/insight_typical_wake_v1.sql:7-9,19` | верхняя медиана ≥ 7 значений за 14 дней | нет | порог без источника |
-| 27 | База сравнения длительности — `macros/sleep_duration_reference_v1.sql:18,27-35` | **среднее** ≥ 7 ночей за 30 дней; тот же источник, эпоха, алгоритм; только final + eligible | нет | порог без источника |
-| 28 | Поля сравнения — `macros/sleep_duration_comparison_fields.sql:6-27` | округление до минуты; дельта = ночь − база | нет | логика |
-| 29 | «Недосып за 3 ночи» — `models/metric_presentation.yml:193`; «3 из 4 ночей» — `internal/health/completed_night_sleep.go:138-192` | 3 ночи, сумма ≥ 120 мин, ≥ 2 коротких; либо ≥ 3 из 4 ночей ≤ медиана − 0,5 ч, медиана по ≥ 60 ночам за 90 дней | нет | порог без источника |
-| 30 | Баланс сна — `macros/sleep_balance_period_v1.sql:4-7,37`; `sleep_balance_window_v1.sql:13` | 14 периодов «полдень–полдень»; `Σ(total − goal)`; только при полном покрытии | нет | — |
-| 31 | Границы цели сна — `internal/health/sleep_duration_balance.go:38` | 3…14 ч | нет | порог без источника |
-| 32 | Недельный «долг» для чипа — `macros/chip_recovery_sleep_v1.sql:2,11` | `52,5 − Σ eligible_hours` за 7 дней (7,5 ч/ночь) | нет | порог без источника |
-| 33 | Архитектура ночи — `macros/sleep_architecture_days.sql:6,37,40-51` | окно −6 ч…+12 ч от полуночи; разрыв > 30 мин = «gap»; фрагментация = (эпизоды awake + разрывы) / ч сна | нет | порог без источника |
-| 34 | Окна архитектуры — `macros/sleep_architecture_windows.sql:3,17-22` | средние за 7 и 14 дней; `high` только при всех днях | нет | — |
-| 35 | Приоритет источника — `macros/legacy_sleep_selection_v1.sql:11-19`; `sleep_architecture_days.sql:12-15`; `sleep_regularity_result.sql:7-8` | предпочтение пользователя (> 1 ч) > Apple Watch/Ultra > RingConn > больше часов | `CLAUDE.md` §Sleep Source Cross-Validation | — |
-| 36 | Расхождение источников — `legacy_sleep_selection_v1.sql:12-18`; `internal/storage/aggregation_policy.go:25-26` | при ≥ 2 источниках, MIN > 1,0 ч и MAX > 1,4·MIN → берётся MIN | то же (инцидент с заглушкой RingConn) | порог без источника |
-| 37 | Кандидат подъёма — `macros/wake_candidate_result_v1.sql:13,35,40-44` | конец сна 03:00…15:00 местного; сигнал: конец стадий > конец `sleep_total` > полуночная сводка | нет | порог без источника |
-| 38 | Подтверждение подъёма — `macros/wake_confirmation_result_v1.sql:10-20`; `internal/storage/wake_detection.go:26-33` | 30 мин возраст; 20 мин тишины приёма; ≥ 100 шагов; 60 / 90 мин таймауты; «рано» = на > 120 мин раньше типичного | нет | порог без источника |
-| 39 | Выбор главной ночи — `internal/sleepstudy/history.go:9-11,79-92`; `internal/storage/sleep_episode_study.go:21`; `models/native_sleep_interval_v1.sql:30,47` | история 28 дней, ≥ 7; подъём ± 3 ч от медоида; `MinAsleep` = половина типичной длительности; мост ≤ 30 мин; отрыв победителя > 60 с | нет («research parameters») | порог без источника |
-| 40 | Недельная панель сна — `macros/weekly_sleep_analysis.sql:11-26`; `SCORING.md:852` | средние по ночам с данными; эффективность последней ночи, «зелёная» при ≥ 85 % | нет | порог без источника |
-| 41 | Состав ночи — `macros/sleep_night_composition_v1.sql:22,40-46` | допуск 0,08 ч; «в постели» = сон + awake | нет | логика отображения |
-| 42 | Плитка сна — `macros/sleep_tile_v1.sql:6-12` | оценка, иначе длительность последней ночи с её датой | правило владельца | логика отображения |
+| 1 | Night duration plausibility — `macros/completed_night_duration_assessment_v1.sql:2-4` | 3…14 h inclusive → `plausible` | none | threshold without a source |
+| 2 | Night finalisation and eligibility for claims — `macros/completed_night_sleep_v1.sql:9,14,18` | final at 18:00 local time of the wake-up date; `eligible` = complete + plausible + final | none | threshold without a source |
+| 3 | Sleep efficiency — `macros/recovery_sleep_assessment_v1.sql:17-20` | `total/(total+awake)`; total 3.95…14 h; stages required | `SCORING.md` §Sleep Analysis (no reference) | — |
+| 4 | Structural zero of awake time — same `:15,19-20`; `macros/readiness_evidence_v1.sql:37-41` | no awake row and `|staged−total|/total ≤ 0.02` → awake = 0, efficiency = 1.0 | none | threshold without a source |
+| 5 | Recording class and "confidence" — `recovery_sleep_assessment_v1.sql:6-10,32-34` | stage disagreement > 25% → mismatch; confidence 0.95 / 0.55 / 0.50 / 0.35 / 0.25 / 0.20 / 0.15 / 0.05 / 0 | none | threshold without a source |
+| 6 | Sleep quality: duration — `macros/semantic_sleep_quality.sql:6` | `min(1, total/8)` | `ENERGY_BANK.md` §sleep_quality (no reference) | — |
+| 7 | Sleep quality: continuity — `semantic_sleep_quality.sql:7` | `total/(total+awake)` | same | — |
+| 8 | Sleep quality: structure — `semantic_sleep_quality.sql:8-10` | `max(0.5; 1 − max(0; 0.15−deep%) − max(0; 0.20−REM%))` | same | threshold without a source |
+| 9 | Sleep quality: total — `semantic_sleep_quality.sql:27` | product of the three factors × 100 | same | — |
+| 10 | Evidence rollup for the tile — `macros/dashboard_sleep_quality.sql:9-19` | any of 4 values missing → no score; stale → provisional | none | logic, not a formula |
+| 11 | Long sleep penalty in readiness — `macros/readiness_score_v1.sql:7-9` | 7-day mean ≥ 10 h → −1.0 z; ≥ 9.5 h → −0.5 z. `SCORING.md:102-117` and `CLAUDE.md:388` describe it differently: ≥ 9 / 9.5 / 10 h → ceiling 80 / 60 / 40 | Li 2025 [20] | long sleep ≥ 9 h: all-cause mortality HR 1.34 |
+| 12 | Short sleep penalty in readiness — `readiness_score_v1.sql:7-8` | 7-day mean < 6 → −0.5; < 5.5 → −1; < 5 → −1.5 | Watson 2015 [8], Van Dongen 2003 [9] | ≥ 7 h; deficit accumulation at 6 h |
+| 13 | Duration variability penalty — `readiness_score_v1.sql:10-11` | 7-night CV > 15% → −0.25; > 25% → −0.5 | none | threshold without a source |
+| 14 | Sleep z in readiness — `readiness_score_v1.sql:20-24,31-35` | `0.6·z(today)+0.4·z(7 d)`; baseline = nights 8…30, mean and `stddev_pop`; `sleep_n ≥ 9` required; weight 0.35 | `SCORING.md` [3]–[5] (weights) | — |
+| 15 | Sleep section: duration — `macros/briefing_sections.sql:71` | 3-night mean ≥ 7 → 3; ≥ 6 → 2; ≥ 5 → 1 | Watson 2015 [8] | ≥ 7 h |
+| 16 | Sleep section: deep — `briefing_sections.sql:72-73` | deep/total ≥ 15% → 2; ≥ 10% → 1 | none | threshold without a source |
+| 17 | Sleep section: awake time — `briefing_sections.sql:74` | 3-night mean < 0.5 h → 1 | none | threshold without a source |
+| 18 | SRI — `macros/sleep_regularity_result.sql:19-44` | minute masks, adjacent calendar days only, window of 14 completed days, ≥ 7 days and ≥ 6 pairs; `200·(1−mismatch/(pairs·1440))−100` | Phillips 2017 | definition of SRI |
+| 19 | SRI threshold — `briefing_sections.sql:75-76` | ≥ 75 → +1; < 50 "irregular" (display only) | Cribb 2023 [33]; Huang 2024 [10]; RIRI [34] | SRI 41 → HR 1.53; SRI 75 → HR 0.90 |
+| 20 | Regularity fallback — `briefing_sections.sql:77` | ≥ 7 nights and duration SD ≤ 0.5 h → +1 | none | threshold without a source |
+| 21 | Sleep section status — `briefing_sections.sql:83-84` | good: points ≥ 5 and mean ≥ 6 h; fair: points ≥ 3 **or** mean ≥ 5 h | `SCORING.md:262-266` (points only) | — |
+| 22 | Headline "sleep_debt" — `macros/headline_v1.sql:61,132`; fragmentation `:66` | one night < 6.5 h; awake > 0.5 h; readiness ceiling 65 | Watson 2015 [8], Li 2025 [20] | "below 7 h but above the worst zone" |
+| 23 | "Poor sleep quality" for readiness — `macros/readiness_evidence_v1.sql:56-58` | "quality" = share of deep, % | none | threshold without a source (and the flag almost never fires — R5 of the plan) |
+| 24 | Sleep need — `macros/insight_sleep_need_v1.sql:4-6,24-28` | goal, otherwise median of ≥ 7 `available`+`final` nights over D−30…D−1 of the same cohort | none | threshold without a source |
+| 25 | Bedtime — `internal/insight/present.go:91-92` | `typical wake-up − need_h·60` | none | — |
+| 26 | Typical wake-up — `macros/insight_typical_wake_v1.sql:7-9,19` | upper median of ≥ 7 values over 14 days | none | threshold without a source |
+| 27 | Duration comparison baseline — `macros/sleep_duration_reference_v1.sql:18,27-35` | **mean** of ≥ 7 nights over 30 days; same source, epoch, algorithm; final + eligible only | none | threshold without a source |
+| 28 | Comparison fields — `macros/sleep_duration_comparison_fields.sql:6-27` | rounding to a minute; delta = night − baseline | none | logic |
+| 29 | "Short sleep over 3 nights" — `models/metric_presentation.yml:193`; "3 of 4 nights" — `internal/health/completed_night_sleep.go:138-192` | 3 nights, sum ≥ 120 min, ≥ 2 short; or ≥ 3 of 4 nights ≤ median − 0.5 h, median over ≥ 60 nights in 90 days | none | threshold without a source |
+| 30 | Sleep balance — `macros/sleep_balance_period_v1.sql:4-7,37`; `sleep_balance_window_v1.sql:13` | 14 noon-to-noon periods; `Σ(total − goal)`; only with full coverage | none | — |
+| 31 | Sleep goal bounds — `internal/health/sleep_duration_balance.go:38` | 3…14 h | none | threshold without a source |
+| 32 | Weekly "debt" for the chip — `macros/chip_recovery_sleep_v1.sql:2,11` | `52.5 − Σ eligible_hours` over 7 days (7.5 h/night) | none | threshold without a source |
+| 33 | Night architecture — `macros/sleep_architecture_days.sql:6,37,40-51` | window −6 h…+12 h from midnight; break > 30 min = "gap"; fragmentation = (awake episodes + gaps) / h of sleep | none | threshold without a source |
+| 34 | Architecture windows — `macros/sleep_architecture_windows.sql:3,17-22` | means over 7 and 14 days; `high` only with all days | none | — |
+| 35 | Source priority — `macros/legacy_sleep_selection_v1.sql:11-19`; `sleep_architecture_days.sql:12-15`; `sleep_regularity_result.sql:7-8` | user preference (> 1 h) > Apple Watch/Ultra > RingConn > more hours | `CLAUDE.md` §Sleep Source Cross-Validation | — |
+| 36 | Source disagreement — `legacy_sleep_selection_v1.sql:12-18`; `internal/storage/aggregation_policy.go:25-26` | with ≥ 2 sources, MIN > 1.0 h and MAX > 1.4·MIN → MIN is taken | same (the RingConn stub incident) | threshold without a source |
+| 37 | Wake-up candidate — `macros/wake_candidate_result_v1.sql:13,35,40-44` | sleep end 03:00…15:00 local; signal: end of stages > end of `sleep_total` > midnight summary | none | threshold without a source |
+| 38 | Wake-up confirmation — `macros/wake_confirmation_result_v1.sql:10-20`; `internal/storage/wake_detection.go:26-33` | 30 min age; 20 min of ingest silence; ≥ 100 steps; 60 / 90 min timeouts; "early" = > 120 min earlier than typical | none | threshold without a source |
+| 39 | Main night selection — `internal/sleepstudy/history.go:9-11,79-92`; `internal/storage/sleep_episode_study.go:21`; `models/native_sleep_interval_v1.sql:30,47` | 28 days of history, ≥ 7; wake-up ± 3 h from the medoid; `MinAsleep` = half of typical duration; bridge ≤ 30 min; winner margin > 60 s | none ("research parameters") | threshold without a source |
+| 40 | Weekly sleep panel — `macros/weekly_sleep_analysis.sql:11-26`; `SCORING.md:852` | means over nights with data; efficiency of the last night, "green" at ≥ 85% | none | threshold without a source |
+| 41 | Night composition — `macros/sleep_night_composition_v1.sql:22,40-46` | tolerance 0.08 h; "in bed" = sleep + awake | none | display logic |
+| 42 | Sleep tile — `macros/sleep_tile_v1.sql:6-12` | score, otherwise duration of the last night with its date | the owner's rule | display logic |
 
-## 2. Что говорит литература
+## 2. What the literature says
 
-Пометка «проверено» значит: читал аннотацию или текст в этой сессии. «Не проверено» — источник известен, но текст открыть не удалось.
+The mark "checked" means: I read the abstract or text in this session. "Not checked" — the source is known but the text could not be opened.
 
-### 2.1 Рекомендуемая длительность
+### 2.1 Recommended duration
 
-- **Watson NF, Badr MS, Belenky G, et al. (2015).** Recommended Amount of Sleep for a Healthy Adult: A Joint Consensus Statement of the AASM and SRS. *Sleep* 38(6):843–844; методология — PMC4513271. Проверено. Рекомендация — нижний порог 7 ч, верхней границы нет. Панель «не смогла прийти к консенсусу, что более длинный сон физиологически вреден», сочла связь долгого сна со смертностью скорее следствием скрытой болезни и отметила пользу долгого сна для молодых и восстанавливающихся после недосыпа.
-- **Hirshkowitz M, Whiton K, Albert SM, et al. (2015).** National Sleep Foundation's sleep time duration recommendations: methodology and results summary. *Sleep Health* 1(1):40–43. Проверено по аннотации в выдаче поиска: 7–9 ч для 18–64 лет, 7–8 ч для 65+; «может подходить» 6 и 10 ч (65+: 5–6 и 9 ч).
-- **Van Dongen HPA, Maislin G, Mullington JM, Dinges DF (2003).** The cumulative cost of additional wakefulness. *Sleep* 26(2):117–126. Не перечитывал. Используется только общий вывод: дефицит при 6 ч в постели накапливается за 14 дней.
+- **Watson NF, Badr MS, Belenky G, et al. (2015).** Recommended Amount of Sleep for a Healthy Adult: A Joint Consensus Statement of the AASM and SRS. *Sleep* 38(6):843–844; methodology — PMC4513271. Checked. The recommendation is a lower threshold of 7 h, there is no upper bound. The panel "could not reach consensus that longer sleep is physiologically harmful", considered the link of long sleep with mortality more likely a consequence of hidden illness, and noted the benefit of long sleep for the young and those recovering from lack of sleep.
+- **Hirshkowitz M, Whiton K, Albert SM, et al. (2015).** National Sleep Foundation's sleep time duration recommendations: methodology and results summary. *Sleep Health* 1(1):40–43. Checked from the abstract in search results: 7–9 h for ages 18–64, 7–8 h for 65+; "may be appropriate" 6 and 10 h (65+: 5–6 and 9 h).
+- **Van Dongen HPA, Maislin G, Mullington JM, Dinges DF (2003).** The cumulative cost of additional wakefulness. *Sleep* 26(2):117–126. Not re-read. Only the general conclusion is used: the deficit at 6 h in bed accumulates over 14 days.
 
-Консенсус не изменился: порог 7 ч актуален. Обе рекомендации говорят о привычном сне, а не об отдельной ночи.
+The consensus has not changed: the 7 h threshold is current. Both recommendations speak of habitual sleep, not of a single night.
 
-### 2.2 U-образная связь со смертностью
+### 2.2 U-shaped link with mortality
 
-- **Li M, et al. (2025).** Imbalanced sleep increases mortality risk by 14–34%: a meta-analysis. *GeroScience* 47(3):4545–4566. doi:10.1007/s11357-025-01592-y. Проверено (PMC12181477). 79 когорт; короткий сон HR 1,14 (1,10–1,18), долгий HR 1,34 (1,26–1,42), референс 7–8 ч. Но: определения категорий плавают (долгий сон ≥ 8–9 ч в методах), I² для долгого сна 92 %, тест Эггера значим, большинство исследований — самоотчёт, авторы сами пишут, что «долгий сон может быть связан с исходными болезнями» и что остаточное смешение возможно.
-- **Wu Y, Zhang CY, Liu X, et al. (2024).** Shared genetic architecture and causal relationship between sleep behaviors and lifespan. *Transl Psychiatry* 14:108. Проверено. MR: короткий сон причинно сокращает жизнь (β = −0,60 года), для долгого эффект не найден (β = 0,24; p = 0,54; всего 5 инструментов).
-- **Windred DP, Burns AC, Lane JM, et al. (2024).** Sleep regularity is a stronger predictor of mortality risk than sleep duration. *Sleep* 47(1):zsad253. Проверено (PMC10782501). По акселерометру (n ≈ 61 тыс.) риск по квинтилям длительности падает монотонно и выходит на плато (0,82 / 0,83 / 0,76 / 0,76 против самого короткого), роста в верхнем квинтиле нет.
+- **Li M, et al. (2025).** Imbalanced sleep increases mortality risk by 14–34%: a meta-analysis. *GeroScience* 47(3):4545–4566. doi:10.1007/s11357-025-01592-y. Checked (PMC12181477). 79 cohorts; short sleep HR 1.14 (1.10–1.18), long HR 1.34 (1.26–1.42), reference 7–8 h. But: category definitions vary (long sleep ≥ 8–9 h in the methods), I² for long sleep 92%, the Egger test is significant, most studies use self-report, the authors themselves write that "long sleep may be associated with underlying diseases" and that residual confounding is possible.
+- **Wu Y, Zhang CY, Liu X, et al. (2024).** Shared genetic architecture and causal relationship between sleep behaviors and lifespan. *Transl Psychiatry* 14:108. Checked. MR: short sleep causally shortens life (β = −0.60 years), for long sleep no effect was found (β = 0.24; p = 0.54; only 5 instruments).
+- **Windred DP, Burns AC, Lane JM, et al. (2024).** Sleep regularity is a stronger predictor of mortality risk than sleep duration. *Sleep* 47(1):zsad253. Checked (PMC10782501). By accelerometer (n ≈ 61 thousand) the risk across duration quintiles falls monotonically and reaches a plateau (0.82 / 0.83 / 0.76 / 0.76 against the shortest), there is no rise in the top quintile.
 
-Вывод: связь долгого сна со смертностью — эпидемиологический маркер нездоровья на уровне популяции и многолетней привычки. Она не говорит, что неделя сна по 9,5 ч у конкретного человека снижает готовность завтра. При объективном измерении сна U-образность слабее.
+Conclusion: the link of long sleep with mortality is an epidemiological marker of ill health at the level of a population and a habit of many years. It does not say that a week of 9.5 h sleep in a specific person lowers readiness tomorrow. With objective sleep measurement the U shape is weaker.
 
-### 2.3 Точность стадий и длительности у носимых устройств
+### 2.3 Accuracy of stages and duration in wearables
 
-- **Robbins R, Weaver MD, Sullivan JP, et al. (2024).** Accuracy of Three Commercial Wearable Devices for Sleep Tracking in Healthy Adults. *Sensors* 24(20):6532. Проверено. Одна ночь ПСГ, 35 здоровых. Apple Watch S8 (n = 29): TST +8 мин, WASO −10 мин, light +45 мин, deep −43 мин, REM +6 мин; чувствительность к deep 50,5 %; κ (4 стадии) 0,60. Oura Gen3: значимых смещений нет, κ 0,65.
-- **Schyvens A-M, Peters B, Van Oost NC, et al. (2025).** A performance validation of six commercial wrist-worn wearable sleep-tracking devices for sleep stage scoring compared to polysomnography. *SLEEP Advances* 6(2):zpaf021. Проверено. Apple Watch S8 (n = 20, часть с подозрением на апноэ): TST +19,6 мин, WASO −21,2 мин, эффективность +4,4 п. п., light +58,8 мин, deep −25,2 мин, REM −13,4 мин; κ 0,53. Другие браслеты ошибаются в обратную сторону (Whoop deep +31 мин, Garmin +44 мин).
-- **Apple (2025).** Estimating Sleep Stages from Apple Watch (white paper, октябрь 2025). Только по фрагменту выдачи: чувствительность сон/бодрствование 97,8 %, специфичность 76 %, средний κ 0,63, основные ошибки — между Core и Deep. PDF открыть не удалось.
-- **Chinoy ED, Cuellar JA, Huwa KE, et al. (2021).** Performance of seven consumer sleep-tracking devices compared with polysomnography. *Sleep* 44(5):zsaa291. Только выводы из выдачи: сон/бодрствование — на уровне актиграфии, стадии — «непоследовательны».
-- **RingConn**: независимой валидации против ПСГ не найдено (поиск дал только блог производителя). Для колец есть данные по Oura, переносить их на RingConn нельзя.
-- **Boulos MI, Jairam T, Kendzerska T, et al. (2019).** Normal polysomnography parameters in healthy adults: a systematic review and meta-analysis. *Lancet Respir Med* 7(6):533–543. Проверено частично (аннотация): на десятилетие возраста эффективность сна −2,1 п. п., WASO +9,7 мин, TST −10,1 мин; доли N3 и REM с возрастом значимо не меняются. Абсолютные нормы (N3 и REM порядка 20 %) в этой сессии не проверены.
-- **Ohayon M, Wickwire EM, Hirshkowitz M, et al. (2017).** National Sleep Foundation's sleep quality recommendations: first report. *Sleep Health* 3(1):6–19. Проверено по пресс-резюме: хорошее качество — эффективность ≥ 85 %, засыпание ≤ 30 мин, не более одного пробуждения > 5 мин, WASO ≤ 20 мин. По аннотации панель согласовала эффективность и WASO как показатели для всех возрастов; о стадиях и дневном сне согласия было меньше (полный текст прочитать не удалось).
+- **Robbins R, Weaver MD, Sullivan JP, et al. (2024).** Accuracy of Three Commercial Wearable Devices for Sleep Tracking in Healthy Adults. *Sensors* 24(20):6532. Checked. One night of PSG, 35 healthy people. Apple Watch S8 (n = 29): TST +8 min, WASO −10 min, light +45 min, deep −43 min, REM +6 min; sensitivity to deep 50.5%; κ (4 stages) 0.60. Oura Gen3: no significant biases, κ 0.65.
+- **Schyvens A-M, Peters B, Van Oost NC, et al. (2025).** A performance validation of six commercial wrist-worn wearable sleep-tracking devices for sleep stage scoring compared to polysomnography. *SLEEP Advances* 6(2):zpaf021. Checked. Apple Watch S8 (n = 20, some with suspected apnoea): TST +19.6 min, WASO −21.2 min, efficiency +4.4 pp, light +58.8 min, deep −25.2 min, REM −13.4 min; κ 0.53. Other bands err in the opposite direction (Whoop deep +31 min, Garmin +44 min).
+- **Apple (2025).** Estimating Sleep Stages from Apple Watch (white paper, October 2025). Only from a search result fragment: sleep/wake sensitivity 97.8%, specificity 76%, mean κ 0.63, the main errors are between Core and Deep. The PDF could not be opened.
+- **Chinoy ED, Cuellar JA, Huwa KE, et al. (2021).** Performance of seven consumer sleep-tracking devices compared with polysomnography. *Sleep* 44(5):zsaa291. Only the conclusions from search results: sleep/wake at the level of actigraphy, stages "inconsistent".
+- **RingConn**: no independent validation against PSG was found (a search gave only the vendor's blog). For rings there is data on Oura, which cannot be transferred to RingConn.
+- **Boulos MI, Jairam T, Kendzerska T, et al. (2019).** Normal polysomnography parameters in healthy adults: a systematic review and meta-analysis. *Lancet Respir Med* 7(6):533–543. Partly checked (abstract): per decade of age sleep efficiency −2.1 pp, WASO +9.7 min, TST −10.1 min; the shares of N3 and REM do not change significantly with age. Absolute norms (N3 and REM of the order of 20%) were not checked in this session.
+- **Ohayon M, Wickwire EM, Hirshkowitz M, et al. (2017).** National Sleep Foundation's sleep quality recommendations: first report. *Sleep Health* 3(1):6–19. Checked from the press summary: good quality is efficiency ≥ 85%, sleep onset ≤ 30 min, no more than one awakening > 5 min, WASO ≤ 20 min. From the abstract, the panel agreed on efficiency and WASO as indicators for all ages; there was less agreement on stages and naps (the full text could not be read).
 
-Выводы для расчётов:
-- Сон/бодрствование и TST у Apple Watch надёжны (смещение +8…+20 мин). WASO занижается на 10–21 мин, поэтому `total/(total+awake)` завышена на 2–4 п. п.
-- Доля deep у Apple Watch занижена примерно на 6–10 п. п. от ночи 7 ч. Знак смещения зависит от прибора. Абсолютный порог по стадиям между приборами не переносится.
-- Все валидации — одна ночь в лаборатории, здоровые люди. Ошибка отдельной ночи заметно шире среднего смещения.
-- Эффективность сна в клинике = TST / время в постели, включая латентность. Приложение считает эффективность поддержания сна (без латентности). Порог 85 % относится к первой величине.
+Conclusions for calculations:
+- Sleep/wake and TST on Apple Watch are reliable (bias +8…+20 min). WASO is understated by 10–21 min, so `total/(total+awake)` is overstated by 2–4 pp.
+- The share of deep on Apple Watch is understated by about 6–10 pp of a 7 h night. The sign of the bias depends on the device. An absolute stage threshold does not transfer between devices.
+- All validations are one night in a laboratory, healthy people. The error of a single night is noticeably wider than the mean bias.
+- Sleep efficiency in the clinic = TST / time in bed, including latency. The app computes sleep maintenance efficiency (without latency). The 85% threshold refers to the first quantity.
 
-### 2.4 Регулярность
+### 2.4 Regularity
 
-- **Phillips AJK, Clerx WM, O'Brien CS, et al. (2017).** Irregular sleep/wake patterns are associated with poorer academic performance and delayed circadian and sleep/wake timing. *Sci Rep* 7:3216. Проверено. SRI = вероятность совпадения состояния сон/бодрствование в точках через 24 ч, шкала до 100; дневники, 1–4 недели; среднее 73 ± 11, регулярные 84, нерегулярные 52.
-- **Cribb L, Sha R, Yiallourou S, et al. (2023).** Sleep regularity and mortality: a prospective analysis in the UK Biobank. *eLife* 12:RP88359. Проверено. n = 88 975, медиана SRI 60; HR 1,53 (1,41–1,66) при SRI 41 (5-й перцентиль) и 0,90 (0,81–1,00) при SRI 75 (95-й перцентиль) относительно медианы.
-- **Windred 2024** (см. выше): тот же UK Biobank, другой алгоритм (GGIR + sleepreg), медиана SRI 81 (IQR 73,8–86,3), нижний квинтиль < 71,6; верхние квинтили против нижнего — HR 0,80 / 0,75 / 0,72 / 0,70.
-- **RIRI statement** (*Sleep*, 2025; сравнение sleepreg и GGIR на > 70 тыс. человек). Проверено по аннотации в выдаче: значения SRI двух пакетов заметно расходятся и по абсолютной величине, и по рангу. Идентификатор `zsaf299` из `SCORING.md` подтвердить не удалось.
-- **Fischer D, Klerman EB, Phillips AJK (2021).** Measuring sleep regularity: theoretical properties and practical usage of existing metrics. *Sleep* 44(10):zsab103. Проверено. SRI — единственная метрика без смещения от длины записи; SD и IS завышают регулярность при ≤ 7 днях; SD не видит дневной сон и пробуждения; SRI падает до 10 % шкалы от дневного сна и до 16 % от пробуждений.
-- **Huang T, Mariani S, Redline S (2020).** Sleep Irregularity and Risk of Cardiovascular Events: MESA. *JACC* 75(9):991–999. Проверено (PMC7237955). 7 дней актиграфии, n = 1 992, возраст ≈ 69. SD длительности: 61–90 мин HR 1,09 (н/з), 91–120 мин 1,59 (н/з), > 120 мин 2,14 (1,24–3,68) против ≤ 60 мин; на каждый час SD HR 1,39.
-- **Sletten TL, Weaver MD, Foster RG, et al. (2023).** The importance of sleep regularity: a consensus statement of the NSF sleep timing and variability panel. *Sleep Health* 9(6):801–820. По аннотации: регулярность важна; при недосыпе в будни досыпание в выходные может быть полезно.
-- Досыпание в выходные по акселерометру UK Biobank (*Sleep*, 2024, n = 73 513; по выдаче поиска): со смертностью и ССЗ не связано (≥ 2 ч: HR 1,17; 0,97–1,41).
+- **Phillips AJK, Clerx WM, O'Brien CS, et al. (2017).** Irregular sleep/wake patterns are associated with poorer academic performance and delayed circadian and sleep/wake timing. *Sci Rep* 7:3216. Checked. SRI = probability that the sleep/wake state matches at points 24 h apart, scale up to 100; diaries, 1–4 weeks; mean 73 ± 11, regular 84, irregular 52.
+- **Cribb L, Sha R, Yiallourou S, et al. (2023).** Sleep regularity and mortality: a prospective analysis in the UK Biobank. *eLife* 12:RP88359. Checked. n = 88 975, median SRI 60; HR 1.53 (1.41–1.66) at SRI 41 (5th percentile) and 0.90 (0.81–1.00) at SRI 75 (95th percentile) relative to the median.
+- **Windred 2024** (see above): the same UK Biobank, a different algorithm (GGIR + sleepreg), median SRI 81 (IQR 73.8–86.3), bottom quintile < 71.6; upper quintiles against the bottom — HR 0.80 / 0.75 / 0.72 / 0.70.
+- **RIRI statement** (*Sleep*, 2025; comparison of sleepreg and GGIR on > 70 thousand people). Checked from the abstract in search results: SRI values of the two packages differ noticeably both in absolute value and in rank. The identifier `zsaf299` from `SCORING.md` could not be confirmed.
+- **Fischer D, Klerman EB, Phillips AJK (2021).** Measuring sleep regularity: theoretical properties and practical usage of existing metrics. *Sleep* 44(10):zsab103. Checked. SRI is the only metric without bias from recording length; SD and IS overstate regularity at ≤ 7 days; SD does not see naps and awakenings; SRI falls by up to 10% of the scale from naps and up to 16% from awakenings.
+- **Huang T, Mariani S, Redline S (2020).** Sleep Irregularity and Risk of Cardiovascular Events: MESA. *JACC* 75(9):991–999. Checked (PMC7237955). 7 days of actigraphy, n = 1 992, age ≈ 69. SD of duration: 61–90 min HR 1.09 (n.s.), 91–120 min 1.59 (n.s.), > 120 min 2.14 (1.24–3.68) against ≤ 60 min; per hour of SD HR 1.39.
+- **Sletten TL, Weaver MD, Foster RG, et al. (2023).** The importance of sleep regularity: a consensus statement of the NSF sleep timing and variability panel. *Sleep Health* 9(6):801–820. From the abstract: regularity matters; with lack of sleep on weekdays, catch-up sleep at weekends can be useful.
+- Weekend catch-up sleep by accelerometer in UK Biobank (*Sleep*, 2024, n = 73 513; from search results): not linked to mortality and CVD (≥ 2 h: HR 1.17; 0.97–1.41).
 
-Ошибка в `SCORING.md`: ссылка [10] «Huang T et al. (2024), *Sleep Health*… HR 0,97 vs 0,99» ведёт на PMC10782501, а это Windred et al., *Sleep* 2024. Чисел 0,97 и 0,99 в статье нет.
+An error in `SCORING.md`: reference [10] "Huang T et al. (2024), *Sleep Health*… HR 0.97 vs 0.99" leads to PMC10782501, which is Windred et al., *Sleep* 2024. The numbers 0.97 and 0.99 are not in the article.
 
-### 2.5 Потребность во сне и «долг»
+### 2.5 Sleep need and "debt"
 
-- **Kitamura S, Katayose Y, Nakazaki K, et al. (2016).** Estimating individual optimal sleep duration and potential sleep debt. *Sci Rep* 6:35812. Проверено. 15 молодых мужчин, 9 ночей по 12 ч в постели: привычный сон 7,37 ч, оптимальный 8,41 ч (диапазон 7,29–9,26); у 13 из 15 привычный сон меньше оптимального; на погашение ≈ 1 ч скрытого долга ушло 4 ночи.
-- **Lau T, Ong JL, Ng BKL, et al. (2022).** Minimum number of nights for reliable estimation of habitual sleep using a consumer sleep tracker. *Sleep Advances* 3(1):zpac026. Проверено. Fitbit, 1 041 человек. Среднее TST за месяц: 5 ночей для ICC ≥ 0,6 и 10 для ≥ 0,8. Вариабельность TST за месяц: 11 и 18 ночей; за неделю: 5 и 6. Время подъёма за неделю: 2–4 ночи. Авторы советуют 3–7 будних и 3–5 выходных ночей.
+- **Kitamura S, Katayose Y, Nakazaki K, et al. (2016).** Estimating individual optimal sleep duration and potential sleep debt. *Sci Rep* 6:35812. Checked. 15 young men, 9 nights of 12 h in bed: habitual sleep 7.37 h, optimal 8.41 h (range 7.29–9.26); in 13 of 15 habitual sleep was less than optimal; paying off ≈ 1 h of hidden debt took 4 nights.
+- **Lau T, Ong JL, Ng BKL, et al. (2022).** Minimum number of nights for reliable estimation of habitual sleep using a consumer sleep tracker. *Sleep Advances* 3(1):zpac026. Checked. Fitbit, 1 041 people. Mean TST over a month: 5 nights for ICC ≥ 0.6 and 10 for ≥ 0.8. TST variability over a month: 11 and 18 nights; over a week: 5 and 6. Wake-up time over a week: 2–4 nights. The authors advise 3–7 weekday and 3–5 weekend nights.
 
-Выводы: привычная длительность — не потребность (обычно ниже на ≈ 1 ч). Погашение долга не линейно «час за час». Семь ночей из 30 — нижняя граница для среднего и мало для вариабельности.
+Conclusions: habitual duration is not need (usually ≈ 1 h lower). Paying off debt is not linear "hour for hour". Seven nights of 30 is a lower bound for the mean and too few for variability.
 
-### 2.6 Чего литература не покрывает
+### 2.6 What the literature does not cover
 
-Пороги определения подъёма (тишина приёма, шаги), выбор главной ночи из эпизодов, правило расхождения источников, «уверенность записи» — инженерные правила. Проверять их можно только на собственных отметках пользователя.
+Wake-up detection thresholds (ingest silence, steps), choosing the main night from episodes, the source disagreement rule, "recording confidence" are engineering rules. They can only be checked against the user's own marks.
 
-## 3. Вердикты
+## 3. Verdicts
 
-Номера — из реестра.
+Numbers are from the registry.
 
-### Ошибки
+### Errors
 
-- **#4 Структурный ноль → эффективность 1,0 — ошибка.** У здоровых взрослых WASO исчисляется десятками минут и растёт на ≈ 10 мин за десятилетие (Boulos 2019). Нулевое бодрствование значит «прибор не записал», а не «проснулся 0 раз». Сейчас такая ночь получает лучшую возможную непрерывность в качестве сна, восстановлении Energy и +1 балл секции. Предложение: при структурном нуле подставлять личную медиану эффективности за 30 ночей той же когорты и понижать уверенность до `low`; если истории нет — 0,93. Эффект: −5…−8 % качества сна в такие ночи. Риск: у источников, которые никогда не пишут awake, оценка станет константой — это честнее, чем 1,0.
-- **#14 Z сна — статистическая ошибка.** (а) При `sleep_n = 9` база — две ночи (позиции 8–9); `stddev_pop` по двум точкам занижает SD, z раздувается. (б) Среднее и SD чувствительны к одной ночи 3,5 ч или к частичной записи. (в) Z не ограничен: +3 SD дают +15,75 балла. (г) «Сегодня» входит и в z сегодня, и в 7-дневное среднее. Предложение: минимум 10 ночей в базе (всего ≥ 17), медиана и 1,4826·MAD с нижним пределом SD 0,5 ч, обрезка z до ±2,5. Эффект: меньше скачков в первые недели и после поездок. Риск: readiness дольше остаётся без компонента сна у новых профилей.
-- **#25 Время отбоя — ошибка.** `need_h` — время сна, подъём — конец сна. Чтобы проспать `need_h`, лечь нужно раньше на латентность и WASO. Предложение: `отбой = подъём − need_h / личная медианная эффективность − 15 мин`, либо `− need_h − медиана awake − 15 мин`. При эффективности 0,93 и 7,5 ч это на 34 + 15 мин раньше. Риск: поправка на латентность — константа, прибор её не меряет; текст должен говорить «лечь в постель», а не «уснуть».
-- **#32 Недельный долг чипа — ошибка.** `coalesce(s.slept,0)` и `eligible_hours = NULL` для ночей без стадий, с неизвестным awake или короче 3,95 ч превращают пробел в данных в недосып. Ночь RingConn 7 ч без стадий даёт 7,5 ч «долга». Цель 7,5 ч никому не принадлежит: не AASM (≥ 7), не цель пользователя. Предложение: считать `Σ(цель или обычное − часы)` только по ночам с известной длительностью (включая coarse), требовать ≥ 5 из 7, иначе нет значения. Риск: меняется вход калибровки чипов — нужна новая версия формулы.
-- **#23 «Качество сна» = доля deep — ошибка семантики** (уже отмечена в плане как R5). Флаг `low_sleep_quality` снимает 10 баллов и ставит потолок 65, но опирается на долю deep, которую Apple Watch занижает. Либо удалить ветку, либо подать в неё итог `semantic_sleep_quality` после правок #6–#8.
+- **#4 Structural zero → efficiency 1.0 — error.** In healthy adults WASO is measured in tens of minutes and grows by ≈ 10 min per decade (Boulos 2019). Zero awake time means "the device did not record", not "woke up 0 times". Right now such a night gets the best possible continuity in sleep quality, Energy recovery and +1 section point. Suggestion: on a structural zero, substitute the personal median efficiency over 30 nights of the same cohort and lower confidence to `low`; if there is no history — 0.93. Effect: −5…−8% of sleep quality on such nights. Risk: for sources that never write awake, the score becomes a constant — that is more honest than 1.0.
+- **#14 Sleep z — statistical error.** (a) With `sleep_n = 9` the baseline is two nights (positions 8–9); `stddev_pop` over two points understates SD, z is inflated. (b) Mean and SD are sensitive to one 3.5 h night or to a partial recording. (c) Z is not bounded: +3 SD give +15.75 points. (d) "Today" enters both today's z and the 7-day mean. Suggestion: a minimum of 10 nights in the baseline (≥ 17 total), median and 1.4826·MAD with an SD lower limit of 0.5 h, clipping z to ±2.5. Effect: fewer jumps in the first weeks and after trips. Risk: readiness stays without the sleep component longer for new profiles.
+- **#25 Bedtime — error.** `need_h` is time asleep, wake-up is the end of sleep. To sleep `need_h`, one has to lie down earlier by latency and WASO. Suggestion: `bedtime = wake-up − need_h / personal median efficiency − 15 min`, or `− need_h − median awake − 15 min`. At efficiency 0.93 and 7.5 h this is 34 + 15 min earlier. Risk: the latency correction is a constant, the device does not measure it; the text must say "go to bed", not "fall asleep".
+- **#32 Weekly chip debt — error.** `coalesce(s.slept,0)` and `eligible_hours = NULL` for nights without stages, with unknown awake or shorter than 3.95 h turn a data gap into lack of sleep. A 7 h RingConn night without stages gives 7.5 h of "debt". The 7.5 h goal belongs to no one: not AASM (≥ 7), not the user's goal. Suggestion: compute `Σ(goal or usual − hours)` only over nights with known duration (including coarse), require ≥ 5 of 7, otherwise no value. Risk: the input of chip calibration changes — a new formula version is needed.
+- **#23 "Sleep quality" = share of deep — semantic error** (already noted in the plan as R5). The `low_sleep_quality` flag takes 10 points and sets a ceiling of 65, but relies on the share of deep that Apple Watch understates. Either delete the branch, or feed it the total of `semantic_sleep_quality` after fixes #6–#8.
 
-### Не обоснованы
+### Unsupported
 
-- **#11 Штраф за долгий сон.** Причины — в §2.2. Дополнительно: штраф противоречит знаку z в той же формуле (сон выше нормы поднимает оценку, затем штраф её опускает); Apple Watch завышает TST на 8–20 мин; долгий сон при болезни уже ловит канал illness. Цена сейчас: −0,5·0,35·15 ≈ −2,6 балла и −5,3 балла. Предложение: убрать абсолютный штраф; если нужен сигнал «необычно долгий сон», сделать его личным (7-дневное среднее > личная медиана + 1,5 ч) и отдавать как наблюдение, а не как снижение readiness. Документы привести к коду в любом случае. Риск: минимальный, штраф редок.
-- **#13 Штраф за вариабельность.** CV 15 % при 7 ч = SD 63 мин, 25 % = 105 мин — близко к категориям MESA, но там значим только SD > 120 мин, когорта 69 лет, исход — ССЗ за 5 лет. По 7 ночам SD ненадёжен (Lau: 5–6 ночей лишь для ICC 0,6–0,8; Fischer: смещение при ≤ 7 днях). Одна частичная запись или смена источника даёт штраф. Предложение: считать SD по 14 ночам одной когорты, порог 90 мин → −0,25, 120 мин → −0,5; либо заменить на SRI. Эффект: штраф реже и стабильнее.
-- **#6 Длительность /8.** Ночь 7 ч, отвечающая рекомендации, теряет 12,5 %. Знаменатель 8 ч не опирается ни на консенсус (≥ 7), ни на личную норму. Предложение: `min(1, total / need)`, где need = цель, иначе «обычное» (#24), с ограничением 7…9 ч. Эффект: у спящих 7–7,5 ч качество и утренний заряд Energy вырастут на 6–12 %; у тех, чья норма 8,5 ч, снизятся. Риск: «обычное» ниже потребности (Kitamura) — нижний предел 7 ч это ограничивает.
-- **#8, #16 Пороги стадий.** См. главное, п. 1. Средняя доля deep у Apple Watch при истинных ≈ 18–20 % получится около 8–13 %, штраф `0,15 − deep%` активен почти каждую ночь, а 2 балла секции недостижимы. У RingConn стадий нет вовсе, поэтому профили несопоставимы. κ 0,53–0,63 означает, что и ночные колебания долей в основном шум. Предложение: штрафовать только когда доля ниже личного 10-го перцентиля за 30–60 ночей той же когорты (источник, эпоха, алгоритм), размер штрафа ограничить 0,1. Для секции: +2 при доле ≥ личной медианы, +1 при ≥ личного 25-го перцентиля. Риск: хронически плохая структура перестаёт штрафоваться — для оценки самочувствия это приемлемо, диагностика не цель.
-- **#9 Произведение факторов.** Мультипликативная форма не проверялась на исходах; из-за завышенной эффективности и постоянного штрафа за структуру различает ночи почти только длительность. Оставить форму можно, но после правок #4, #6, #8 сверить с утренними check-in (§4).
-- **#17 Awake < 0,5 ч.** Порог без источника; NSF даёт ≤ 20 мин для хорошего качества. С учётом занижения WASO прибором на 10–21 мин порог 30 мин по прибору соответствует ≈ 40–50 мин по ПСГ. Предложение: личная медиана как граница.
-- **#19 SRI ≥ 75.** См. главное, п. 3. Предложение: после 60 дней данных считать личные и общие перцентили SRI по пяти профилям; до тех пор давать балл при SRI ≥ 80 (ближе к медиане Windred, где алгоритм ближе к «чистым» интервалам сна) и не писать «protective (HR 0,90)».
-- **#21 Статус секции.** Код расходится с документом: `fair` получает любой, у кого среднее ≥ 5 ч, и тот, у кого < 5 ч при 3 баллах. Три ночи по 4,5 ч с хорошей «структурой» = `fair`. Предложение: `fair` требует среднее ≥ 6 ч или баллы ≥ 3 при среднем ≥ 5 ч; иначе `low`.
-- **#22 Headline «sleep_debt» по одной ночи < 6,5 ч.** Долг — накопительное понятие (Van Dongen); одна ночь 6,4 ч при ошибке прибора ±20 мин не отличима от 6,6 ч. Потолок readiness 65 за это избыточен. Предложение: правило «2 из 3 последних ночей < 6,5 ч» либо личный порог (медиана − 1 ч).
-- **#29 «Недосып за 3 ночи», «3 из 4».** Пороги без источника. Статистика: при личном SD ночи 45–60 мин вероятность, что ночь ≤ медиана − 0,5 ч, равна 0,25–0,31, а «≥ 3 из 4» случается с вероятностью 5–9 % в день без всякой причины (без учёта автокорреляции). Семидневная пауза это частично гасит. Предложение: порог в единицах личного MAD (≤ медиана − 1·MAD_scaled, не меньше 30 мин).
-- **#30 Баланс сна.** Арифметика корректна, окно «полдень–полдень» верно включает дневной сон. Но линейная сумма с полным зачётом излишка не соответствует физиологии: восстановление нелинейно (Kitamura), а «запас впрок» не подтверждён. Предложение: излишек за ночь ограничить +1,5 ч (консенсус NSF допускает 1–2 ч досыпания), называть «баланс к цели», а не «долг».
-- **#31 Границы цели 3…14 ч.** Допускают цель 4 ч. Предложение: мягкое предупреждение вне 6…10 ч (NSF «может подходить»), жёсткие границы 5…11 ч.
-- **#33 Фрагментация.** Число эпизодов awake у носимых устройств не валидировано; короткие пробуждения теряются, специфичность к бодрствованию ≈ 76 %. Разрыв > 30 мин без данных — это чаще снятый прибор, чем пробуждение. Предложение: считать только эпизоды awake ≥ 5 мин (критерий NSF), разрывы отдавать отдельным полем качества записи, сравнивать только с личной базой.
-- **#36 Расхождение → MIN.** Обычная разница приборов по TST ≤ 40 мин (≤ 10 %), так что порог 1,4× верно ловит ошибку одного из них. Не обосновано, что ошибается больший. Предложение: при расхождении брать источник с полным покрытием ночи (первая–последняя стадия покрывают личное окно сна, есть стадии), и только при равном покрытии — приоритетный источник. Новый селектор `source-covered-personal-window-v2` уже идёт в эту сторону.
-- **#38 Подтверждение подъёма.** Все пороги инженерные. Замечания: 100 шагов разумно отделяет подъём от ночного похода в туалет, но не привязаны к окну времени после кандидата; подъём после 15:00 (смены, перелёты) не определяется вовсе. Проверка — только по отметкам пользователя (§4).
-- **#39 Выбор главной ночи.** Параметры названы в коде исследовательскими. Медоид времени подъёма с круговой дистанцией — корректная робастная статистика. Замечание: будни и выходные в одном окне расширяют допуск; ± 3 ч это покрывает.
-- **#40 Эффективность ≥ 85 % «зелёная».** Порог NSF относится к TST / время в постели. Для `total/(total+awake)` с заниженным WASO почти любая ночь ≥ 85 % (WASO 60 мин при 7 ч = 87,5 %). Предложение: порог 90 % либо личная медиана.
-- **#5 «Уверенность записи».** Числа 0,95…0,05 — порядковые метки, не вероятности. Усреднять их (`mean_confidence` в #32) некорректно. Предложение: хранить класс, а не число, или назвать поле рангом.
+- **#11 Long sleep penalty.** Reasons in §2.2. In addition: the penalty contradicts the sign of z in the same formula (sleep above the norm raises the score, then the penalty lowers it); Apple Watch overstates TST by 8–20 min; long sleep in illness is already caught by the illness channel. Current price: −0.5·0.35·15 ≈ −2.6 points and −5.3 points. Suggestion: remove the absolute penalty; if an "unusually long sleep" signal is needed, make it personal (7-day mean > personal median + 1.5 h) and give it as an observation, not as a readiness reduction. Bring the documents in line with the code in any case. Risk: minimal, the penalty is rare.
+- **#13 Variability penalty.** CV 15% at 7 h = SD 63 min, 25% = 105 min — close to the MESA categories, but there only SD > 120 min is significant, the cohort is 69 years old, the outcome is CVD over 5 years. Over 7 nights SD is unreliable (Lau: 5–6 nights only for ICC 0.6–0.8; Fischer: bias at ≤ 7 days). One partial recording or a source change gives a penalty. Suggestion: compute SD over 14 nights of one cohort, threshold 90 min → −0.25, 120 min → −0.5; or replace with SRI. Effect: the penalty is rarer and more stable.
+- **#6 Duration /8.** A 7 h night, which meets the recommendation, loses 12.5%. The denominator of 8 h rests neither on the consensus (≥ 7) nor on a personal norm. Suggestion: `min(1, total / need)`, where need = goal, otherwise "usual" (#24), limited to 7…9 h. Effect: for those sleeping 7–7.5 h quality and the morning Energy charge will grow by 6–12%; for those whose norm is 8.5 h they will fall. Risk: "usual" is below need (Kitamura) — the lower limit of 7 h bounds this.
+- **#8, #16 Stage thresholds.** See key points, item 1. The mean share of deep on Apple Watch with a true ≈ 18–20% will come out around 8–13%, the `0.15 − deep%` penalty is active almost every night, and the section's 2 points are unreachable. RingConn has no stages at all, so profiles are not comparable. κ 0.53–0.63 means that night-to-night swings in shares are also mostly noise. Suggestion: penalise only when the share is below the personal 10th percentile over 30–60 nights of the same cohort (source, epoch, algorithm), limit the penalty to 0.1. For the section: +2 at a share ≥ the personal median, +1 at ≥ the personal 25th percentile. Risk: chronically poor structure stops being penalised — for a well-being score this is acceptable, diagnosis is not the goal.
+- **#9 Product of factors.** The multiplicative form was not tested on outcomes; because of the overstated efficiency and the constant structure penalty, almost only duration tells nights apart. The form can be kept, but after fixes #4, #6, #8 check it against morning check-ins (§4).
+- **#17 Awake < 0.5 h.** A threshold without a source; NSF gives ≤ 20 min for good quality. Considering that the device understates WASO by 10–21 min, a 30 min threshold by device corresponds to ≈ 40–50 min by PSG. Suggestion: the personal median as the boundary.
+- **#19 SRI ≥ 75.** See key points, item 3. Suggestion: after 60 days of data, compute personal and common SRI percentiles over the five profiles; until then give the point at SRI ≥ 80 (closer to the Windred median, where the algorithm is closer to "clean" sleep intervals) and do not write "protective (HR 0.90)".
+- **#21 Section status.** The code differs from the document: `fair` goes to anyone with a mean ≥ 5 h, and to anyone with < 5 h and 3 points. Three nights of 4.5 h with good "structure" = `fair`. Suggestion: `fair` requires a mean ≥ 6 h, or points ≥ 3 with a mean ≥ 5 h; otherwise `low`.
+- **#22 Headline "sleep_debt" from one night < 6.5 h.** Debt is a cumulative notion (Van Dongen); one 6.4 h night with a device error of ±20 min cannot be told from 6.6 h. A readiness ceiling of 65 for this is excessive. Suggestion: the rule "2 of the last 3 nights < 6.5 h" or a personal threshold (median − 1 h).
+- **#29 "Short sleep over 3 nights", "3 of 4".** Thresholds without a source. Statistics: with a personal night SD of 45–60 min, the probability that a night is ≤ median − 0.5 h is 0.25–0.31, and "≥ 3 of 4" happens with probability 5–9% per day for no reason (not accounting for autocorrelation). The seven-day pause partly damps this. Suggestion: a threshold in units of personal MAD (≤ median − 1·MAD_scaled, not less than 30 min).
+- **#30 Sleep balance.** The arithmetic is correct, the noon-to-noon window rightly includes naps. But a linear sum with full credit for the surplus does not match physiology: recovery is non-linear (Kitamura), and "banking sleep in advance" is not confirmed. Suggestion: limit the surplus per night to +1.5 h (the NSF consensus allows 1–2 h of catch-up sleep), call it "balance to goal" rather than "debt".
+- **#31 Goal bounds 3…14 h.** They allow a 4 h goal. Suggestion: a soft warning outside 6…10 h (NSF "may be appropriate"), hard bounds 5…11 h.
+- **#33 Fragmentation.** The number of awake episodes in wearables is not validated; short awakenings are lost, specificity to wake ≈ 76%. A break > 30 min without data is more often a removed device than an awakening. Suggestion: count only awake episodes ≥ 5 min (NSF criterion), give breaks as a separate recording quality field, compare only with a personal baseline.
+- **#36 Disagreement → MIN.** The usual difference between devices in TST is ≤ 40 min (≤ 10%), so the 1.4× threshold correctly catches an error of one of them. It is not supported that the larger one is wrong. Suggestion: on disagreement take the source with full coverage of the night (first–last stage cover the personal sleep window, stages present), and only on equal coverage — the priority source. The new selector `source-covered-personal-window-v2` already goes in this direction.
+- **#38 Wake-up confirmation.** All thresholds are engineering ones. Remarks: 100 steps reasonably separate getting up from a night trip to the toilet, but are not tied to a time window after the candidate; a wake-up after 15:00 (shifts, flights) is not detected at all. The only check is against user marks (§4).
+- **#39 Main night selection.** The parameters are called research ones in the code. A medoid of wake-up time with a circular distance is a correct robust statistic. Remark: weekdays and weekends in one window widen the tolerance; ± 3 h covers this.
+- **#40 Efficiency ≥ 85% "green".** The NSF threshold refers to TST / time in bed. For `total/(total+awake)` with understated WASO almost any night is ≥ 85% (WASO 60 min at 7 h = 87.5%). Suggestion: a 90% threshold or the personal median.
+- **#5 "Recording confidence".** The numbers 0.95…0.05 are ordinal labels, not probabilities. Averaging them (`mean_confidence` in #32) is incorrect. Suggestion: store the class, not a number, or call the field a rank.
 
-### Устарели
+### Outdated
 
-- **Документация штрафа за долгий сон** (`SCORING.md:98-121`, `CLAUDE.md:388`, `AGENTS.md:388`): описывает таблицу 50/50 «абсолютный + относительный балл» с порогом 9 ч, которой в `readiness_score_v1.sql` нет.
-- **`SCORING.md` ссылка [10]**: неверные авторы, журнал и числа (см. §2.4).
-- **#20 Запасной путь SD ≤ 0,5 ч**: SD длительности не видит времени сна (Fischer 2021); по ≤ 7 ночам завышает регулярность. Порог строже категории MESA (≤ 60 мин). Оставить только как временный путь, требовать ≥ 10 ночей.
+- **Documentation of the long sleep penalty** (`SCORING.md:98-121`, `CLAUDE.md:388`, `AGENTS.md:388`): describes a 50/50 table "absolute + relative score" with a 9 h threshold that does not exist in `readiness_score_v1.sql`.
+- **`SCORING.md` reference [10]**: wrong authors, journal and numbers (see §2.4).
+- **#20 Fallback SD ≤ 0.5 h**: the SD of duration does not see sleep timing (Fischer 2021); over ≤ 7 nights it overstates regularity. The threshold is stricter than the MESA category (≤ 60 min). Keep only as a temporary path, require ≥ 10 nights.
 
-### Подтверждены
+### Confirmed
 
-- **#1** (3…14 ч как санитарный фильтр). Замечание: нижняя граница в #3 — 3,95 ч, здесь 3 ч, в балансе 3 ч. Ночь 3,5 ч «правдоподобна» для сравнения, но «частичная запись» для восстановления. Выбрать одно значение.
-- **#2** Финализация в 18:00 местного времени — корректная защита от неполной ночи.
-- **#3, #7** Формула `total/(total+awake)` корректна как эффективность поддержания сна; её нельзя сравнивать с клиническими 85 %.
-- **#10, #28, #34, #41, #42** — логика отображения и свёртки, расчётных ошибок не найдено. «В постели» в #41 — это сон + awake без латентности; название вводит в заблуждение.
-- **#12** Штраф за короткий сон по 7-дневному среднему: направление и зона (< 6 ч) согласуются с AASM и Van Dongen. Шаги −0,5/−1/−1,5 — без источника.
-- **#15** Пороги 7/6/5 ч.
-- **#18** SRI: формула совпадает с Phillips 2017; сравнение только соседних дней и «нет данных ≠ бодрствование» — правильное решение (Windred требует валидных пар через 24 ч); SRI не смещён длиной окна (Fischer). Слабое место: день, где записан только дневной сон (прибор не носили ночью), считается наблюдённым и даёт ложные несовпадения. Нужен порог покрытия дня.
-- **#24** Медиана ≥ 7 финальных ночей одной когорты — корректная оценка **обычной** длительности; поле `basis='usual'` это честно отражает. Называть это потребностью нельзя (Kitamura). Семь ночей из 30 могут оказаться одними выходными; лучше ≥ 10 ночей или ≥ 3 будних и ≥ 2 выходных.
-- **#26** Медиана времени подъёма по ≥ 7 из 14 дней достаточна (Lau: 2–4 ночи в неделю). Замечания: берётся верхняя медиана при чётном n (в #24 — среднее двух центральных); будни и выходные смешаны, при разнице > 60 мин прогноз на понедельник сдвинут.
-- **#27** Когорта «источник + эпоха + алгоритм» — лучшее решение во всём домене, оно прямо отвечает на смещения между приборами. Замечание: здесь среднее, в #24 медиана — пользователь может увидеть два разных «обычно». Перейти на медиану.
-- **#35** Приоритет Apple Watch над RingConn: для часов есть независимые валидации, для RingConn нет. Гейт «> 1 ч» нужен.
-- **#37** Окно подъёма 03:00–15:00 и порядок сигналов разумны.
+- **#1** (3…14 h as a sanity filter). Remark: the lower bound in #3 is 3.95 h, here 3 h, in the balance 3 h. A 3.5 h night is "plausible" for comparison but a "partial recording" for recovery. Choose one value.
+- **#2** Finalisation at 18:00 local time is a correct protection against an incomplete night.
+- **#3, #7** The formula `total/(total+awake)` is correct as sleep maintenance efficiency; it cannot be compared with the clinical 85%.
+- **#10, #28, #34, #41, #42** — display and rollup logic, no calculation errors found. "In bed" in #41 is sleep + awake without latency; the name is misleading.
+- **#12** Short sleep penalty by 7-day mean: direction and zone (< 6 h) agree with AASM and Van Dongen. The steps −0.5/−1/−1.5 have no source.
+- **#15** Thresholds 7/6/5 h.
+- **#18** SRI: the formula matches Phillips 2017; comparing only adjacent days and "no data ≠ awake" is the right decision (Windred requires valid pairs 24 h apart); SRI is not biased by window length (Fischer). Weak spot: a day where only a nap is recorded (the device was not worn at night) counts as observed and gives false mismatches. A day coverage threshold is needed.
+- **#24** A median of ≥ 7 final nights of one cohort is a correct estimate of **usual** duration; the field `basis='usual'` honestly reflects this. It must not be called need (Kitamura). Seven nights of 30 may turn out to be weekends only; better ≥ 10 nights, or ≥ 3 weekdays and ≥ 2 weekend days.
+- **#26** A median of wake-up time over ≥ 7 of 14 days is enough (Lau: 2–4 nights a week). Remarks: the upper median is taken at even n (in #24 the mean of the two central values); weekdays and weekends are mixed, with a difference > 60 min the Monday forecast is shifted.
+- **#27** The cohort "source + epoch + algorithm" is the best decision in the whole domain, it directly answers the biases between devices. Remark: here it is a mean, in #24 a median — the user may see two different "usual" values. Move to the median.
+- **#35** Priority of Apple Watch over RingConn: there are independent validations for the watch, none for RingConn. The "> 1 h" gate is needed.
+- **#37** The 03:00–15:00 wake-up window and the signal order are reasonable.
 
-### Сквозная проблема: смешение источников
+### Cross-cutting problem: source mixing
 
-Когорта источника применяется только в #24 и #27. В #14, #15–#17, #8, #13, #29 (ветка «3 ночи») и #33 ночи разных приборов лежат в одном ряду. Смена часов на кольцо сдвигает TST на 10–40 мин и убирает стадии. Предложение: единое правило — база любого сравнения берётся из когорты текущей ночи; при смене когорты сравнение недоступно до набора минимума ночей.
+The source cohort is applied only in #24 and #27. In #14, #15–#17, #8, #13, #29 (the "3 nights" branch) and #33 nights of different devices lie in one series. A change from watch to ring shifts TST by 10–40 min and removes stages. Suggestion: a single rule — the baseline of any comparison is taken from the cohort of the current night; on a cohort change the comparison is unavailable until the minimum number of nights is collected.
 
-## 4. Что проверить на своих данных
+## 4. What to check on our own data
 
-Все проверки — по пяти профилям, отдельно по каждому, без объединения сырых значений.
+All checks are over five profiles, each separately, without pooling raw values.
 
-1. **Качество сна против утреннего check-in.** Для текущей формулы и варианта (#4 + #6 + #8 исправлены) посчитать ранговую корреляцию Спирмена с утренней оценкой самочувствия внутри профиля. Изменение принимается, если корреляция выше хотя бы у 4 из 5 профилей и не ниже ни у одного более чем на 0,05. Отдельно: доля ночей со штрафом за структуру до и после, по источникам.
-2. **Штраф за долгий сон.** Найти дни, где штраф сработал. Сравнить check-in и отметки болезни в эти дни и в следующие 2 дня с днями того же профиля без штрафа. Если самочувствие не хуже — штраф убрать.
-3. **Структурный ноль.** Доля ночей со структурным нулём по источникам. Сравнить check-in в такие ночи с ночами, где awake записан: если не лучше, эффективность 1,0 не оправдана.
-4. **Время отбоя.** Для дней, когда пользователь лёг в пределах ±15 мин от совета: фактический сон против `need_h`. Ожидается недобор 20–45 мин; после поправки — около нуля.
-5. **Z сна.** Пересчитать историю с медианой/MAD, минимумом 10 ночей и обрезкой. Метрики: доля дней с |вкладом сна| > 10 баллов, автокорреляция readiness, связь вклада сна с check-in.
-6. **SRI.** Распределение SRI по профилям (медиана, 10-й и 90-й перцентили); доля окон, где есть день только с дневным сном. Порог балла выбрать как личную или общую медиану.
-7. **Расхождение источников.** Все ночи, где сработало правило 1,4×. Для каждой: какой источник покрывал ночь полностью и что показала отметка подъёма (wake feedback). Доля случаев, где MIN — неверный выбор.
-8. **Подъём.** По wake feedback: медианная и 90-й перцентиль ошибки времени подъёма, доля ложных ранних подтверждений по причинам (`post_wake_activity`, `quiet_timeout`, `early_candidate_timeout`). Перебор порогов шагов (50 / 100 / 150) и тишины (15 / 20 / 30 мин).
-9. **«Недосып за 3 ночи».** Частота срабатывания на профиль в месяц против ожидаемых 5–9 % дней; check-in на следующий день после срабатывания против обычных дней.
-10. **Недельный долг чипа.** Доля недель, где ≥ 1 ночь дала 0 часов из-за класса записи; корреляция «долга» с числом непригодных ночей (должна быть нулевой после правки).
-11. **Будни и выходные.** Разница медиан подъёма и длительности; если > 60 мин у профиля — раздельные медианы для #24 и #26 и сравнение ошибки прогноза подъёма.
+1. **Sleep quality against the morning check-in.** For the current formula and the variant (#4 + #6 + #8 fixed) compute the Spearman rank correlation with the morning well-being score within a profile. The change is accepted if the correlation is higher for at least 4 of 5 profiles and not lower for any by more than 0.05. Separately: the share of nights with a structure penalty before and after, by source.
+2. **Long sleep penalty.** Find the days where the penalty fired. Compare check-ins and illness marks on those days and the next 2 days with days of the same profile without the penalty. If well-being is not worse, remove the penalty.
+3. **Structural zero.** Share of nights with a structural zero by source. Compare check-ins on such nights with nights where awake is recorded: if not better, an efficiency of 1.0 is not justified.
+4. **Bedtime.** For days when the user went to bed within ±15 min of the advice: actual sleep against `need_h`. A shortfall of 20–45 min is expected; after the fix about zero.
+5. **Sleep z.** Recompute history with median/MAD, a minimum of 10 nights and clipping. Metrics: share of days with |sleep contribution| > 10 points, readiness autocorrelation, link of the sleep contribution with check-in.
+6. **SRI.** SRI distribution by profile (median, 10th and 90th percentiles); share of windows with a day that has only a nap. Choose the point threshold as a personal or common median.
+7. **Source disagreement.** All nights where the 1.4× rule fired. For each: which source covered the night fully and what the wake-up mark (wake feedback) showed. Share of cases where MIN is the wrong choice.
+8. **Wake-up.** By wake feedback: median and 90th percentile of the wake-up time error, share of false early confirmations by reason (`post_wake_activity`, `quiet_timeout`, `early_candidate_timeout`). Sweep the step thresholds (50 / 100 / 150) and silence (15 / 20 / 30 min).
+9. **"Short sleep over 3 nights".** Firing frequency per profile per month against the expected 5–9% of days; check-in on the day after firing against ordinary days.
+10. **Weekly chip debt.** Share of weeks where ≥ 1 night gave 0 hours because of the recording class; correlation of "debt" with the number of unusable nights (must be zero after the fix).
+11. **Weekdays and weekends.** Difference in median wake-up and duration; if > 60 min for a profile — separate medians for #24 and #26 and a comparison of the wake-up forecast error.
 
-## 5. Открытые вопросы и уверенность
+## 5. Open questions and confidence
 
-- **Высокая уверенность:** смещение стадий Apple Watch и его следствия; несопоставимость порогов SRI между реализациями; ошибка времени отбоя; пробелы как нули в #32; малая база SD в #14; расхождение документов и кода по штрафу за долгий сон.
-- **Средняя:** размер поправки для структурного нуля (0,93 — оценка по нормам ПСГ, не по данным владельца); замена `/8` на личную норму (личная норма сама занижает потребность).
-- **Низкая:** всё, что касается RingConn — данных валидации нет; параметры выбора главной ночи и подъёма — литература не помогает, код селектора прочитан выборочно.
-- **Не проверено в этой сессии:** полный текст NSF 2017 о стадиях; абсолютные нормы N3/REM в Boulos 2019; white paper Apple (PDF не открылся); Van Dongen 2003; идентификатор RIRI `zsaf299`; исследование досыпания UK Biobank 2024 (только выдача поиска).
-- **Спорно в литературе:** причинность долгого сна (MR с 5 инструментами слаб); польза досыпания в выходные (консенсус NSF «может помочь» против нулевого результата по акселерометру); существует ли «запас сна впрок».
-- **Вопрос владельцу:** `sleep_total` у всех источников — время сна без бодрствования (так сказано в `SCORING.md:854-860`). Если у RingConn это не так, эффективность и сравнения с часами неверны в другую сторону.
-- Влияние часовых поясов и перехода на летнее время на SRI и типичный подъём не разбиралось подробно: сдвиг пояса законно снижает SRI, но типичный подъём в первые дни после перелёта будет неверным.
+- **High confidence:** the Apple Watch stage bias and its consequences; incomparability of SRI thresholds between implementations; the bedtime error; gaps as zeros in #32; the small SD baseline in #14; the mismatch between documents and code on the long sleep penalty.
+- **Medium:** the size of the correction for the structural zero (0.93 is an estimate from PSG norms, not from the owner's data); replacing `/8` with a personal norm (the personal norm itself understates need).
+- **Low:** everything about RingConn — there is no validation data; the parameters of main night and wake-up selection — the literature does not help, the selector code was read selectively.
+- **Not checked in this session:** the full text of NSF 2017 on stages; absolute norms of N3/REM in Boulos 2019; the Apple white paper (the PDF did not open); Van Dongen 2003; the RIRI identifier `zsaf299`; the 2024 UK Biobank catch-up sleep study (search results only).
+- **Debated in the literature:** causality of long sleep (MR with 5 instruments is weak); benefit of weekend catch-up sleep (the NSF consensus "may help" against a null result by accelerometer); whether "banked sleep" exists.
+- **Question for the owner:** `sleep_total` for all sources is time asleep without awake time (as stated in `SCORING.md:854-860`). If this is not so for RingConn, efficiency and comparisons with the watch are wrong in the other direction.
+- The effect of time zones and daylight saving changes on SRI and typical wake-up was not examined in detail: a time zone shift legitimately lowers SRI, but the typical wake-up in the first days after a flight will be wrong.

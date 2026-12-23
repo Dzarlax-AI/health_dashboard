@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru" dark-mode>
+<html lang="en" dark-mode>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Мокап: сон — последняя ночь и история</title>
+  <title>Mockup: sleep — last night and history</title>
   <style>
     :root {
       color-scheme: dark;
@@ -770,77 +770,77 @@
 <body>
   <header class="app-header">
     <a class="brand" href="#top">Health</a>
-    <nav class="app-nav" aria-label="Основная навигация">
-      <a href="#top">Сегодня</a>
-      <a href="#sleep" aria-current="page">Сон</a>
-      <a href="#history">История</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="#top">Today</a>
+      <a href="#sleep" aria-current="page">Sleep</a>
+      <a href="#history">History</a>
     </nav>
   </header>
 
   <main class="page" id="top">
-    <div class="date-nav" aria-label="Выбор ночи">
-      <button id="previous-night" type="button">Раньше</button>
-      <strong id="current-date-label">Сегодня, 6 августа</strong>
-      <button id="next-night" type="button" disabled>Позже</button>
+    <div class="date-nav" aria-label="Night selection">
+      <button id="previous-night" type="button">Earlier</button>
+      <strong id="current-date-label">Today, 6 August</strong>
+      <button id="next-night" type="button" disabled>Later</button>
     </div>
 
     <section class="hero" id="sleep">
       <header class="hero-head">
-        <p class="eyebrow">Последняя завершённая ночь</p>
-        <h1>Сон</h1>
+        <p class="eyebrow">Last completed night</p>
+        <h1>Sleep</h1>
       </header>
 
       <div class="hero-main">
         <div class="score" id="score-ring" style="--value: 69">
           <div class="score-inner">
             <strong id="score-value">69%</strong>
-            <span>качество</span>
+            <span>quality</span>
           </div>
         </div>
 
         <div class="hero-data">
           <div class="hero-metrics">
             <article class="hero-metric">
-              <span>Время сна</span>
-              <strong id="sleep-total">7 ч 55 мин</strong>
+              <span>Sleep time</span>
+              <strong id="sleep-total">7 h 55 min</strong>
             </article>
             <article class="hero-metric">
-              <span>В постели</span>
-              <strong id="time-in-bed">8 ч 7 мин</strong>
+              <span>In bed</span>
+              <strong id="time-in-bed">8 h 7 min</strong>
             </article>
           </div>
 
           <div class="sleep-window">
             <div class="sleep-window__labels">
-              <span id="bedtime-label">Засыпание · 23:51</span>
-              <span id="wake-label">Пробуждение · 07:59</span>
+              <span id="bedtime-label">Asleep · 23:51</span>
+              <span id="wake-label">Wake · 07:59</span>
             </div>
             <div class="sleep-window__track" aria-hidden="true"></div>
             <div class="sleep-window__summary">
-              <span id="awake-summary">Бодрствование · 12 мин</span>
-              <span id="efficiency-summary">Эффективность · 98%</span>
+              <span id="awake-summary">Awake · 12 min</span>
+              <span id="efficiency-summary">Efficiency · 98%</span>
             </div>
           </div>
         </div>
       </div>
 
       <article class="ai-card">
-        <strong>AI-инсайт · сегодняшний сон</strong>
-        <h3 id="insight-title">Хорошая продолжительность, но мало глубокого сна</h3>
-        <p id="insight-body">Вы спали почти восемь часов и проснулись в привычное время. REM-фазы было больше обычного, но глубокого сна — только 27 минут, поэтому физическое восстановление могло быть слабее, чем подсказывает одна продолжительность.</p>
+        <strong>AI insight · today's sleep</strong>
+        <h3 id="insight-title">Good duration, but little deep sleep</h3>
+        <p id="insight-body">You slept almost eight hours and woke at your usual time. There was more REM than usual, but only 27 minutes of deep sleep, so physical recovery may have been weaker than duration alone suggests.</p>
       </article>
     </section>
 
     <section class="section" aria-labelledby="phases-title">
       <header class="section-head">
         <div>
-          <p class="eyebrow">Все фазы этой ночи</p>
-          <h2 id="phases-title">Структура сна</h2>
+          <p class="eyebrow">All stages of this night</p>
+          <h2 id="phases-title">Sleep structure</h2>
         </div>
-        <p class="quality-note"><strong>Данные надёжны.</strong><br>Низкий глубокий сон — результат измерения, а не недостаток данных.</p>
+        <p class="quality-note"><strong>The data is reliable.</strong><br>Low deep sleep is a measurement result, not a lack of data.</p>
       </header>
 
-      <div class="phase-strip" aria-label="Состав сна">
+      <div class="phase-strip" aria-label="Sleep composition">
         <span class="phase--deep" id="strip-deep" style="width:5.5%"></span>
         <span class="phase--rem" id="strip-rem" style="width:33.5%"></span>
         <span class="phase--core" id="strip-core" style="width:58.5%"></span>
@@ -850,29 +850,29 @@
 
       <div class="phase-grid">
         <article class="phase-card">
-          <span class="phase-name"><i class="dot phase--deep"></i>Глубокий</span>
-          <strong id="deep-value">27 мин</strong>
-          <small class="status-warn" id="deep-status">Ниже личной нормы</small>
+          <span class="phase-name"><i class="dot phase--deep"></i>Deep</span>
+          <strong id="deep-value">27 min</strong>
+          <small class="status-warn" id="deep-status">Below personal norm</small>
         </article>
         <article class="phase-card">
           <span class="phase-name"><i class="dot phase--rem"></i>REM</span>
-          <strong id="rem-value">2 ч 43 мин</strong>
-          <small class="status-info" id="rem-status">Выше личной нормы</small>
+          <strong id="rem-value">2 h 43 min</strong>
+          <small class="status-info" id="rem-status">Above personal norm</small>
         </article>
         <article class="phase-card">
-          <span class="phase-name"><i class="dot phase--core"></i>Основной</span>
-          <strong id="core-value">4 ч 45 мин</strong>
-          <small class="status-good" id="core-status">Нормальный диапазон</small>
+          <span class="phase-name"><i class="dot phase--core"></i>Core</span>
+          <strong id="core-value">4 h 45 min</strong>
+          <small class="status-good" id="core-status">Normal range</small>
         </article>
         <article class="phase-card">
-          <span class="phase-name"><i class="dot phase--unspecified"></i>Без фазы</span>
-          <strong id="unspecified-value">0 мин</strong>
-          <small class="status-muted" id="unspecified-status">Нет данных этого типа</small>
+          <span class="phase-name"><i class="dot phase--unspecified"></i>No stage</span>
+          <strong id="unspecified-value">0 min</strong>
+          <small class="status-muted" id="unspecified-status">No data of this type</small>
         </article>
         <article class="phase-card">
-          <span class="phase-name"><i class="dot phase--awake"></i>Бодрствование</span>
-          <strong id="awake-value">12 мин</strong>
-          <small class="status-good" id="awake-status">Нормальный диапазон</small>
+          <span class="phase-name"><i class="dot phase--awake"></i>Awake</span>
+          <strong id="awake-value">12 min</strong>
+          <small class="status-good" id="awake-status">Normal range</small>
         </article>
       </div>
     </section>
@@ -880,25 +880,25 @@
     <section class="section" aria-labelledby="timing-title">
       <header class="section-head">
         <div>
-          <p class="eyebrow">Режим этой ночи</p>
-          <h2 id="timing-title">Когда вы спали</h2>
+          <p class="eyebrow">This night's schedule</p>
+          <h2 id="timing-title">When you slept</h2>
         </div>
       </header>
       <div class="timing-grid">
         <article class="timing">
-          <span>Время засыпания</span>
+          <span>Time you fell asleep</span>
           <strong id="timing-bed">23:51</strong>
-          <small>В привычном диапазоне</small>
+          <small>Within your usual range</small>
         </article>
         <article class="timing">
-          <span>Время пробуждения</span>
+          <span>Wake time</span>
           <strong id="timing-wake">07:59</strong>
-          <small>На 1 минуту раньше цели</small>
+          <small>1 minute earlier than target</small>
         </article>
         <article class="timing">
-          <span>Регулярность</span>
+          <span>Regularity</span>
           <strong id="regularity-value">72 / 100</strong>
-          <small id="regularity-status">Режим достаточно стабильный</small>
+          <small id="regularity-status">The schedule is fairly stable</small>
         </article>
       </div>
     </section>
@@ -906,217 +906,217 @@
     <section class="section" id="history" aria-labelledby="history-title">
       <header class="section-head history-head">
         <div>
-          <p class="eyebrow">Все фазы каждой ночи</p>
-          <h2 id="history-title">История</h2>
-          <p>Выберите ночь, чтобы увидеть её показатели и сохранённый AI-инсайт.</p>
+          <p class="eyebrow">All stages of every night</p>
+          <h2 id="history-title">History</h2>
+          <p>Choose a night to see its metrics and saved AI insight.</p>
         </div>
-        <div class="range" role="group" aria-label="Период истории">
+        <div class="range" role="group" aria-label="History period">
           <button type="button" data-range="7">7</button>
           <button type="button" data-range="30" aria-pressed="true">30</button>
           <button type="button" data-range="90">90</button>
-          <button type="button" data-range="all">Всё</button>
+          <button type="button" data-range="all">All</button>
         </div>
       </header>
 
-      <div class="legend" aria-label="Легенда фаз">
-        <span><i class="dot phase--deep"></i>Глубокий</span>
+      <div class="legend" aria-label="Stage legend">
+        <span><i class="dot phase--deep"></i>Deep</span>
         <span><i class="dot phase--rem"></i>REM</span>
-        <span><i class="dot phase--core"></i>Основной</span>
-        <span><i class="dot phase--unspecified"></i>Без фазы</span>
-        <span><i class="dot phase--awake"></i>Бодрствование</span>
+        <span><i class="dot phase--core"></i>Core</span>
+        <span><i class="dot phase--unspecified"></i>No stage</span>
+        <span><i class="dot phase--awake"></i>Awake</span>
       </div>
 
       <div class="history-chart-shell">
         <div class="history-axis" aria-hidden="true">
-          <span>10 ч</span><span>8 ч</span><span>6 ч</span><span>4 ч</span><span>2 ч</span><span>0</span>
+          <span>10 h</span><span>8 h</span><span>6 h</span><span>4 h</span><span>2 h</span><span>0</span>
         </div>
-        <div class="history-plot" aria-label="Длительность и состав сна по ночам">
-          <div class="history-target"><span>личный диапазон 7–9 ч</span></div>
+        <div class="history-plot" aria-label="Sleep duration and composition by night">
+          <div class="history-target"><span>personal range 7–9 h</span></div>
 
-          <button class="night-column" type="button" data-index="7" aria-label="15 июля: 6,1 часа, фазы определены частично">
+          <button class="night-column" type="button" data-index="7" aria-label="15 July: 6.1 hours, stages partially determined">
             <span class="night-column__total">6,1</span>
             <span class="night-column__bar" style="--height:73%">
               <span class="phase--unspecified" style="height:83.6%"></span>
               <span class="phase--awake" style="height:16.4%"></span>
             </span>
-            <span class="night-column__date">15 июля</span>
-            <i class="night-column__quality night-column__quality--partial" title="Нет надёжной разбивки по фазам"></i>
+            <span class="night-column__date">15 July</span>
+            <i class="night-column__quality night-column__quality--partial" title="No reliable stage breakdown"></i>
           </button>
 
           <span class="night-gap" aria-hidden="true">···</span>
 
-          <button class="night-column" type="button" data-index="6" aria-label="31 июля: 7,3 часа">
+          <button class="night-column" type="button" data-index="6" aria-label="31 July: 7.3 hours">
             <span class="night-column__total">7,3</span>
             <span class="night-column__bar" style="--height:77%">
               <span class="phase--deep" style="height:12%"></span><span class="phase--rem" style="height:22%"></span><span class="phase--core" style="height:61%"></span><span class="phase--awake" style="height:5%"></span>
             </span>
-            <span class="night-column__date">31 июля</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">31 July</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
-          <button class="night-column" type="button" data-index="5" aria-label="1 августа: 7,8 часа">
+          <button class="night-column" type="button" data-index="5" aria-label="1 August: 7.8 hours">
             <span class="night-column__total">7,8</span>
             <span class="night-column__bar" style="--height:80%">
               <span class="phase--deep" style="height:8%"></span><span class="phase--rem" style="height:25%"></span><span class="phase--core" style="height:64%"></span><span class="phase--awake" style="height:3%"></span>
             </span>
-            <span class="night-column__date">1 авг.</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">1 Aug</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
-          <button class="night-column" type="button" data-index="4" aria-label="2 августа: 6,9 часа">
+          <button class="night-column" type="button" data-index="4" aria-label="2 August: 6.9 hours">
             <span class="night-column__total">6,9</span>
             <span class="night-column__bar" style="--height:72%">
               <span class="phase--deep" style="height:10%"></span><span class="phase--rem" style="height:19%"></span><span class="phase--core" style="height:67%"></span><span class="phase--awake" style="height:4%"></span>
             </span>
-            <span class="night-column__date">2 авг.</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">2 Aug</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
-          <button class="night-column" type="button" data-index="3" aria-label="3 августа: 7,1 часа">
+          <button class="night-column" type="button" data-index="3" aria-label="3 August: 7.1 hours">
             <span class="night-column__total">7,1</span>
             <span class="night-column__bar" style="--height:74%">
               <span class="phase--deep" style="height:14%"></span><span class="phase--rem" style="height:23%"></span><span class="phase--core" style="height:59%"></span><span class="phase--awake" style="height:4%"></span>
             </span>
-            <span class="night-column__date">3 авг.</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">3 Aug</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
-          <button class="night-column" type="button" data-index="2" aria-label="4 августа: 7 часов">
+          <button class="night-column" type="button" data-index="2" aria-label="4 August: 7 hours">
             <span class="night-column__total">7,0</span>
             <span class="night-column__bar" style="--height:73%">
               <span class="phase--deep" style="height:7%"></span><span class="phase--rem" style="height:28%"></span><span class="phase--core" style="height:61%"></span><span class="phase--awake" style="height:4%"></span>
             </span>
-            <span class="night-column__date">4 авг.</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">4 Aug</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
-          <button class="night-column" type="button" data-index="1" aria-label="5 августа: 6,6 часа">
+          <button class="night-column" type="button" data-index="1" aria-label="5 August: 6.6 hours">
             <span class="night-column__total">6,6</span>
             <span class="night-column__bar" style="--height:69%">
               <span class="phase--deep" style="height:6%"></span><span class="phase--rem" style="height:20%"></span><span class="phase--core" style="height:70%"></span><span class="phase--awake" style="height:4%"></span>
             </span>
-            <span class="night-column__date">5 авг.</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">5 Aug</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
-          <button class="night-column" type="button" data-index="0" aria-pressed="true" aria-label="6 августа: 7,9 часа">
+          <button class="night-column" type="button" data-index="0" aria-pressed="true" aria-label="6 August: 7.9 hours">
             <span class="night-column__total">7,9</span>
             <span class="night-column__bar" style="--height:81%">
               <span class="phase--deep" style="height:5.5%"></span><span class="phase--rem" style="height:33.5%"></span><span class="phase--core" style="height:58.5%"></span><span class="phase--awake" style="height:2.5%"></span>
             </span>
-            <span class="night-column__date">6 авг.</span>
-            <i class="night-column__quality" title="Фазы определены"></i>
+            <span class="night-column__date">6 Aug</span>
+            <i class="night-column__quality" title="Stages determined"></i>
           </button>
         </div>
       </div>
 
       <div class="selected-night" aria-live="polite">
-        <div><span>Выбранная ночь</span><strong id="selected-date">6 августа</strong></div>
-        <div><span>Всего</span><strong id="selected-total">7 ч 55 мин</strong></div>
-        <div><span>Глубокий</span><strong id="selected-deep">27 мин</strong></div>
-        <div><span>REM</span><strong id="selected-rem">2 ч 43 мин</strong></div>
-        <div><span>Пробуждение</span><strong id="selected-wake">07:59</strong></div>
+        <div><span>Selected night</span><strong id="selected-date">6 August</strong></div>
+        <div><span>Total</span><strong id="selected-total">7 h 55 min</strong></div>
+        <div><span>Deep</span><strong id="selected-deep">27 min</strong></div>
+        <div><span>REM</span><strong id="selected-rem">2 h 43 min</strong></div>
+        <div><span>Wake</span><strong id="selected-wake">07:59</strong></div>
       </div>
       <div class="coverage-callout" id="coverage-callout">
-        <span id="coverage-copy">Сумма фаз совпадает с общей длительностью сна. Цвета можно сравнивать между ночами.</span>
-        <strong id="coverage-status">Фазы определены</strong>
+        <span id="coverage-copy">The sum of stages matches the total sleep duration. Colours can be compared between nights.</span>
+        <strong id="coverage-status">Stages determined</strong>
       </div>
     </section>
 
     <section class="section" aria-labelledby="archive-title">
       <header class="section-head">
         <div>
-          <p class="eyebrow">Сохранённые выводы</p>
-          <h2 id="archive-title">AI-инсайты по дням</h2>
-          <p>Инсайт не генерируется повторно — показываем сохранённый текст соответствующей ночи.</p>
+          <p class="eyebrow">Saved conclusions</p>
+          <h2 id="archive-title">AI insights by day</h2>
+          <p>The insight is not generated again — we show the saved text for that night.</p>
         </div>
       </header>
       <div class="archive" id="archive">
         <article class="archive-item">
-          <div class="archive-item__head"><h3>Хорошая продолжительность, но мало глубокого сна</h3><time>6 августа</time></div>
-          <p>Почти восемь часов сна поддерживают восстановление, однако 27 минут глубокой фазы могут оставить ощущение физической усталости.</p>
+          <div class="archive-item__head"><h3>Good duration, but little deep sleep</h3><time>6 August</time></div>
+          <p>Almost eight hours of sleep support recovery, but 27 minutes of the deep stage may leave a feeling of physical tiredness.</p>
         </article>
         <article class="archive-item">
-          <div class="archive-item__head"><h3>Продолжительность ниже вашей нормы</h3><time>5 августа</time></div>
-          <p>Сон был короче обычного и более поверхностным. Сегодня лучше сохранить умеренную нагрузку и не компенсировать усталость поздним кофеином.</p>
+          <div class="archive-item__head"><h3>Duration below your norm</h3><time>5 August</time></div>
+          <p>Sleep was shorter and lighter than usual. Today it is better to keep the load moderate and not make up for tiredness with late caffeine.</p>
         </article>
         <article class="archive-item">
-          <div class="archive-item__head"><h3>REM восстановился, глубокий сон остаётся низким</h3><time>4 августа</time></div>
-          <p>Когнитивное восстановление выглядит лучше, но физическая часть сна всё ещё требует внимания к режиму и вечерней нагрузке.</p>
+          <div class="archive-item__head"><h3>REM recovered, deep sleep stays low</h3><time>4 August</time></div>
+          <p>Cognitive recovery looks better, but the physical part of sleep still calls for attention to your schedule and evening load.</p>
         </article>
       </div>
     </section>
 
-    <p class="prototype-note">Интерактивный HTML-мокап. 6 августа и проблемный пример 15 июля основаны на предоставленных данных; остальные ночи нужны только для демонстрации визуализации и переключения.</p>
+    <p class="prototype-note">Interactive HTML mockup. 6 August and the problem example of 15 July are based on provided data; the other nights exist only to demonstrate the visualisation and switching.</p>
   </main>
 
   <script>
     const nights = [
       {
-        date: "Сегодня, 6 августа", shortDate: "6 августа", score: 69,
-        total: "7 ч 55 мин", inBed: "8 ч 7 мин", bed: "23:51", wake: "07:59",
-        awake: "12 мин", efficiency: "98%", deep: "27 мин", rem: "2 ч 43 мин",
-        core: "4 ч 45 мин", unspecified: "0 мин",
+        date: "Today, 6 August", shortDate: "6 August", score: 69,
+        total: "7 h 55 min", inBed: "8 h 7 min", bed: "23:51", wake: "07:59",
+        awake: "12 min", efficiency: "98%", deep: "27 min", rem: "2 h 43 min",
+        core: "4 h 45 min", unspecified: "0 min",
         widths: [5.5, 33.5, 58.5, 0, 2.5],
-        title: "Хорошая продолжительность, но мало глубокого сна",
-        body: "Вы спали почти восемь часов и проснулись в привычное время. REM-фазы было больше обычного, но глубокого сна — только 27 минут, поэтому физическое восстановление могло быть слабее, чем подсказывает одна продолжительность."
+        title: "Good duration, but little deep sleep",
+        body: "You slept almost eight hours and woke at your usual time. There was more REM than usual, but only 27 minutes of deep sleep, so physical recovery may have been weaker than duration alone suggests."
       },
       {
-        date: "Вчера, 5 августа", shortDate: "5 августа", score: 55,
-        total: "6 ч 36 мин", inBed: "6 ч 54 мин", bed: "00:18", wake: "07:12",
-        awake: "18 мин", efficiency: "96%", deep: "24 мин", rem: "1 ч 19 мин",
-        core: "4 ч 53 мин", unspecified: "0 мин",
+        date: "Yesterday, 5 August", shortDate: "5 August", score: 55,
+        total: "6 h 36 min", inBed: "6 h 54 min", bed: "00:18", wake: "07:12",
+        awake: "18 min", efficiency: "96%", deep: "24 min", rem: "1 h 19 min",
+        core: "4 h 53 min", unspecified: "0 min",
         widths: [6, 20, 70, 0, 4],
-        title: "Сон короче обычного",
-        body: "Продолжительность и глубокая фаза были ниже вашего обычного диапазона. Умеренная нагрузка и более раннее завершение дня помогут не накапливать дефицит."
+        title: "Sleep shorter than usual",
+        body: "Duration and the deep stage were below your usual range. A moderate load and an earlier end to the day will help avoid building up a deficit."
       },
       {
-        date: "4 августа", shortDate: "4 августа", score: 62,
-        total: "7 ч 0 мин", inBed: "7 ч 17 мин", bed: "23:47", wake: "07:04",
-        awake: "17 мин", efficiency: "96%", deep: "29 мин", rem: "1 ч 58 мин",
-        core: "4 ч 16 мин", unspecified: "0 мин",
+        date: "4 August", shortDate: "4 August", score: 62,
+        total: "7 h 0 min", inBed: "7 h 17 min", bed: "23:47", wake: "07:04",
+        awake: "17 min", efficiency: "96%", deep: "29 min", rem: "1 h 58 min",
+        core: "4 h 16 min", unspecified: "0 min",
         widths: [7, 28, 61, 0, 4],
-        title: "REM восстановился, глубокий сон остаётся низким",
-        body: "Когнитивное восстановление улучшилось, но глубокая фаза всё ещё ниже вашего диапазона. Оценивайте нагрузку по самочувствию, а не только по общей длительности сна."
+        title: "REM recovered, deep sleep stays low",
+        body: "Cognitive recovery improved, but the deep stage is still below your range. Judge the load by how you feel, not only by total sleep duration."
       },
       {
-        date: "3 августа", shortDate: "3 августа", score: 75,
-        total: "7 ч 6 мин", inBed: "7 ч 24 мин", bed: "23:39", wake: "07:03",
-        awake: "18 мин", efficiency: "96%", deep: "1 ч 0 мин", rem: "1 ч 38 мин",
-        core: "4 ч 10 мин", unspecified: "0 мин",
+        date: "3 August", shortDate: "3 August", score: 75,
+        total: "7 h 6 min", inBed: "7 h 24 min", bed: "23:39", wake: "07:03",
+        awake: "18 min", efficiency: "96%", deep: "1 h 0 min", rem: "1 h 38 min",
+        core: "4 h 10 min", unspecified: "0 min",
         widths: [14, 23, 59, 0, 4],
-        title: "Сбалансированная ночь",
-        body: "Продолжительность и структура сна близки к вашему обычному диапазону. Ночь дала достаточно ровное восстановление без выраженного слабого места."
+        title: "A balanced night",
+        body: "Sleep duration and structure are close to your usual range. The night gave fairly even recovery without a marked weak spot."
       },
       {
-        date: "2 августа", shortDate: "2 августа", score: 66,
-        total: "6 ч 54 мин", inBed: "7 ч 11 мин", bed: "00:06", wake: "07:17",
-        awake: "17 мин", efficiency: "96%", deep: "41 мин", rem: "1 ч 19 мин",
-        core: "4 ч 37 мин", unspecified: "0 мин",
+        date: "2 August", shortDate: "2 August", score: 66,
+        total: "6 h 54 min", inBed: "7 h 11 min", bed: "00:06", wake: "07:17",
+        awake: "17 min", efficiency: "96%", deep: "41 min", rem: "1 h 19 min",
+        core: "4 h 37 min", unspecified: "0 min",
         widths: [10, 19, 67, 0, 4],
-        title: "Немного не хватило продолжительности",
-        body: "Структура сна выглядит приемлемо, но общая продолжительность ниже вашей устойчивой нормы. Это может проявиться снижением энергии ближе к вечеру."
+        title: "Slightly short on duration",
+        body: "Sleep structure looks acceptable, but total duration is below your stable norm. This may show as lower energy toward the evening."
       },
       {
-        date: "1 августа", shortDate: "1 августа", score: 73,
-        total: "7 ч 48 мин", inBed: "8 ч 2 мин", bed: "23:42", wake: "07:44",
-        awake: "14 мин", efficiency: "97%", deep: "37 мин", rem: "1 ч 57 мин",
-        core: "5 ч 0 мин", unspecified: "0 мин",
+        date: "1 August", shortDate: "1 August", score: 73,
+        total: "7 h 48 min", inBed: "8 h 2 min", bed: "23:42", wake: "07:44",
+        awake: "14 min", efficiency: "97%", deep: "37 min", rem: "1 h 57 min",
+        core: "5 h 0 min", unspecified: "0 min",
         widths: [8, 25, 64, 0, 3],
-        title: "Ровная ночь",
-        body: "Длительность и эффективность сна были хорошими. Глубокая фаза оставалась ближе к нижней границе, но без других выраженных сигналов риска."
+        title: "An even night",
+        body: "Sleep duration and efficiency were good. The deep stage stayed near the lower bound, but without other marked risk signals."
       },
       {
-        date: "31 июля", shortDate: "31 июля", score: 71,
-        total: "7 ч 18 мин", inBed: "7 ч 41 мин", bed: "23:55", wake: "07:36",
-        awake: "23 мин", efficiency: "95%", deep: "53 мин", rem: "1 ч 36 мин",
-        core: "4 ч 26 мин", unspecified: "0 мин",
+        date: "31 July", shortDate: "31 July", score: 71,
+        total: "7 h 18 min", inBed: "7 h 41 min", bed: "23:55", wake: "07:36",
+        awake: "23 min", efficiency: "95%", deep: "53 min", rem: "1 h 36 min",
+        core: "4 h 26 min", unspecified: "0 min",
         widths: [12, 22, 61, 0, 5],
-        title: "Достаточно глубокого сна",
-        body: "Глубокая фаза была ближе к вашей норме, но ночь получилась немного короче оптимальной. Общая картина остаётся устойчивой."
+        title: "Enough deep sleep",
+        body: "The deep stage was closer to your norm, but the night was a bit shorter than optimal. The overall picture remains stable."
       },
       {
-        date: "15 июля", shortDate: "15 июля", score: null, coarse: true,
-        total: "6 ч 6 мин", inBed: "7 ч 18 мин", bed: "—", wake: "—",
-        awake: "1 ч 12 мин", efficiency: "84%", deep: "—", rem: "—",
-        core: "—", unspecified: "6 ч 6 мин",
+        date: "15 July", shortDate: "15 July", score: null, coarse: true,
+        total: "6 h 6 min", inBed: "7 h 18 min", bed: "—", wake: "—",
+        awake: "1 h 12 min", efficiency: "84%", deep: "—", rem: "—",
+        core: "—", unspecified: "6 h 6 min",
         widths: [0, 0, 0, 83.6, 16.4],
-        title: "Для этой ночи нет надёжной разбивки по фазам",
-        body: "Сохранилась общая длительность сна и бодрствования, но стадийные данные покрывают ночь неполно. Поэтому интерфейс не называет известный фрагмент «100% основного сна» и не строит вывод о структуре этой ночи."
+        title: "No reliable stage breakdown for this night",
+        body: "Total sleep and awake duration are preserved, but stage data covers the night incompletely. So the interface does not call the known fragment “100% core sleep” and draws no conclusion about this night's structure."
       }
     ];
 
@@ -1133,10 +1133,10 @@
       byId("score-ring").style.setProperty("--value", night.score ?? 0);
       byId("sleep-total").textContent = night.total;
       byId("time-in-bed").textContent = night.inBed;
-      byId("bedtime-label").textContent = `Засыпание · ${night.bed}`;
-      byId("wake-label").textContent = `Пробуждение · ${night.wake}`;
-      byId("awake-summary").textContent = `Бодрствование · ${night.awake}`;
-      byId("efficiency-summary").textContent = `Эффективность · ${night.efficiency}`;
+      byId("bedtime-label").textContent = `Asleep · ${night.bed}`;
+      byId("wake-label").textContent = `Wake · ${night.wake}`;
+      byId("awake-summary").textContent = `Awake · ${night.awake}`;
+      byId("efficiency-summary").textContent = `Efficiency · ${night.efficiency}`;
       byId("insight-title").textContent = night.title;
       byId("insight-body").textContent = night.body;
       byId("deep-value").textContent = night.deep;
@@ -1147,7 +1147,7 @@
       byId("timing-bed").textContent = night.bed;
       byId("timing-wake").textContent = night.wake;
       byId("regularity-value").textContent = night.coarse ? "—" : "72 / 100";
-      byId("regularity-status").textContent = night.coarse ? "Историческое значение не сохранено" : "Режим достаточно стабильный";
+      byId("regularity-status").textContent = night.coarse ? "Historical value not saved" : "The schedule is fairly stable";
       byId("selected-date").textContent = night.shortDate;
       byId("selected-total").textContent = night.total;
       byId("selected-deep").textContent = night.deep;
@@ -1160,18 +1160,18 @@
 
       const phaseStates = night.coarse
         ? [
-            ["deep-status", "Фаза не определена", "status-muted"],
-            ["rem-status", "Фаза не определена", "status-muted"],
-            ["core-status", "Фаза не определена", "status-muted"],
-            ["unspecified-status", "Сон без разбивки по фазам", "status-warn"],
-            ["awake-status", "Известное бодрствование", "status-info"]
+            ["deep-status", "Stage not determined", "status-muted"],
+            ["rem-status", "Stage not determined", "status-muted"],
+            ["core-status", "Stage not determined", "status-muted"],
+            ["unspecified-status", "Sleep without stage breakdown", "status-warn"],
+            ["awake-status", "Known awake time", "status-info"]
           ]
         : [
-            ["deep-status", "Ниже личной нормы", "status-warn"],
-            ["rem-status", "Выше личной нормы", "status-info"],
-            ["core-status", "Нормальный диапазон", "status-good"],
-            ["unspecified-status", "Нет данных этого типа", "status-muted"],
-            ["awake-status", "Нормальный диапазон", "status-good"]
+            ["deep-status", "Below personal norm", "status-warn"],
+            ["rem-status", "Above personal norm", "status-info"],
+            ["core-status", "Normal range", "status-good"],
+            ["unspecified-status", "No data of this type", "status-muted"],
+            ["awake-status", "Normal range", "status-good"]
           ];
       phaseStates.forEach(([id, text, className]) => {
         const element = byId(id);
@@ -1181,9 +1181,9 @@
 
       byId("coverage-callout").classList.toggle("is-partial", Boolean(night.coarse));
       byId("coverage-copy").textContent = night.coarse
-        ? "Общая длительность сохранена, но надёжной стадийной разбивки нет. Серый сегмент означает «сон без фаз», а не пустое место."
-        : "Сумма фаз совпадает с общей длительностью сна. Цвета можно сравнивать между ночами.";
-      byId("coverage-status").textContent = night.coarse ? "Фазы определены частично" : "Фазы определены";
+        ? "The total duration is kept, but there is no reliable stage breakdown. The grey segment means “sleep without stages”, not empty space."
+        : "The sum of stages matches the total sleep duration. Colours can be compared between nights.";
+      byId("coverage-status").textContent = night.coarse ? "Stages partially determined" : "Stages determined";
 
       byId("previous-night").disabled = selectedIndex >= nights.length - 1;
       byId("next-night").disabled = selectedIndex === 0;

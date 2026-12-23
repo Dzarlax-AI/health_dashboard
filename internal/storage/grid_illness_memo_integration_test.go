@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Stage 6д: inside a grid pass the awake heart-rate baseline reads each awake
+// Stage 6d: inside a grid pass the awake heart-rate baseline reads each awake
 // window once and evaluates the union of the windows' hour values. The
 // result equals the plain read of all windows together, and windows that put
 // points into one hour fall back to that plain read.

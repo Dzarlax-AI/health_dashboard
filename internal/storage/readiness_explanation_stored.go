@@ -9,7 +9,7 @@ import (
 
 // storedReadinessHistoryInputs rebuilds the history-reader inputs of the dates
 // [from, through] from the morning receipts the grid pass stored in
-// grid_daily_readiness (stage 6в′): the sleep series and the night series of
+// grid_daily_readiness (stage 6v′): the sleep series and the night series of
 // each date, without the morning-only caps (headline, illness, low quality).
 // A date takes part when it has a sleep value or a night value of its own,
 // the date set of readinessNightDataDates. ok is false when a date of the

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>План: достоверный сон, история и утренний отчёт</title>
+  <title>Plan: trustworthy sleep, history and morning report</title>
   <style>
     :root {
       color-scheme: light;
@@ -67,80 +67,80 @@
 <body>
 <main>
   <span class="badge">Implemented · tenant QA pending</span>
-  <h1>Достоверный сон: последняя ночь, честная история и понятное утро</h1>
+  <h1>Trustworthy sleep: the last night, honest history and a clear morning</h1>
   <p class="lead">
-    Реализовать утверждённый <a href="2026-08-06-sleep-detail-v2-mockup.html">HTML-мокап</a>,
-    устранить ложную «ненадёжность» сегодняшнего сна и привести Telegram-отчёт к тому же
-    смысловому контракту. История больше не должна превращать неполную разбивку в
-    «100% основного сна» или оставлять необъяснённые пустые части графика.
+    Implement the approved <a href="2026-08-06-sleep-detail-v2-mockup.html">HTML mockup</a>,
+    remove the false “unreliability” of today's sleep and bring the Telegram report to the same
+    semantic contract. History must no longer turn an incomplete breakdown into
+    “100% core sleep” or leave unexplained empty parts of the chart.
   </p>
 
   <section>
-    <h2>1. Текущее поведение и подтверждённые причины</h2>
+    <h2>1. Current behaviour and confirmed causes</h2>
     <ul>
-      <li><code>SleepPage.tsx</code> считает проценты относительно суммы известных фаз. Если известен только <code>sleep_core</code>, экран честно получает число из API, но ошибочно подписывает его как 100% структуры сна.</li>
-      <li>Историческая полоса нормализуется по <code>max(sum(phases), total + awake)</code>. Разница между total и суммой фаз остаётся пустым фоном без подписи.</li>
-      <li><code>sleepQualityEvidence</code> понижает confidence при <code>deep &lt; 8%</code> или <code>awake &gt; 10%</code>. Измеренное плохое качество сна ошибочно трактуется как ненадёжность измерения.</li>
-      <li>Telegram выводит <code>Sleep.TotalAvg</code> — среднее за несколько ночей — под подписью «Сон», хотя пользователь ожидает длительность последней ночи.</li>
-      <li>AI synthesis может повторять серверную причину дословно, а топ-3 reasons могут не включить реальный ограничитель дневного verdict.</li>
+      <li><code>SleepPage.tsx</code> computes percentages relative to the sum of known stages. If only <code>sleep_core</code> is known, the screen honestly gets the number from the API but wrongly labels it as 100% of sleep structure.</li>
+      <li>The historical bar is normalised by <code>max(sum(phases), total + awake)</code>. The difference between total and the sum of stages stays as an empty unlabelled background.</li>
+      <li><code>sleepQualityEvidence</code> lowers confidence when <code>deep &lt; 8%</code> or <code>awake &gt; 10%</code>. Measured poor sleep quality is wrongly treated as unreliable measurement.</li>
+      <li>Telegram outputs <code>Sleep.TotalAvg</code> — the average over several nights — under the label «Сон» (“Sleep”), although the user expects the duration of the last night.</li>
+      <li>AI synthesis can repeat the server reason verbatim, and the top-3 reasons may not include the real limiter of the day verdict.</li>
     </ul>
   </section>
 
   <section class="callout">
-    <h2>2. Утверждённые продуктовые решения</h2>
+    <h2>2. Approved product decisions</h2>
     <div class="grid">
-      <div class="decision"><strong>Качество ≠ confidence</strong><span>27 минут глубокого сна — измеренный результат. Он снижает оценку структуры, но сам по себе не делает данные ненадёжными.</span></div>
-      <div class="decision"><strong>Total — высота, фазы — цвет</strong><span>Исторический график сравнивает длительность по общей шкале 0–10 часов и состав внутри каждой ночи.</span></div>
-      <div class="decision"><strong>Неизвестное показываем явно</strong><span>Непокрытая часть total становится «сон без разбивки по фазам», а не пустым местом или core 100%.</span></div>
-      <div class="decision"><strong>Последняя ночь — главный объект</strong><span>Hero показывает фактические 7 ч 55 мин, время в постели, начало интервала в постели/пробуждение, пять фаз и сохранённый sleep insight.</span></div>
-      <div class="decision"><strong>Telegram использует ту же ночь</strong><span>В компактной метрике сна показывается latest total; rolling average остаётся только там, где он явно подписан как среднее.</span></div>
-      <div class="decision"><strong>Без псевдоточного sleep debt</strong><span>Запас сна не добавляется, пока нет собственной модели персональной потребности.</span></div>
+      <div class="decision"><strong>Quality ≠ confidence</strong><span>27 minutes of deep sleep is a measured result. It lowers the structure score but by itself does not make the data unreliable.</span></div>
+      <div class="decision"><strong>Total is height, stages are colour</strong><span>The history chart compares duration on a common 0–10 hour scale and the composition within each night.</span></div>
+      <div class="decision"><strong>Show the unknown explicitly</strong><span>The uncovered part of total becomes “sleep without stage breakdown”, not an empty space or 100% core.</span></div>
+      <div class="decision"><strong>The last night is the main object</strong><span>The hero shows the actual 7 h 55 min, time in bed, start of the in-bed interval/wake, five stages and the saved sleep insight.</span></div>
+      <div class="decision"><strong>Telegram uses the same night</strong><span>The compact sleep metric shows the latest total; the rolling average stays only where it is explicitly labelled as an average.</span></div>
+      <div class="decision"><strong>No pseudo-precise sleep debt</strong><span>Sleep reserve is not added until there is our own model of personal need.</span></div>
     </div>
   </section>
 
   <section>
-    <h2>3. Контракт данных</h2>
+    <h2>3. Data contract</h2>
     <ul>
-      <li>Добавить в <code>SleepAnalysis</code> совместимое поле <code>latest_total</code> (и при необходимости <code>latest_date</code>) для Telegram и других briefing-клиентов. Существующие поля не удаляются.</li>
-      <li>В frontend-модели вычислять <code>knownAsleep</code>, <code>unclassifiedAsleep</code> и <code>phaseCoverage: complete|partial|coarse</code>.</li>
-      <li>Если нет meaningful deep/REM, а сохранён только core, не заявлять стадийную структуру: визуализировать authoritative <code>sleep_total</code> как unspecified/coarse.</li>
-      <li>Если стадийные данные есть, но их сумма меньше total сверх малого допуска округления, разницу показать как unspecified. Awake всегда остаётся отдельным временем вне total.</li>
-      <li>Не менять исходные записи и агрегаты в этой работе. Миграция БД не требуется; исправляется контракт чтения и представления.</li>
+      <li>Add to <code>SleepAnalysis</code> a compatible field <code>latest_total</code> (and <code>latest_date</code> if needed) for Telegram and other briefing clients. Existing fields are not removed.</li>
+      <li>In the frontend model compute <code>knownAsleep</code>, <code>unclassifiedAsleep</code> and <code>phaseCoverage: complete|partial|coarse</code>.</li>
+      <li>If there is no meaningful deep/REM and only core is saved, do not claim a stage structure: visualise the authoritative <code>sleep_total</code> as unspecified/coarse.</li>
+      <li>If stage data exists but its sum is less than total beyond a small rounding tolerance, show the difference as unspecified. Awake is always a separate time outside total.</li>
+      <li>Do not change source records and aggregates in this work. No DB migration is required; the read and presentation contract is fixed.</li>
     </ul>
   </section>
 
   <section>
-    <h2>4. Файлы, которые вероятно изменятся</h2>
+    <h2>4. Files likely to change</h2>
     <table>
-      <thead><tr><th>Файл</th><th>Изменение</th></tr></thead>
+      <thead><tr><th>File</th><th>Change</th></tr></thead>
       <tbody>
-        <tr><td><code>apps/web/src/features/sleep/model.ts</code></td><td>Покрытие фаз, reconciliation total/stages/awake, presentation-ready значения.</td></tr>
-        <tr><td><code>apps/web/src/features/sleep/model.test.ts</code></td><td>Регрессии для coarse-only, partial gap, fully staged и total fallback.</td></tr>
-        <tr><td><code>apps/web/src/features/sleep/SleepPage.tsx</code></td><td>Новый hero, phase statuses, timing, vertical history, selected-night coverage и AI archive.</td></tr>
-        <tr><td><code>apps/web/src/features/sleep/SleepPage.test.tsx</code></td><td>Семантика и интеракции: дата, range, coarse night, archive insight.</td></tr>
-        <tr><td><code>apps/web/src/styles/index.css</code></td><td>Реализация утверждённого responsive layout в существующих токенах и темах.</td></tr>
-        <tr><td><code>apps/web/src/i18n.*</code></td><td>Новые подписи для coverage, timing, target range и статусов.</td></tr>
-        <tr><td><code>internal/health/types.go</code>, <code>internal/storage/briefing.go</code></td><td>Latest-night duration и корректное разделение capture confidence от физиологического качества.</td></tr>
-        <tr><td><code>internal/health/*_test.go</code>, <code>internal/storage/*_test.go</code></td><td>Регрессии confidence, latest total и guidance.</td></tr>
-        <tr><td><code>internal/health/morning_insight.go</code></td><td>Реальная verdict-причина получает приоритет и участвует в дедупликации.</td></tr>
-        <tr><td><code>internal/notify/report.go</code>, <code>report_rich.go</code>, tests</td><td>Latest sleep, компактная визуальная иерархия варианта A, удаление дублирующего AI-фрагмента.</td></tr>
+        <tr><td><code>apps/web/src/features/sleep/model.ts</code></td><td>Stage coverage, reconciliation of total/stages/awake, presentation-ready values.</td></tr>
+        <tr><td><code>apps/web/src/features/sleep/model.test.ts</code></td><td>Regressions for coarse-only, partial gap, fully staged and total fallback.</td></tr>
+        <tr><td><code>apps/web/src/features/sleep/SleepPage.tsx</code></td><td>New hero, phase statuses, timing, vertical history, selected-night coverage and AI archive.</td></tr>
+        <tr><td><code>apps/web/src/features/sleep/SleepPage.test.tsx</code></td><td>Semantics and interactions: date, range, coarse night, archive insight.</td></tr>
+        <tr><td><code>apps/web/src/styles/index.css</code></td><td>Implementation of the approved responsive layout in existing tokens and themes.</td></tr>
+        <tr><td><code>apps/web/src/i18n.*</code></td><td>New labels for coverage, timing, target range and statuses.</td></tr>
+        <tr><td><code>internal/health/types.go</code>, <code>internal/storage/briefing.go</code></td><td>Latest-night duration and correct separation of capture confidence from physiological quality.</td></tr>
+        <tr><td><code>internal/health/*_test.go</code>, <code>internal/storage/*_test.go</code></td><td>Regressions for confidence, latest total and guidance.</td></tr>
+        <tr><td><code>internal/health/morning_insight.go</code></td><td>The real verdict reason gets priority and participates in deduplication.</td></tr>
+        <tr><td><code>internal/notify/report.go</code>, <code>report_rich.go</code>, tests</td><td>Latest sleep, compact visual hierarchy of variant A, removal of the duplicating AI fragment.</td></tr>
       </tbody>
     </table>
   </section>
 
   <section>
-    <h2>5. Порядок реализации</h2>
+    <h2>5. Implementation order</h2>
     <ol>
-      <li>От свежего <code>origin/main</code> создать новую ветку; перенести утверждённый mock/plan. Текущая ветка уже относится к завершённому PR и не переиспользуется.</li>
-      <li>Сначала добавить failing unit tests для phase coverage и sleep confidence.</li>
-      <li>Исправить frontend sleep model и проверить reconciliation независимо от React.</li>
-      <li>Добавить additive latest-night field в briefing и заполнить его из same-day evidence.</li>
-      <li>Перевести confidence на качество захвата: low deep/высокий awake остаются факторами score, но не становятся low confidence без проблемы покрытия.</li>
-      <li>Собрать React-экран по утверждённому HTML-мокапу на существующих компонентах/токенах.</li>
-      <li>Обновить plain и Rich Telegram formatter, reasons и AI дедупликацию.</li>
-      <li>Прогнать targeted tests, полный Go/Frontend test suite, lint/build и визуальный fixture QA в light/dark/mobile.</li>
-      <li>Отправить повторяемый Telegram preview из сохранённого AI cache; модель повторно не вызывать.</li>
-      <li>Обновить этот план фактическими изменениями и результатами проверок.</li>
+      <li>Create a new branch from a fresh <code>origin/main</code>; carry over the approved mock/plan. The current branch belongs to a finished PR already and is not reused.</li>
+      <li>First add failing unit tests for phase coverage and sleep confidence.</li>
+      <li>Fix the frontend sleep model and check reconciliation independently of React.</li>
+      <li>Add the additive latest-night field to the briefing and fill it from same-day evidence.</li>
+      <li>Move confidence to capture quality: low deep/high awake remain score factors but do not become low confidence without a coverage problem.</li>
+      <li>Build the React screen from the approved HTML mockup on existing components/tokens.</li>
+      <li>Update the plain and Rich Telegram formatter, reasons and AI deduplication.</li>
+      <li>Run targeted tests, the full Go/Frontend test suite, lint/build and visual fixture QA in light/dark/mobile.</li>
+      <li>Send a repeatable Telegram preview from the saved AI cache; do not call the model again.</li>
+      <li>Update this plan with actual changes and check results.</li>
     </ol>
   </section>
 
@@ -148,92 +148,92 @@
     <h2>6. Test plan</h2>
     <ul>
       <li><code>go test ./internal/health ./internal/storage ./internal/notify -count=1</code></li>
-      <li><code>cd apps/web &amp;&amp; npm test -- --run</code> (или фактическая команда из package scripts).</li>
+      <li><code>cd apps/web &amp;&amp; npm test -- --run</code> (or the actual command from package scripts).</li>
       <li><code>cd apps/web &amp;&amp; npm run lint &amp;&amp; npm run build</code>.</li>
-      <li>Frontend fixtures: полностью staged ночь; coarse-only ночь; staged gap; zero awake; missing latest night; исторический AI отсутствует/присутствует.</li>
-      <li>Go regressions: deep 5.7% с согласованными фазами остаётся final confidence; stale/missing/mismatched stages остаются partial/low.</li>
-      <li>Telegram golden: latest 7 ч 55 мин, не rolling 7.2; нет ложного «данные отсутствуют»; AI не повторяет verdict reason.</li>
+      <li>Frontend fixtures: fully staged night; coarse-only night; staged gap; zero awake; missing latest night; historical AI absent/present.</li>
+      <li>Go regressions: deep 5.7% with consistent stages remains final confidence; stale/missing/mismatched stages remain partial/low.</li>
+      <li>Telegram golden: latest 7 h 55 min, not rolling 7.2; no false “data missing”; AI does not repeat the verdict reason.</li>
     </ul>
   </section>
 
   <section>
     <h2>7. Manual QA</h2>
     <ul>
-      <li>Сегодняшняя ночь: score, 7 ч 55 мин, 8 ч 7 мин, начало интервала в постели 23:51, пробуждение 07:59 и фазы читаются без прокрутки на телефоне.</li>
-      <li>История: высота ночей сравнима по одной шкале; 7/30/90/Всё меняют период; клик/тап обновляет выбранную ночь.</li>
-      <li>15 июля: нет core 100%; серый сегмент подписан как сон без фаз; частичное покрытие не маскируется.</li>
-      <li>Light/dark: контраст подписей, target band и пяти цветов фаз остаётся достаточным.</li>
-      <li>Архив AI: сегодняшний и исторический insight берутся из сохранённых блоков, отсутствие insight отображается спокойно.</li>
-      <li>Telegram Rich + HTML fallback имеют одинаковый смысл; preview можно отправлять повторно без нового AI-вызова.</li>
+      <li>Today's night: score, 7 h 55 min, 8 h 7 min, start of the in-bed interval 23:51, wake 07:59 and stages are readable without scrolling on a phone.</li>
+      <li>History: night heights are comparable on one scale; 7/30/90/All change the period; click/tap updates the selected night.</li>
+      <li>15 July: no core 100%; the grey segment is labelled as sleep without stages; partial coverage is not masked.</li>
+      <li>Light/dark: contrast of labels, target band and five stage colours remains sufficient.</li>
+      <li>AI archive: today's and historical insight are taken from saved blocks, a missing insight is shown calmly.</li>
+      <li>Telegram Rich + HTML fallback have the same meaning; the preview can be sent repeatedly without a new AI call.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>8. Риски и границы</h2>
+    <h2>8. Risks and boundaries</h2>
     <ul>
-      <li>Frontend-эвристика coarse-only должна быть узкой: не превращать реальную core-only стадийную ночь в unspecified без признаков отсутствующей staged coverage.</li>
-      <li>Старые агрегаты могут содержать несовместимые source totals. UI обязан показать uncertainty, но не должен переписывать данные.</li>
-      <li>Новые API-поля только additive; старые клиенты продолжают работать.</li>
-      <li>Sleep score не копирует формулу Bevel. В этой работе исправляется доверие и объяснимость, а не калибровка нового медицинского score.</li>
-      <li>Реальные tenant-строки 15 июля пока не подтверждены прямым SQL: старый shared login закономерно потерял доступ после tenant isolation. Перед merge потребуется проверить через tenant-authorized production path.</li>
+      <li>The frontend coarse-only heuristic must be narrow: do not turn a real core-only stage night into unspecified without signs of missing staged coverage.</li>
+      <li>Old aggregates may contain incompatible source totals. The UI must show uncertainty but must not rewrite data.</li>
+      <li>New API fields are additive only; old clients keep working.</li>
+      <li>The sleep score does not copy the Bevel formula. This work fixes trust and explainability, not the calibration of a new medical score.</li>
+      <li>Real tenant rows for 15 July are not yet confirmed by direct SQL: the old shared login rightly lost access after tenant isolation. Before merge they must be checked via a tenant-authorized production path.</li>
     </ul>
   </section>
 
   <section>
     <h2>9. Rollback</h2>
     <p>
-      Откатить application/frontend image на предыдущую совместимую пару. SQL rollback не нужен:
-      миграций и destructive writes нет. Additive JSON-поля безопасно игнорируются старым клиентом.
-      Telegram preview не занимает production delivery reservation.
+      Roll back the application/frontend image to the previous compatible pair. No SQL rollback is needed:
+      there are no migrations or destructive writes. Additive JSON fields are safely ignored by the old client.
+      The Telegram preview does not take a production delivery reservation.
     </p>
   </section>
 
   <section>
-    <h2>10. Открытые вопросы</h2>
+    <h2>10. Open questions</h2>
     <p>
-      Блокирующих вопросов нет. По умолчанию используем утверждённый мокап, текущие design tokens,
-      серверный total как authoritative duration и узкую coarse-only защиту. Формула персональной
-      потребности во сне и sleep debt остаётся отдельной будущей работой.
+      No blocking questions. By default we use the approved mockup, current design tokens,
+      server total as authoritative duration and a narrow coarse-only protection. A formula for personal
+      sleep need and sleep debt remains separate future work.
     </p>
   </section>
 
   <section class="approval">
-    <h2>Approval gate — пройден</h2>
+    <h2>Approval gate — passed</h2>
     <p>
-      Пользователь одобрил реализацию 6 августа 2026. Работа выполнена в новой ветке
-      <code>codex/sleep-trust-history-morning-report</code> от свежего <code>origin/main</code>.
+      The user approved implementation on 6 August 2026. Work was done on a new branch
+      <code>codex/sleep-trust-history-morning-report</code> from a fresh <code>origin/main</code>.
     </p>
   </section>
 
   <section class="callout">
-    <h2>11. Что фактически изменено</h2>
+    <h2>11. What actually changed</h2>
     <ul>
-      <li>Same-night sleep с низкой долей deep больше не помечается как ненадёжный capture: физиология влияет на score, но не подменяет confidence.</li>
-      <li><code>SleepAnalysis</code> получил additive поля <code>latest_total</code> и <code>latest_date</code>; OpenAPI и TypeScript-клиент обновлены.</li>
-      <li>Plain и Rich Telegram используют последнюю ночь. При отсутствии latest rolling value явно подписывается как среднее максимум за 7 последних ночей.</li>
-      <li>AI synthesis не выводится, если дословно повторяет verdict reason, action или один из rule-based reasons.</li>
-      <li>Rich Telegram получил нативную иерархию Bot API: verdict в <code>aside</code>, линейный блок метрик, один раскрываемый AI-insight и freshness в <code>footer</code>.</li>
-      <li>Frontend reconciliation различает <code>complete</code>, <code>partial</code> и <code>coarse</code>; неизвестный интервал всегда показан явно.</li>
-      <li>История заменена вертикальной визуализацией на общей шкале 0–10 часов с target band; высота показывает длительность, цвет — состав, awake вынесен отдельным сегментом.</li>
-      <li>Скилл <code>telegram-send</code> расширен режимами <code>--rich-html</code> и <code>--rich-html-file</code> для настоящего Telegram <code>sendRichMessage</code>.</li>
+      <li>Same-night sleep with a low share of deep is no longer marked as unreliable capture: physiology affects the score but does not replace confidence.</li>
+      <li><code>SleepAnalysis</code> got the additive fields <code>latest_total</code> and <code>latest_date</code>; OpenAPI and the TypeScript client updated.</li>
+      <li>Plain and Rich Telegram use the last night. When the latest is missing, the rolling value is explicitly labelled as an average over at most the 7 last nights.</li>
+      <li>AI synthesis is not output if it repeats verbatim the verdict reason, action or one of the rule-based reasons.</li>
+      <li>Rich Telegram got a native Bot API hierarchy: verdict in <code>aside</code>, a linear metrics block, one expandable AI insight and freshness in <code>footer</code>.</li>
+      <li>Frontend reconciliation distinguishes <code>complete</code>, <code>partial</code> and <code>coarse</code>; an unknown interval is always shown explicitly.</li>
+      <li>History is replaced with a vertical visualisation on a common 0–10 hour scale with a target band; height shows duration, colour shows composition, awake is a separate segment.</li>
+      <li>The <code>telegram-send</code> skill is extended with the <code>--rich-html</code> and <code>--rich-html-file</code> modes for a real Telegram <code>sendRichMessage</code>.</li>
     </ul>
   </section>
 
   <section>
-    <h2>12. Выполненные проверки</h2>
+    <h2>12. Checks performed</h2>
     <ul>
-      <li class="ok"><code>go test ./... -count=1</code> — пройден полностью.</li>
-      <li class="ok"><code>pnpm check</code> — contract check, TypeScript, ESLint, 72 теста и production Vite build пройдены.</li>
-      <li class="ok"><code>make contract-check</code> — OpenAPI current и обратно совместим с baseline.</li>
-      <li class="ok"><code>make contract-generate</code> — канонический OpenAPI перегенерирован из Go transport types; SHA-256 до и после совпал.</li>
-      <li class="ok"><code>go vet ./...</code> — пройден полностью.</li>
-      <li class="ok">Мобильный dark fixture 390×844 проверен скриншотом: hero, coverage callout, пять фаз, единая шкала и вертикальная history читаются.</li>
-      <li class="ok">Установленный <code>telegram-send</code>: 2 офлайн-теста Rich Message payload/Unicode пройдены.</li>
-      <li class="ok">Финальный Rich Message preview после review-правок доставлен в Telegram как сообщение №13.</li>
+      <li class="ok"><code>go test ./... -count=1</code> — passed fully.</li>
+      <li class="ok"><code>pnpm check</code> — contract check, TypeScript, ESLint, 72 tests and production Vite build passed.</li>
+      <li class="ok"><code>make contract-check</code> — OpenAPI current and backward compatible with the baseline.</li>
+      <li class="ok"><code>make contract-generate</code> — canonical OpenAPI regenerated from Go transport types; SHA-256 before and after matched.</li>
+      <li class="ok"><code>go vet ./...</code> — passed fully.</li>
+      <li class="ok">Mobile dark fixture 390×844 checked by screenshot: hero, coverage callout, five stages, single scale and vertical history are readable.</li>
+      <li class="ok">Installed <code>telegram-send</code>: 2 offline tests of the Rich Message payload/Unicode passed.</li>
+      <li class="ok">The final Rich Message preview after review fixes was delivered to Telegram as message №13.</li>
     </ul>
     <p>
-      Известная граница: точное время отхода ко сну не выводится, пока backend не предоставляет
-      надёжную derived-метрику; интерфейс не вычисляет его приблизительно и не фабрикует значение.
+      Known boundary: the exact bedtime is not shown until the backend provides
+      a reliable derived metric; the interface does not compute it approximately and does not fabricate a value.
     </p>
   </section>
 </main>

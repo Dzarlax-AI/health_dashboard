@@ -1,89 +1,89 @@
-# План реализации: воркер dbt для нового профиля без ручных шагов
+# Implementation plan: a dbt worker for a new profile without manual steps
 
-**Revision 1 · Черновик · Направление выбрано владельцем 2026-12-11 («Заложи в план 1 вариант»); реализация ждёт отдельного «да»**
+**Revision 1 · Draft · Direction chosen by the owner on 2026-12-11 ("Put option 1 into the plan"); implementation waits for a separate "yes"**
 
-## Цель, рамки и критерии приёмки
+## Goal, scope and acceptance criteria
 
-Новый профиль получает своего воркера dbt без ручных шагов на сервере. Обновлять образ воркеров при деплое (шаг 6 в `CLAUDE.md` рабочей папки) тоже нужно одной командой, а не правкой пяти каталогов вручную.
+A new profile gets its dbt worker without manual steps on the server. Updating the worker image on deploy (step 6 in the workspace `CLAUDE.md`) must also be done with one command, not by editing five directories by hand.
 
-В рамках:
-- скрипт на хосте, который сверяет реестр профилей с запущенными воркерами;
-- запуск этого скрипта по таймеру и вручную после деплоя.
+In scope:
+- a host script that reconciles the profile registry with the running workers;
+- running this script on a timer and manually after a deploy.
 
-Вне рамок:
-- один воркер на несколько профилей (вариант 2, отложен до роста числа пользователей);
-- доступ receiver к Docker. Приложение не получает сокет Docker и не запускает контейнеры.
+Out of scope:
+- one worker for several profiles (option 2, postponed until the number of users grows);
+- receiver access to Docker. The app does not get the Docker socket and does not start containers.
 
-Критерии приёмки:
-1. У профиля, созданного через `/api/admin/users`, воркер запускается не позже чем через один цикл таймера (≤ 10 минут), кроме окна бэкапа 02:50–03:20 UTC: профиль, созданный в этом окне, получает воркера первым циклом после него. Затем идёт первая сборка (около 6 минут на 3 500 дней по `docs/DBT_WORKER.md`), после неё профиль показывает монитор здоровья.
-2. `health-dbt-workers.sh --image <digest>` переводит всех воркеров на новый образ. Перед этим для каждого сохраняется `worker.env.before-<sha>`.
-3. Повторный запуск ничего не меняет. Отключённый профиль (`shadow_enabled=false` или неактивный в реестре) скрипт не включает обратно.
-4. Секреты не попадают ни в логи, ни в вывод. Права у файлов такие же, как у ручных: 0400, владелец UID 65532.
+Acceptance criteria:
+1. For a profile created through `/api/admin/users`, the worker starts no later than after one timer cycle (≤ 10 minutes), except for the backup window 02:50–03:20 UTC: a profile created in this window gets a worker on the first cycle after it. Then the first build runs (about 6 minutes for 3,500 days per `docs/DBT_WORKER.md`), after which the profile shows the health monitor.
+2. `health-dbt-workers.sh --image <digest>` moves all workers to the new image. Before that, `worker.env.before-<sha>` is saved for each.
+3. A repeated run changes nothing. The script does not turn a disabled profile (`shadow_enabled=false` or inactive in the registry) back on.
+4. Secrets appear neither in logs nor in output. File permissions are the same as for manual ones: 0400, owner UID 65532.
 
-## Как сейчас
+## How it works now
 
-- `/root/health/secure/dbt-admin` и `/root/health/secure/health-dbt-<id>`: в каждом `compose.yml` (общий шаблон, сеть `infra`, `read_only`, `cap_drop`), `worker.env` и `profile.dsn`. Проект compose называется по имени каталога, у admin — `health-dbt-admin`.
-- Секрет выдаёт `/app/dbt_worker_secret --schema --tenant-id --out` из образа backend под административным окружением изоляции (`docs/DBT_WORKER.md`, шаг 3).
-- Включение: `UPDATE hdbt_state SET shadow_enabled=true` в сессии профиля (шаг 6).
-- Без воркера у профиля есть Энергия, Восстановление, сон и вердикт (запасной путь на Go). Монитора здоровья и недельных сдвигов нет: `insight_day` считает только dbt.
-- Есть след прежнего ручного раската: `secure/health-dbt-rollout.lock`.
+- `/root/health/secure/dbt-admin` and `/root/health/secure/health-dbt-<id>`: each has `compose.yml` (shared template, network `infra`, `read_only`, `cap_drop`), `worker.env` and `profile.dsn`. The compose project is named after the directory; for admin it is `health-dbt-admin`.
+- The secret is issued by `/app/dbt_worker_secret --schema --tenant-id --out` from the backend image under the administrative isolation environment (`docs/DBT_WORKER.md`, step 3).
+- Enablement: `UPDATE hdbt_state SET shadow_enabled=true` in the profile's session (step 6).
+- Without a worker a profile has Energy, Recovery, sleep and the verdict (the fallback path in Go). There is no health monitor and no weekly shifts: only dbt computes `insight_day`.
+- There is a trace of an earlier manual rollout: `secure/health-dbt-rollout.lock`.
 
-## Решение
+## Solution
 
-Скрипт `/root/health/health-dbt-workers.sh`. Исходник хранится в репозитории (`scripts/ops/health-dbt-workers.sh`), на хост ставится копией, как остальные скрипты деплоя.
+Script `/root/health/health-dbt-workers.sh`. The source is kept in the repository (`scripts/ops/health-dbt-workers.sh`) and installed on the host as a copy, like the other deploy scripts.
 
-Режимы:
-- `reconcile`. Читает из реестра (`health_registry.users`) активные изолированные профили. Для каждого профиля без каталога:
-  1. выдаёт секрет через `dbt_worker_secret` в одноразовом контейнере текущего `HEALTH_BACKEND_IMAGE`;
-  2. пишет `worker.env` из шаблона с текущим образом воркера (дайджест берётся у уже работающего воркера admin);
-  3. копирует `compose.yml`, поднимает контейнер;
-  4. ставит `shadow_enabled=true` только если профиль ещё ни разу не был включён.
-- Состояние подключения хранится вне каталога воркера: файл `secure/health-dbt-enrollments.tsv` (профиль, состояние `pending`/`enabled`/`disabled`, дата). Существующие пять профилей при установке записываются как `enabled`. Профиль в состоянии `disabled` reconcile не трогает, даже если каталога нет.
-- Незавершённое подключение (`pending`: каталог или секрет есть, а контейнер не поднялся или `shadow_enabled` не выставлен) reconcile продолжает со следующего шага; существующий файл секрета переиспользуется, новый не выдаётся. Повтор не создаёт второй контейнер.
-- `--image <digest>`. Делает резервную копию `worker.env` и обновляет образ у всех воркеров. Затем `up -d --no-deps dbt-worker` и проверка по последнему состоянию, а не по любой строке лога: последняя строка статуса через минуту после запуска — `idle` или `building` с `consecutive_failures: 0`, а в `hdbt_state` `ready` и `source_generation` не откатились (как в процедуре отката `docs/DBT_WORKER.md`).
-- `status`. Таблица: профиль, есть ли воркер, образ, `ready`, `source_generation`.
+Modes:
+- `reconcile`. Reads active isolated profiles from the registry (`health_registry.users`). For each profile without a directory:
+  1. issues a secret through `dbt_worker_secret` in a one-off container of the current `HEALTH_BACKEND_IMAGE`;
+  2. writes `worker.env` from a template with the current worker image (the digest is taken from the already running admin worker);
+  3. copies `compose.yml`, brings up the container;
+  4. sets `shadow_enabled=true` only if the profile has never been enabled before.
+- The enrollment state is stored outside the worker directory: the file `secure/health-dbt-enrollments.tsv` (profile, state `pending`/`enabled`/`disabled`, date). The existing five profiles are recorded as `enabled` at installation. reconcile does not touch a profile in state `disabled`, even if there is no directory.
+- An unfinished enrollment (`pending`: the directory or secret exists, but the container did not come up or `shadow_enabled` is not set) is continued by reconcile from the next step; the existing secret file is reused, a new one is not issued. A repeat does not create a second container.
+- `--image <digest>`. Backs up `worker.env` and updates the image for all workers. Then `up -d --no-deps dbt-worker` and a check of the latest state, not of any log line: the last status line a minute after start is `idle` or `building` with `consecutive_failures: 0`, and in `hdbt_state` `ready` and `source_generation` have not rolled back (as in the rollback procedure of `docs/DBT_WORKER.md`).
+- `status`. A table: profile, whether there is a worker, image, `ready`, `source_generation`.
 
-Блокировка: `flock` на `secure/health-dbt-rollout.lock`, чтобы таймер и ручной запуск не шли одновременно.
+Locking: `flock` on `secure/health-dbt-rollout.lock`, so that the timer and a manual run do not run at the same time.
 
-Запуск по таймеру: systemd timer или root cron каждые 10 минут. Окно 02:50–03:20 UTC пропускается, чтобы не мешать бэкапу и `docker system prune`.
+Timer run: a systemd timer or root cron every 10 minutes. The window 02:50–03:20 UTC is skipped so as not to interfere with the backup and `docker system prune`.
 
-Каталог нового профиля называется `health-dbt-<uuid без дефисов>`, как у существующих. Профиль admin остаётся в `dbt-admin`; скрипт знает это исключение.
+The directory of a new profile is named `health-dbt-<uuid without hyphens>`, like the existing ones. The admin profile stays in `dbt-admin`; the script knows this exception.
 
-## Открытые вопросы
+## Open questions
 
-1. Каким окружением запускать `dbt_worker_secret`: тем же, что `secure/audit.env` у гейта, или отдельным. Проверить, какие права нужны (чтение реестра и выдача пароля логину профиля), и взять минимальное.
-2. Как отличать профиль, у которого воркер не нужен, например тестовый. Предложение: флаг в реестре не заводить, а держать список исключений в файле рядом со скриптом.
-3. Подключения. Каждый воркер держит 1–3 подключения при лимите `max_connections=100`. При 5 профилях это около 15. Заложить в `status` предупреждение, если суммарный пик воркеров и пулов профилей подходит к 80.
+1. Which environment to run `dbt_worker_secret` with: the same as the gate's `secure/audit.env`, or a separate one. Check which permissions are needed (reading the registry and issuing a password to the profile login) and take the minimum.
+2. How to distinguish a profile that needs no worker, for example a test one. Proposal: do not add a flag to the registry, keep an exclusion list in a file next to the script.
+3. Connections. Each worker holds 1–3 connections with the limit `max_connections=100`. With 5 profiles that is about 15. Add a warning to `status` if the total peak of workers and profile pools approaches 80.
 
-## Шаги и исполнители
+## Steps and implementers
 
-| Шаг | Что | Исполнитель | Зависит от |
+| Step | What | Implementer | Depends on |
 |---|---|---|---|
-| 1 | Ответить на вопрос 1: права `dbt_worker_secret`, какое окружение | ведущий, только чтение на проде | — |
-| 2 | Скрипт: `status` и `--image` (без создания воркеров) | Sonnet | 1 |
-| 3 | Скрипт: `reconcile` с созданием воркера, маркер включения, исключения | Sonnet | 2 |
-| 4 | Проверка на локальной PG17 с бенчевым профилем (`scripts/bench/driver provision`), без прода | ведущий | 3 |
-| 5 | Установка на хост и таймер; первый прогон `status` и `--image` с текущим дайджестом (ничего не должно поменяться) | ведущий | 4 |
-| 6 | Обновить шаг 6 деплоя в `CLAUDE.md` рабочей папки и `docs/DBT_WORKER.md` (и `AGENTS.md`) | ведущий | 5 |
+| 1 | Answer question 1: `dbt_worker_secret` permissions, which environment | lead, read-only on production | — |
+| 2 | Script: `status` and `--image` (without creating workers) | Sonnet | 1 |
+| 3 | Script: `reconcile` with worker creation, enablement marker, exclusions | Sonnet | 2 |
+| 4 | Check on local PG17 with a bench profile (`scripts/bench/driver provision`), without production | lead | 3 |
+| 5 | Installation on the host and timer; first run of `status` and `--image` with the current digest (nothing should change) | lead | 4 |
+| 6 | Update deploy step 6 in the workspace `CLAUDE.md` and `docs/DBT_WORKER.md` (and `AGENTS.md`) | lead | 5 |
 
-Codex: один раунд на шаги 2–3. Скрипт работает с секретами и правами под root, это рискованное место.
+Codex: one round on steps 2–3. The script works with secrets and permissions as root, which is a risky spot.
 
-## Проверка
+## Verification
 
-- `status` на проде показывает 5 профилей, у всех есть воркер, образ совпадает с текущим.
-- Повторный `--image` с тем же дайджестом ничего не меняет и не перезапускает контейнеры.
-- Создание воркера проверяется локально на тестовом профиле: секрет 0400, первая сборка доходит до `ready`, `insight_day` появляется.
-- На проде создание воркера проверяется только когда появится реальный новый профиль или по отдельному «да» на тестовый профиль.
+- `status` on production shows 5 profiles, all have a worker, the image matches the current one.
+- A repeated `--image` with the same digest changes nothing and does not restart containers.
+- Worker creation is checked locally on a test profile: secret 0400, the first build reaches `ready`, `insight_day` appears.
+- On production, worker creation is checked only when a real new profile appears or after a separate "yes" for a test profile.
 
-## Риски и откат
+## Risks and rollback
 
-- Ошибка в `reconcile` может поднять лишний контейнер или включить профиль. Защита: маркер включения, список исключений, `flock`, по умолчанию режим `--dry-run` при первой установке.
-- Откат: остановить таймер и вернуться к ручным шагам. Остановленный воркер не ломает профиль: работает запасной путь на Go, пропадают только монитор и недельные сдвиги.
+- A bug in `reconcile` could bring up an extra container or enable a profile. Protection: the enablement marker, the exclusion list, `flock`, `--dry-run` mode by default at first installation.
+- Rollback: stop the timer and return to manual steps. A stopped worker does not break a profile: the fallback path in Go works, only the monitor and weekly shifts disappear.
 
-## Связанное
+## Related
 
-Отдельно от этого плана: во время первой сборки или после смены формулы монитор у профиля пустой на всё время пересборки. Это видно на замере D3 2026-12-11. Исправление (сначала свежие дни, или показывать прошлую публикацию до конца пересборки) — отдельная задача воркера.
+Separate from this plan: during the first build or after a formula change, a profile's monitor is empty for the whole rebuild. This is visible in measurement D3 of 2026-12-11. The fix (fresh days first, or showing the previous publication until the rebuild ends) is a separate worker task.
 
-## Одобрение и выполнение
+## Approval and execution
 
-- 2026-12-11. Владелец выбрал вариант 1 (автоматизация на хосте, воркер на профиль). Реализация, запись на прод-хост и таймер — после отдельного «да».
+- 2026-12-11. The owner chose option 1 (automation on the host, one worker per profile). Implementation, writing to the production host and the timer come after a separate "yes".

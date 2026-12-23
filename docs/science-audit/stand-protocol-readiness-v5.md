@@ -1,179 +1,179 @@
-# Протокол стенда: дополнение для readiness v5 (юнит U0)
+# Test bench protocol: addendum for readiness v5 (unit U0)
 
-**Статус:** написано 2026-12-08, до первого прогона и до просмотра данных. Основание: [план readiness v5](../ai-plans/2026-12-08-readiness-v5-night-window.md), ред. 3, одобрен (O1–O10), §3, §9. Дополняет [основной протокол стенда](stand-protocol.md), не заменяет его.
+**Status:** written on 2026-12-08, before the first run and before looking at the data. Basis: [the readiness v5 plan](../ai-plans/2026-12-08-readiness-v5-night-window.md), rev. 3, approved (O1–O10), §3, §9. Supplements [the main test bench protocol](stand-protocol.md), does not replace it.
 
-Действует всё из основного протокола, если ниже не сказано иное:
-- копия `pre_sweep`;
-- уровни дат A/B/C;
-- восстановление входов повторным разбором `health_records`;
-- блоки, бутстрэп, одно касание H;
-- метрика смен совета по направлению (§5);
-- прореживание T1–T9 и критерии К1–К3 (§6);
-- запрет публикации (§8).
+Everything in the main protocol applies unless stated otherwise below:
+- the `pre_sweep` copy;
+- date levels A/B/C;
+- restoring inputs by re-parsing `health_records`;
+- blocks, bootstrap, a single touch of H;
+- the metric of advice changes by direction (§5);
+- thinning T1–T9 and criteria K1–K3 (§6);
+- the publication ban (§8).
 
-После первого прогона меняются только приложение B (границы) и журнал отклонений (§8 этого документа). Метрики и критерии не меняются. Отступления помечены **[откл. v5-N]**.
+After the first run, only Appendix B (boundaries) and the deviation log (§8 of this document) change. Metrics and criteria do not change. Deviations are marked **[deviation v5-N]**.
 
-## 1. Ветки и коммиты
+## 1. Branches and commits
 
-| Ветка | Что | Коммит |
+| Branch | What | Commit |
 |---|---|---|
-| P0 | Формула 4 (main до слияния v5) | `5376ee45` или последний коммит main без кода v5; пишется в приложение B |
-| V5 | Формула 5 по плану: ночная медиана пульса (O1) | Коммит `feat/readiness-v5` на момент прогона; пишется в приложение B |
-| V5-low30 | V5, но ночной пульс = среднее низшего 30-минутного окна внутри окна сна | Тот же коммит, переключатель только для стенда |
-| V5-p10 | V5, но ночной пульс = 10-й процентиль точек окна | То же |
+| P0 | Formula 4 (main before the v5 merge) | `5376ee45` or the last main commit without v5 code; recorded in Appendix B |
+| V5 | Formula 5 per the plan: night median heart rate (O1) | The `feat/readiness-v5` commit at the time of the run; recorded in Appendix B |
+| V5-low30 | V5, but night heart rate = mean of the lowest 30-minute window inside the sleep window | The same commit, a switch for the test bench only |
+| V5-p10 | V5, but night heart rate = 10th percentile of the window's points | Same |
 
-Переключатель оценщика существует только в обвязке стенда и в продукт не попадает. Пороги достаточности ночи (§3.3 плана: ≥ 3 ч, ≥ 24 точки, 2/3 часовых интервалов) одинаковы во всех ветках V5.
+The estimator switch exists only in the test bench harness and does not reach the product. The night sufficiency thresholds (§3.3 of the plan: ≥ 3 h, ≥ 24 points, 2/3 of hourly intervals) are the same in all V5 branches.
 
-## 2. Даты, момент T и «полные данные»
+## 2. Dates, moment T and "full data"
 
-- **Профиль** — только владелец (`admin`). Другие профили — только счётчики покрытия ночей и n, после отдельного «да» (D-2). Без этого «да» каждый вывод помечается «проверено только на владельце».
-- **S0 и «полные данные».** Полные данные — состояние копии на S0: все `health_records`, принятые до S0. Ночная чистка воспроизведена по порядку дат до S0. Проверка выбросов при приёме (#437) применена при разборе.
-- **Момент T (as-of).** Как в основном протоколе §2:
-  - уровень A: `prepared_at` первой ревизии утреннего отчёта;
-  - уровень B: `reserved_at` утренней доставки; если её нет — медиана T уровня A за предыдущие 28 дней того же типа дня (будни или выходные).
-- **Входы на момент T** — повторный разбор `health_records` с `received_at ≤ T` в пустую схему, в порядке приёма:
-  - эпизоды сна (`completed_night_sleep`, `completed_sleep_episode`) и точки стадий восстанавливаются этим же разбором;
-  - ночная чистка применена ко всем ночам, чей запуск в 03:00 местного времени был раньше T;
-  - проверка при приёме (#437) применяется при разборе к каждой записи.
-- **Известное ограничение.** До слияния #437 на проде проверки при приёме не было, поэтому as-of-состояние стенда строже исторического прода. Это одинаково для P0 и V5 и на парные сравнения не влияет. В отчёте пишется явно.
-- **Отчёты, подготовленные до деплоя v5** (`report_history.context`), используются только для проверки верности стенда на ветке P0 (основной протокол §2). Эталоном для V5 они не служат.
+- **Profile** — only the owner (`admin`). Other profiles — only night coverage counters and n, after a separate "yes" (D-2). Without that "yes", every conclusion is marked "checked on the owner only".
+- **S0 and "full data".** Full data is the state of the copy at S0: all `health_records` received before S0. The night cleanup is replayed in date order up to S0. The outlier check at ingest (#437) is applied during parsing.
+- **Moment T (as-of).** As in the main protocol §2:
+  - level A: `prepared_at` of the first revision of the morning report;
+  - level B: `reserved_at` of the morning delivery; if there is none, the median T of level A over the previous 28 days of the same day type (weekdays or weekends).
+- **Inputs at moment T** — re-parse `health_records` with `received_at ≤ T` into an empty schema, in order of receipt:
+  - sleep episodes (`completed_night_sleep`, `completed_sleep_episode`) and stage points are restored by the same parsing;
+  - the night cleanup is applied to all nights whose 03:00 local-time run was earlier than T;
+  - the ingest check (#437) is applied to every record during parsing.
+- **Known limitation.** Before #437 was merged, prod had no check at ingest, so the as-of state of the test bench is stricter than historical prod. This is the same for P0 and V5 and does not affect paired comparisons. The report states this explicitly.
+- **Reports prepared before the v5 deploy** (`report_history.context`) are used only to check the fidelity of the test bench on branch P0 (main protocol §2). They do not serve as a reference for V5.
 
-## 3. Фазы и когорты
+## 3. Phases and cohorts
 
-- **E0** — первая дата пробуждения, у которой по полным данным есть ночь, пригодная по §3.1 плана (ожидается 2026-07-22; фактическое значение вычисляется скриптом и пишется в приложение B).
-- **Когорта канала** (пульс, ВСР) — имя источника + эпоха профиля (`ResolveSourceEpoch` по дате пробуждения; `unknown` — отдельная когорта) + метод. Определение — §3.2 плана.
-- **W_c** — первая дата, начиная с которой у канала c в его текущей когорте в базе (ночи 8–30 дней назад) не меньше 7 ночей. Считается по полным данным. После смены когорты канал снова в прогреве до нового W_c.
-- **Фазы даты D для канала c:**
-  - *до эпизодов* — D < E0;
-  - *прогрев* — E0 ≤ D < W_c, а также после смены когорты до нового W_c;
-  - *после прогрева* — D ≥ W_c в текущей когорте.
-- **Фаза оценки:**
-  - *после прогрева* — D после прогрева по пульсу и, если у ВСР за период был W, ещё и по ВСР;
-  - *прогрев* — D ≥ E0, но условие выше не выполнено;
-  - *до эпизодов* — D < E0.
-- **Канал «не прогрет»** — у канала за весь период живого приёма W_c ни разу не наступил. Это отдельный исход: число ночей канала и причина (мало ночей в окне, n < 3, смены когорты).
-- **dev / буфер / H** — по механическому правилу основного протокола §3 внутри периода от E0 до S0. При N < 84 дней в эпохе — целиком dev с пометкой «короткая эпоха». При < 56 утр уровня A в H проверка на H только описательная. **[откл. v5-1]** Для N1–N3 периодом L служит пересечение L основного протокола с D ≥ E0.
+- **E0** — the first wake date that, on full data, has a night usable under §3.1 of the plan (expected 2026-07-22; the actual value is computed by a script and recorded in Appendix B).
+- **Channel cohort** (heart rate, HRV) — source name + profile epoch (`ResolveSourceEpoch` by wake date; `unknown` is a separate cohort) + method. Definition: §3.2 of the plan.
+- **W_c** — the first date from which channel c, in its current cohort, has at least 7 nights in its baseline (nights 8–30 days back). Computed on full data. After a cohort change the channel is warming up again until a new W_c.
+- **Phases of date D for channel c:**
+  - *before episodes* — D < E0;
+  - *warm-up* — E0 ≤ D < W_c, and also after a cohort change until the new W_c;
+  - *after warm-up* — D ≥ W_c in the current cohort.
+- **Score phase:**
+  - *after warm-up* — D is after warm-up for heart rate and, if HRV had a W during the period, also for HRV;
+  - *warm-up* — D ≥ E0, but the condition above is not met;
+  - *before episodes* — D < E0.
+- **A "not warmed up" channel** — a channel for which W_c never occurred during the whole period of live ingestion. This is a separate outcome: the channel's number of nights and the reason (few nights in the window, n < 3, cohort changes).
+- **dev / buffer / H** — by the mechanical rule of the main protocol §3 inside the period from E0 to S0. When N < 84 days in an epoch, it is all dev, marked "short epoch". When there are < 56 level A mornings in H, the check on H is descriptive only. **[deviation v5-1]** For N1–N3, the period L is the intersection of the main protocol's L with D ≥ E0.
 
-## 4. Инварианты
+## 4. Invariants
 
-I1 и I2 — тесты (юниты U1–U3), допуск ноль; стенд их не заменяет. На стенде проверяются две вещи.
+I1 and I2 are tests (units U1–U3), zero tolerance; the test bench does not replace them. Two things are checked on the test bench.
 
-### 4.1 Дневная проверка на стенде (продолжение I1)
+### 4.1 Daytime check on the test bench (continuation of I1)
 
-Для каждой даты D ≥ E0 уровней A и B:
-1. Берутся записи, принятые после T. Если ни одна из них не содержит точек `heart_rate` или `heart_rate_variability` внутри окна ночи D и не меняет эпизоды или стадии ночи D, то должны совпасть:
-   - ночные сводки D на T и на S0 — значение, n, покрытие, прибор, когорта, `points_version`;
-   - z каналов пульса и ВСР за D.
-2. Критерий: нарушений 0.
+For every date D ≥ E0 of levels A and B:
+1. Take the records received after T. If none of them contains `heart_rate` or `heart_rate_variability` points inside the night window of D, and none changes the episodes or stages of night D, then the following must match:
+   - night summaries of D at T and at S0 — value, n, coverage, device, cohort, `points_version`;
+   - z of the heart rate and HRV channels for D.
+2. Criterion: 0 violations.
 
-### 4.2 I3 — причины изменений решения V5 между T и S0
+### 4.2 I3 — reasons for changes of the V5 decision between T and S0
 
-- **Сравнение.** Для каждой даты D ≥ E0 уровня A (B — отдельной строкой) сравниваются эффективные входы квитанции V5 на T и на S0. Изменения решения — оценка, полоса, ограничение, есть/нет оценки.
-- **Набор причин.** Каждое изменение получает набор причин (несколько допустимы), по каждому изменившемуся полю квитанции:
+- **Comparison.** For every date D ≥ E0 of level A (B on a separate line), compare the effective inputs of the V5 receipt at T and at S0. Decision changes: score, band, cap, score present/absent.
+- **Set of reasons.** Every change gets a set of reasons (several are allowed), for every receipt field that changed:
 
-| Причина | Поле квитанции | Правило отнесения |
+| Reason | Receipt field | Attribution rule |
 |---|---|---|
-| (а) поздние точки ночи D | `NightHR[0]`, `NightHRV[0]` | Изменилось множество точек ночи D (без учёта поля `quality`) |
-| (б) прошлая ночь базы или «недавних» | `NightHR[1..]`, `NightHRV[1..]` | Изменилось любое значение, n или когорта ночей D−1 … D−30 |
-| (в) качество точек ночи D | `NightHR[0]`, `NightHRV[0]` | Множество точек то же, изменилось только `quality` (например, `suspect`) |
-| (г) другие входы | `Sleep`, `LowQuality`, `Illness`, `Headline*`, улики сна | Изменилось любое из этих полей |
-| (д) необъяснённое | — | Решение отличается, а ни одно поле квитанции не изменилось |
+| (a) late points of night D | `NightHR[0]`, `NightHRV[0]` | The set of points of night D changed (ignoring the `quality` field) |
+| (b) a past night of the baseline or "recent" | `NightHR[1..]`, `NightHRV[1..]` | Any value, n or cohort of nights D−1 … D−30 changed |
+| (c) quality of the points of night D | `NightHR[0]`, `NightHRV[0]` | The set of points is the same, only `quality` changed (for example, `suspect`) |
+| (d) other inputs | `Sleep`, `LowQuality`, `Illness`, `Headline*`, sleep evidence | Any of these fields changed |
+| (e) unexplained | — | The decision differs, but no receipt field changed |
 
-- **Критерий:** (д) = 0. Хотя бы одно (д) — дефект реализации; сравнение с P0 не начинается до его разбора.
-- **Отчёт:**
-  - число изменений по каждой причине и по комбинациям;
-  - распределение изменения оценки в баллах (медиана, p90, максимум);
-  - смены полосы;
-  - таблица переходов доступности: оценка есть → нет, нет → есть; то же для каждого канала.
+- **Criterion:** (e) = 0. Even one (e) is an implementation defect; the comparison with P0 does not start until it has been investigated.
+- **Report:**
+  - number of changes by each reason and by combinations;
+  - distribution of the score change in points (median, p90, maximum);
+  - band changes;
+  - transition table of availability: score present → absent, absent → present; the same for each channel.
 
-## 5. Вопросы N1–N4
+## 5. Questions N1–N4
 
-### N1. Оценщик ночного пульса (O1)
+### N1. Night heart rate estimator (O1)
 
-- **Ночи:** dev, D ≥ E0, где по полным данным все три оценщика (медиана, low30, p10) дают значение.
-- **Прореживание:** точки `heart_rate` внутри окна ночи упорядочиваются по моменту времени, удаляется каждая вторая. Два сдвига:
-  - «чётный» — удаляются позиции 0, 2, 4, …;
-  - «нечётный» — позиции 1, 3, 5, ….
-- **Метрика по каждому оценщику и сдвигу:**
-  - медиана |значение после прореживания − значение по полным данным| по ночам, где значение осталось; 90 % интервал блочного бутстрэпа;
-  - число переходов «было значение → нет значения» (прореживание может опустить ночь ниже 24 точек).
-- **Критерий.** Медиана остаётся, кроме одного случая: альтернатива X одновременно
-  - имеет медиану |Δ| меньше, чем у медианы, не менее чем на 0,5 уд/мин в **обоих** сдвигах, и
-  - имеет переходов в «нет значения» не больше, чем у медианы, в обоих сдвигах.
+- **Nights:** dev, D ≥ E0, where all three estimators (median, low30, p10) give a value on full data.
+- **Thinning:** `heart_rate` points inside the night window are ordered by instant, every second one is removed. Two shifts:
+  - "even" — positions 0, 2, 4, … are removed;
+  - "odd" — positions 1, 3, 5, ….
+- **Metric for each estimator and shift:**
+  - median of |value after thinning − value on full data| over the nights where a value remains; 90 % block bootstrap interval;
+  - number of "had a value → no value" transitions (thinning can drop a night below 24 points).
+- **Criterion.** The median stays, except in one case: an alternative X simultaneously
+  - has a median |Δ| lower than the median's by at least 0.5 bpm in **both** shifts, and
+  - has no more "no value" transitions than the median, in both shifts.
 
-  Если так проходят обе альтернативы, выбирается та, у которой меньше средняя по двум сдвигам медиана |Δ|. Иначе действует априорный выбор (медиана) — общее правило основного протокола §1.
-- **Справочно:** ICC ночных значений каждого оценщика между соседними ночами; доля ночей, где оценщики расходятся больше чем на 3 уд/мин.
+  If both alternatives pass this way, the one with the lower median |Δ| averaged over the two shifts is chosen. Otherwise the a priori choice (median) applies — the general rule of the main protocol §1.
+- **For reference:** ICC of each estimator's night values between adjacent nights; share of nights where the estimators differ by more than 3 bpm.
 
-### N2. Вклад канала: утро против полных данных
+### N2. Channel contribution: morning versus full data
 
-- **Вклад канала в баллах, при фиксированных весах полной модели:**
-  - ВСР: C_hrv = 15 · `hrv_weighted_z` (уже содержит вес 0,40: `0,40·(0,6·z_today + 0,4·z_trend)`);
-  - пульс: C_hr = 15 · 0,25 · `rhr_z` (`rhr_z` — смесь `−0,6·z_today − 0,4·z_trend`, как в `readiness_score_v4`).
+- **Channel contribution in points, with the fixed weights of the full model:**
+  - HRV: C_hrv = 15 · `hrv_weighted_z` (already contains the weight 0.40: `0,40·(0,6·z_today + 0,4·z_trend)`);
+  - heart rate: C_hr = 15 · 0.25 · `rhr_z` (`rhr_z` is the mix `−0,6·z_today − 0,4·z_trend`, as in `readiness_score_v4`).
 
-  Деления на сумму весов присутствующих компонентов нет, поэтому выпадение другого компонента на C не влияет.
-- **Парная разница:** d_c(D) = C_c(D, T) − C_c(D, S0), отдельно для P0 и V5.
-- **Общая маска канала c:** даты dev уровня A, где у c есть вклад на T и на S0 **и** в P0, **и** в V5. Уровень B — тот же расчёт отдельной строкой (чувствительность).
-- N2 — отчётная величина: распределение d_c по веткам, доля дат с |d_c| > 1 балла.
+  There is no division by the sum of the weights of the present components, so the loss of another component does not affect C.
+- **Paired difference:** d_c(D) = C_c(D, T) − C_c(D, S0), separately for P0 and V5.
+- **Common mask of channel c:** dev level A dates where c has a contribution at T and at S0, **both** in P0 **and** in V5. Level B — the same calculation on a separate line (sensitivity).
+- N2 is a reporting quantity: the distribution of d_c by branch, the share of dates with |d_c| > 1 point.
 
-### N3. Снят ли сдвиг
+### N3. Is the shift removed
 
-- **Метрика:** среднее d_c на маске N2 для каждого канала отдельно. 90 % интервал — блочный бутстрэп:
-  - блоки — календарные недели (14 дней, если автокорреляция ночного пульса или ВСР на лаге 7 > 0,2);
-  - 2000 повторов, seed 20261208.
-- **Критерий V5:** интервал **целиком** внутри [−0,5; +0,5] балла для пульса и для ВСР (эквивалентность). Интервал, лишь включающий 0, не проходит.
-- **Обоснование допуска:** 0,5 балла — половина шага округления итоговой оценки. Меньший сдвиг не меняет показанное число в среднем.
-- P0 — справочно (ожидается среднее d > 0: утро несёт ночь против полносуточной базы).
-- **Мало данных.** Если на маске канала меньше 28 дат, N3 по каналу — «не определён». Автоматически он не проходит: выпуск по этому каналу допускается только с записью в `CALCULATION_UPDATES.md` и согласием владельца.
-- **Не прошёл:** разбор до выпуска. Порог не двигается.
-- **Смена сигнала.** P0 использует `resting_heart_rate`, V5 — `heart_rate`. Разница P0 против V5 включает и смену окна, и смену сигнала. Стенд их не разделяет; отчёт пишет это явно.
+- **Metric:** mean d_c on the N2 mask for each channel separately. 90 % interval — block bootstrap:
+  - blocks are calendar weeks (14 days if the autocorrelation of night heart rate or HRV at lag 7 is > 0.2);
+  - 2000 resamples, seed 20261208.
+- **V5 criterion:** the interval is **entirely** inside [−0.5; +0.5] points for heart rate and for HRV (equivalence). An interval that merely includes 0 does not pass.
+- **Justification of the tolerance:** 0.5 points is half the rounding step of the final score. A smaller shift does not change the displayed number on average.
+- P0 — for reference (a mean d > 0 is expected: the morning carries the night against a full-day baseline).
+- **Little data.** If there are fewer than 28 dates on the channel's mask, N3 for that channel is "undetermined". It does not pass automatically: release for that channel is allowed only with an entry in `CALCULATION_UPDATES.md` and the owner's consent.
+- **Failed:** investigate before release. The threshold does not move.
+- **Signal change.** P0 uses `resting_heart_rate`, V5 uses `heart_rate`. The difference of P0 versus V5 includes both the window change and the signal change. The test bench does not separate them; the report states this explicitly.
 
-### N4. Покрытие
+### N4. Coverage
 
-- **Единица** — дата.
-- **Доступность** оценки и каждого канала на момент T, в P0 и в V5. Канал в P0 = его компонент дал z; канал в V5 = то же.
-- **Таблица:** фаза (до эпизодов / прогрев / после прогрева; для каналов — по фазе канала, для оценки — по фазе оценки, §3) × наличие утреннего отчёта (уровень A / уровень B) × переход P0 → V5 (да→да, да→нет, нет→да, нет→нет).
-- **Потеря** — доля P0 «да» минус доля V5 «да» в процентных пунктах. Считается по **всем** датам фазы «после прогрева», уровни A и B вместе. **[откл. v5-2]** Основной протокол держит уровень B только для чувствительности; здесь он входит в порог, чтобы дни без отчёта не выпадали из оценки покрытия.
-- **Критерии (после прогрева):**
-  - потеря оценки ≤ 5 п.п.; больше — разбор причин до выпуска;
-  - потеря канала ВСР > 15 п.п. → пересмотр O3 (минимум n) владельцем;
-  - потеря канала пульса > 5 п.п. → пересмотр порогов достаточности (§3.3 плана).
-- **Канал «не прогрет» (§3)** — отдельная строка отчёта и потеря канала по всем его датам.
-- **Для O7:** число дат владельца **за всю историю** (уровень C включительно), где у P0 есть оценка, а у V5 нет, по фазам. До эпизодов ожидаются годы истории. Число передаётся владельцу до выпуска.
+- **Unit** — a date.
+- **Availability** of the score and of each channel at moment T, in P0 and in V5. A channel in P0 = its component gave a z; a channel in V5 = the same.
+- **Table:** phase (before episodes / warm-up / after warm-up; for channels — by channel phase, for the score — by score phase, §3) × presence of a morning report (level A / level B) × transition P0 → V5 (yes→yes, yes→no, no→yes, no→no).
+- **Loss** is the share of P0 "yes" minus the share of V5 "yes" in percentage points. Computed over **all** dates of the "after warm-up" phase, levels A and B together. **[deviation v5-2]** The main protocol keeps level B only for sensitivity; here it enters the threshold so that days without a report do not drop out of the coverage assessment.
+- **Criteria (after warm-up):**
+  - score loss ≤ 5 pp; if more, investigate the reasons before release;
+  - HRV channel loss > 15 pp → the owner revisits O3 (minimum n);
+  - heart rate channel loss > 5 pp → revisit the sufficiency thresholds (§3.3 of the plan).
+- **A "not warmed up" channel (§3)** is a separate report line, and the channel is counted as lost on all its dates.
+- **For O7:** the number of the owner's dates **over the whole history** (level C included) where P0 has a score and V5 does not, by phase. Years of history are expected before episodes. The number is given to the owner before release.
 
-## 6. Прореживание (основной протокол §6) для V5
+## 6. Thinning (main protocol §6) for V5
 
-- Сценарии T1–T9 и критерии К1–К3 без изменений, эталон — V5 на полном ряде.
-- По решению O9 = (а) снижение оценки из-за перенормировки при удалённом компоненте **не** нарушает К1. К1 по-прежнему запрещает от пропуска:
-  - ограничения;
-  - долг;
-  - уменьшение восстановления Energy;
-  - отрицательные тексты;
-  - тревоги.
-- **Справочно (проверка O9):** среднее изменение оценки на датах, где удаление убрало компонент, с 90 % интервалом. Ожидается ≈ 0. Систематическое снижение (интервал целиком ниже 0) — запись в отчёт и вопрос лиду до выпуска. Порогом выпуска это не служит.
+- Scenarios T1–T9 and criteria K1–K3 are unchanged; the reference is V5 on the full series.
+- Per decision O9 = (a), a lower score due to renormalisation when a component is removed does **not** violate K1. K1 still forbids a gap from producing:
+  - caps;
+  - debt;
+  - a reduction of Energy recovery;
+  - negative texts;
+  - alarms.
+- **For reference (check of O9):** the mean score change on dates where the removal took away a component, with a 90 % interval. Expected ≈ 0. A systematic decrease (interval entirely below 0) means an entry in the report and a question to the lead before release. It does not serve as a release threshold.
 
-## 7. Справочные величины (решений не несут)
+## 7. Reference quantities (carry no decisions)
 
-- Смены полосы и совета по направлению (основной протокол §5), отдельно на утрах с полными и неполными входами.
-- Ночи с ВСР n = 3, n < 3; переходы 3 → 2 после `suspect`.
-- Доли ночей `ambiguous_segment`, `partial_stage_attribution`, `segment_cap_conflict`, `ambiguous_stage_attribution`.
-- Доля ночей, где прибор пульса или ВСР не совпадает с хозяином сна; ночи с эпохой `unknown`.
-- Автокорреляция ночных пульса и ВСР (лаги 1–14).
+- Band and advice changes by direction (main protocol §5), separately on mornings with full and with incomplete inputs.
+- Nights with HRV n = 3, n < 3; transitions 3 → 2 after `suspect`.
+- Shares of `ambiguous_segment`, `partial_stage_attribution`, `segment_cap_conflict`, `ambiguous_stage_attribution` nights.
+- Share of nights where the heart rate or HRV device does not match the owner of the sleep; nights with epoch `unknown`.
+- Autocorrelation of night heart rate and HRV (lags 1–14).
 
-## 8. Отступления
+## 8. Deviations
 
-| № | Что | Почему |
+| № | What | Why |
 |---|---|---|
-| v5-1 | L для N1–N3 начинается с E0 | До E0 ночных значений нет; основной L захватил бы даты, где V5 не определён по построению. Эти даты учитывает N4 |
-| v5-2 | Уровень B входит в порог N4 | План v5 §9 (ответ на ревью Codex, раунд 2): исключение дней без отчёта возвращает смещение покрытия |
-| v5-3 | Порядок касания H | H для N1–N4 открывается один раз, после того как решение по N1 закоммичено в реестр. Касание общее с другими вопросами, если они готовы; иначе — только для N1–N4. Повторного подбора на H нет |
+| v5-1 | L for N1–N3 starts at E0 | There are no night values before E0; the main L would capture dates where V5 is undefined by construction. N4 accounts for these dates |
+| v5-2 | Level B enters the N4 threshold | Plan v5 §9 (response to the Codex review, round 2): excluding days without a report brings back the coverage bias |
+| v5-3 | Order of touching H | H for N1–N4 is opened once, after the N1 decision is committed to the registry. The touch is shared with other questions if they are ready; otherwise only for N1–N4. There is no re-fitting on H |
 
-## Приложение B. Границы для v5
+## Appendix B. Boundaries for v5
 
-Заполняет лид отдельным коммитом до первого прогона метрик:
+Filled in by the lead in a separate commit before the first metrics run:
 - S0;
-- коммиты P0 и V5;
+- P0 and V5 commits;
 - E0;
-- W_hr, W_hrv и смены когорт;
-- границы dev, буфера и H внутри [E0, S0];
-- число утр уровней A и B после E0;
-- результат дневной проверки §4.1 первого прогона.
+- W_hr, W_hrv and cohort changes;
+- boundaries of dev, buffer and H inside [E0, S0];
+- number of level A and B mornings after E0;
+- result of the daytime check §4.1 of the first run.

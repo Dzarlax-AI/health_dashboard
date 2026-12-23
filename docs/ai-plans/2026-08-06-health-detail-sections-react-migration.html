@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>План: React-экраны Activity, Cardio и Recovery</title>
+  <title>Plan: React screens for Activity, Cardio and Recovery</title>
   <style>
     :root {
       color-scheme: dark;
@@ -59,194 +59,194 @@
 </head>
 <body>
 <main>
-  <span class="badge">Одобрено и реализовано</span>
-  <h1>Activity, Cardio и Recovery в React</h1>
-  <p class="lead">Три оставшихся health-раздела переезжают на приятную визуальную линию главной и обновлённого Sleep, но собираются из одного набора компонентов. Маршруты метрик остаются отдельным следующим проходом.</p>
+  <span class="badge">Approved and implemented</span>
+  <h1>Activity, Cardio and Recovery in React</h1>
+  <p class="lead">The three remaining health sections move to the pleasant visual line of the home page and the updated Sleep, but are assembled from one set of components. Metric routes remain a separate next pass.</p>
   <div class="meta">
-    <span>Issue #218</span><span>Ветка: codex/health-detail-sections-v2</span><span>База: origin/main @ 45853fb</span><span>БД/миграции: нет</span>
+    <span>Issue #218</span><span>Branch: codex/health-detail-sections-v2</span><span>Base: origin/main @ 45853fb</span><span>DB/migrations: none</span>
   </div>
 
   <section>
-    <h2>1. Что делаем</h2>
+    <h2>1. What we do</h2>
     <div class="grid">
-      <div class="card activity"><h3>/activity</h3><span>Шаги, активные калории, упражнения, движение и личная 30-дневная норма.</span></div>
-      <div class="card cardio"><h3>/cardio</h3><span>VO₂ max, SpO₂, частота дыхания и их персональные тренды.</span></div>
-      <div class="card recovery"><h3>/recovery</h3><span>Readiness, HRV, пульс покоя, контекст сна и сохранённый AI-блок Recovery.</span></div>
+      <div class="card activity"><h3>/activity</h3><span>Steps, active calories, exercise, movement and a personal 30-day norm.</span></div>
+      <div class="card cardio"><h3>/cardio</h3><span>VO₂ max, SpO₂, respiratory rate and their personal trends.</span></div>
+      <div class="card recovery"><h3>/recovery</h3><span>Readiness, HRV, resting heart rate, sleep context and the saved Recovery AI block.</span></div>
     </div>
-    <p><strong>Не входит:</strong> <code>/metrics</code>, <code>/metrics/{name}</code>, настройки, admin, login и удаление legacy handlers.</p>
+    <p><strong>Not included:</strong> <code>/metrics</code>, <code>/metrics/{name}</code>, settings, admin, login and removal of legacy handlers.</p>
   </section>
 
   <section>
-    <h2>2. Текущее состояние</h2>
+    <h2>2. Current state</h2>
     <ul>
-      <li>React уже владеет <code>/</code> и <code>/sleep</code>; остальные health-разделы рендерятся Go-шаблоном <code>internal/ui/templates/pages/section.html</code>.</li>
-      <li>Backend уже отдаёт общий <code>/api/section/{key}</code> с summary, KPI-строками, конфигурацией графиков и пояснениями.</li>
-      <li>Маршруты используют разные семантики: Activity — дневной <code>SUM</code>, Cardio/Recovery — преимущественно <code>AVG</code>, readiness — виртуальный ряд.</li>
-      <li>Клиентская функция <code>getMetricData()</code> сейчас жёстко отправляет <code>AVG</code>; её нужно сделать параметризованной, не меняя backend-контракт.</li>
-      <li>Отдельный AI-блок есть у Recovery. Для Activity/Cardio отдельные AI-блоки не генерируются.</li>
+      <li>React already owns <code>/</code> and <code>/sleep</code>; the other health sections are rendered by the Go template <code>internal/ui/templates/pages/section.html</code>.</li>
+      <li>The backend already serves the common <code>/api/section/{key}</code> with summary, KPI rows, chart configuration and explanations.</li>
+      <li>The routes use different semantics: Activity — daily <code>SUM</code>, Cardio/Recovery — mostly <code>AVG</code>, readiness — a virtual series.</li>
+      <li>The client function <code>getMetricData()</code> currently sends <code>AVG</code> hardcoded; it must be parameterised without changing the backend contract.</li>
+      <li>Recovery has a separate AI block. No separate AI blocks are generated for Activity/Cardio.</li>
     </ul>
   </section>
 
   <section>
-    <h2>3. Визуальная и компонентная линия</h2>
-    <p>Согласованная линия зафиксирована прямо в этом плане: общий порядок Hero → Context → KPI → History → Explanation и три карточки маршрутов в разделе 1. Временный сравнительный макет не требуется для понимания или реализации плана.</p>
+    <h2>3. Visual and component line</h2>
+    <p>The agreed line is fixed right in this plan: the common order Hero → Context → KPI → History → Explanation and the three route cards in section 1. A temporary comparison mockup is not needed to understand or implement the plan.</p>
     <div class="component-map">
-      <div class="component"><b>DetailHero</b><small>дата, заголовок, главный сигнал</small></div>
-      <div class="component"><b>ContextCard</b><small>AI или rule-based summary</small></div>
-      <div class="component"><b>KpiStrip</b><small>2–3 серверных KPI</small></div>
-      <div class="component"><b>RangePicker</b><small>7 / 30 / 90 / Всё</small></div>
+      <div class="component"><b>DetailHero</b><small>date, heading, main signal</small></div>
+      <div class="component"><b>ContextCard</b><small>AI or rule-based summary</small></div>
+      <div class="component"><b>KpiStrip</b><small>2–3 server KPIs</small></div>
+      <div class="component"><b>RangePicker</b><small>7 / 30 / 90 / All</small></div>
       <div class="component"><b>TrendCard</b><small>line/bar + current point</small></div>
-      <div class="component"><b>MetricRows</b><small>связанные сигналы</small></div>
-      <div class="component"><b>ExplainCards</b><small>как читать показатели</small></div>
+      <div class="component"><b>MetricRows</b><small>related signals</small></div>
+      <div class="component"><b>ExplainCards</b><small>how to read the indicators</small></div>
       <div class="component"><b>StatusPanel</b><small>loading/error/empty/partial</small></div>
     </div>
-    <p>Страница получает <code>HealthSectionConfig</code>: ключ, accent, основной metric, тип hero, список трендов и стратегию контекстной карточки. JSX страницы не копируется.</p>
+    <p>The page receives a <code>HealthSectionConfig</code>: key, accent, main metric, hero type, list of trends and context card strategy. The page JSX is not copied.</p>
   </section>
 
   <section>
-    <h2>4. Данные и преобразование</h2>
+    <h2>4. Data and transformation</h2>
     <div class="flow">
       <div><strong>API</strong><br><small>/health-briefing<br>/section/{key}<br>/metrics/data<br>/metrics/range<br>/ai-briefing</small></div>
       <div class="arrow">→</div>
-      <div><strong>Общий loader</strong><br><small>обязательный briefing; остальные ресурсы через Promise.allSettled; AbortSignal</small></div>
+      <div><strong>Common loader</strong><br><small>mandatory briefing; other resources via Promise.allSettled; AbortSignal</small></div>
       <div class="arrow">→</div>
-      <div><strong>View-model</strong><br><small>единицы, status, личная норма, история, missing signals</small></div>
+      <div><strong>View-model</strong><br><small>units, status, personal norm, history, missing signals</small></div>
       <div class="arrow">→</div>
-      <div><strong>HealthDetailPage</strong><br><small>только готовые данные; без знания API-форм</small></div>
+      <div><strong>HealthDetailPage</strong><br><small>only ready data; no knowledge of API shapes</small></div>
     </div>
     <ul>
-      <li>Activity вычисляет прогресс к личной норме из фактической 30-дневной истории шагов; при недостатке истории показывает значение без ложного процента.</li>
-      <li>Cardio использует VO₂ max как главный показатель, но не превращает его в выдуманный «score».</li>
-      <li>Recovery использует server readiness и точный сохранённый блок <code>RECOVERY</code>.</li>
-      <li>Activity/Cardio показывают rule-based summary под нейтральным заголовком «Персональный контекст», не маскируя <code>YESTERDAY</code> под отдельный AI-инсайт.</li>
-      <li>Пустое значение остаётся отсутствующим: интерфейс показывает <code>—</code>, а не ноль. Неполный ряд не дополняется искусственными точками.</li>
-      <li>Агрегация берётся из section chart contract: Activity <code>SUM</code>, Cardio/Recovery <code>AVG</code>; readiness загружается специализированным endpoint.</li>
+      <li>Activity computes progress toward the personal norm from the actual 30-day step history; with insufficient history it shows the value without a false percentage.</li>
+      <li>Cardio uses VO₂ max as the main indicator but does not turn it into an invented “score”.</li>
+      <li>Recovery uses server readiness and the exact saved <code>RECOVERY</code> block.</li>
+      <li>Activity/Cardio show a rule-based summary under the neutral heading “Personal context”, without disguising <code>YESTERDAY</code> as a separate AI insight.</li>
+      <li>An empty value stays missing: the interface shows <code>—</code>, not zero. An incomplete series is not padded with artificial points.</li>
+      <li>Aggregation is taken from the section chart contract: Activity <code>SUM</code>, Cardio/Recovery <code>AVG</code>; readiness is loaded by a specialised endpoint.</li>
     </ul>
   </section>
 
   <section>
-    <h2>5. Предполагаемые изменения файлов</h2>
+    <h2>5. Expected file changes</h2>
     <table>
-      <thead><tr><th>Файл/область</th><th>Изменение</th></tr></thead>
+      <thead><tr><th>File/area</th><th>Change</th></tr></thead>
       <tbody>
-        <tr><td><code>apps/web/src/App.tsx</code></td><td>Роутинг четырёх detail-страниц без подключения нового router dependency.</td></tr>
-        <tr><td><code>apps/web/src/features/health-detail/*</code></td><td>Общие config, loader, model, page и focused tests.</td></tr>
-        <tr><td><code>apps/web/src/components/*</code></td><td>Только действительно общие detail-компоненты; существующие Surface, StatusPanel и charts переиспользуются.</td></tr>
-        <tr><td><code>apps/web/src/api/client.ts</code></td><td>Опции metric query: <code>agg</code>, <code>bucket</code>, <code>by_source</code>.</td></tr>
-        <tr><td><code>apps/web/src/i18n/index.ts</code></td><td>RU/EN/SR строки страницы и состояний.</td></tr>
-        <tr><td><code>apps/web/src/styles/index.css</code></td><td>Detail layout и три accent-темы с mobile-first адаптацией.</td></tr>
-        <tr><td><code>apps/web/tests/visual/*</code></td><td>Визуальные сценарии трёх страниц и ключевых partial/empty states.</td></tr>
-        <tr><td><code>scripts/resolve-production-pair.sh</code>, routing tests, deploy example</td><td>Добавить <code>/activity</code>, <code>/cardio</code>, <code>/recovery</code> в canary/cutover rule.</td></tr>
+        <tr><td><code>apps/web/src/App.tsx</code></td><td>Routing of four detail pages without adding a new router dependency.</td></tr>
+        <tr><td><code>apps/web/src/features/health-detail/*</code></td><td>Common config, loader, model, page and focused tests.</td></tr>
+        <tr><td><code>apps/web/src/components/*</code></td><td>Only truly common detail components; existing Surface, StatusPanel and charts are reused.</td></tr>
+        <tr><td><code>apps/web/src/api/client.ts</code></td><td>Metric query options: <code>agg</code>, <code>bucket</code>, <code>by_source</code>.</td></tr>
+        <tr><td><code>apps/web/src/i18n/index.ts</code></td><td>RU/EN/SR strings for the page and states.</td></tr>
+        <tr><td><code>apps/web/src/styles/index.css</code></td><td>Detail layout and three accent themes with mobile-first adaptation.</td></tr>
+        <tr><td><code>apps/web/tests/visual/*</code></td><td>Visual scenarios of the three pages and key partial/empty states.</td></tr>
+        <tr><td><code>scripts/resolve-production-pair.sh</code>, routing tests, deploy example</td><td>Add <code>/activity</code>, <code>/cardio</code>, <code>/recovery</code> to the canary/cutover rule.</td></tr>
       </tbody>
     </table>
-    <p><strong>Backend API, OpenAPI schema и база данных:</strong> изменений не ожидается. Если реализация выявит нехватку стабильного поля в контракте, работа останавливается и план пересогласуется.</p>
+    <p><strong>Backend API, OpenAPI schema and database:</strong> no changes expected. If implementation reveals a missing stable field in the contract, work stops and the plan is re-approved.</p>
   </section>
 
   <section>
-    <h2>6. Порядок реализации</h2>
+    <h2>6. Implementation order</h2>
     <ol>
-      <li>Добавить конфигурацию трёх разделов и общий параметризованный metric loader.</li>
-      <li>Собрать чистые view-model функции с явной семантикой missing/partial и unit formatting.</li>
-      <li>Реализовать shared detail-компоненты и страницу; подключить Activity, затем Cardio и Recovery только конфигурацией.</li>
-      <li>Добавить локализацию RU/EN/SR и fixtures для normal, sparse, empty и unauthenticated.</li>
-      <li>Подключить маршруты в React, сохранив coherent navigation к legacy metrics/settings/admin.</li>
-      <li>Расширить production route resolver и тесты; сначала canary, затем cutover после ручной QA.</li>
-      <li>Обновить этот план фактическими файлами, выполненными проверками и известными ограничениями.</li>
+      <li>Add the configuration of the three sections and a common parameterised metric loader.</li>
+      <li>Build pure view-model functions with explicit missing/partial semantics and unit formatting.</li>
+      <li>Implement shared detail components and the page; connect Activity, then Cardio and Recovery by configuration only.</li>
+      <li>Add RU/EN/SR localisation and fixtures for normal, sparse, empty and unauthenticated.</li>
+      <li>Connect routes in React, keeping coherent navigation to legacy metrics/settings/admin.</li>
+      <li>Extend the production route resolver and tests; canary first, then cutover after manual QA.</li>
+      <li>Update this plan with actual files, checks performed and known limitations.</li>
     </ol>
   </section>
 
   <section>
-    <h2>7. Автоматические проверки</h2>
+    <h2>7. Automated checks</h2>
     <ul class="checklist">
       <li><code>pnpm --dir apps/web check</code></li>
-      <li><code>pnpm --dir apps/web test:visual</code> для новых fixture-сценариев</li>
-      <li><code>go test ./internal/api ./internal/ui</code> — released contract и legacy fallback</li>
+      <li><code>pnpm --dir apps/web test:visual</code> for the new fixture scenarios</li>
+      <li><code>go test ./internal/api ./internal/ui</code> — released contract and legacy fallback</li>
       <li><code>bash scripts/test-production-routing-config.sh</code></li>
       <li><code>bash scripts/test-production-traefik-rules.sh</code></li>
-      <li>Полный required CI до merge; публикация только совместимой backend/frontend pair.</li>
+      <li>Full required CI before merge; publish only a compatible backend/frontend pair.</li>
     </ul>
   </section>
 
   <section>
-    <h2>8. Ручная QA</h2>
+    <h2>8. Manual QA</h2>
     <ul class="checklist">
-      <li>Activity/Cardio/Recovery на mobile и desktop, light и dark.</li>
-      <li>RU/EN/SR: переносы, числа, единицы и даты.</li>
-      <li>Периоды 7/30/90/Всё; текущая точка, длинная и короткая история.</li>
-      <li>Activity не усредняет SUM-метрики; Cardio/Recovery не суммируют AVG-метрики.</li>
-      <li>Нет данных, частичные данные, ошибка одного графика, AI generating/disabled.</li>
-      <li>Навигация назад, переходы с главной и переходы на legacy metric details.</li>
-      <li>Canary cookie ведёт три новых маршрута в React; без cookie legacy остаётся доступен до cutover.</li>
+      <li>Activity/Cardio/Recovery on mobile and desktop, light and dark.</li>
+      <li>RU/EN/SR: line breaks, numbers, units and dates.</li>
+      <li>Periods 7/30/90/All; current point, long and short history.</li>
+      <li>Activity does not average SUM metrics; Cardio/Recovery do not sum AVG metrics.</li>
+      <li>No data, partial data, error of one chart, AI generating/disabled.</li>
+      <li>Back navigation, transitions from home and transitions to legacy metric details.</li>
+      <li>A canary cookie leads the three new routes into React; without the cookie legacy stays available until cutover.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>9. Риски и границы</h2>
+    <h2>9. Risks and boundaries</h2>
     <ul>
-      <li><strong>Семантика агрегаций:</strong> ошибка AVG/SUM визуально правдоподобна, поэтому закрепляется config- и loader-тестами.</li>
-      <li><strong>Ложные нули:</strong> missing points не нормализуются в 0; пустой день не становится плохим днём.</li>
-      <li><strong>Слишком общий компонент:</strong> config описывает композицию, но не превращается в универсальный JSON renderer.</li>
-      <li><strong>AI:</strong> отдельные Activity/Cardio блоки не добавляются в этот scope. Это самостоятельное изменение prompt/cache pipeline.</li>
-      <li><strong>Большой диапазон «Всё»:</strong> отображение использует доступную дневную агрегацию и ограничивает DOM/графическую плотность, не выбрасывая исходный диапазон.</li>
+      <li><strong>Aggregation semantics:</strong> an AVG/SUM error looks visually plausible, so it is pinned by config and loader tests.</li>
+      <li><strong>False zeros:</strong> missing points are not normalised to 0; an empty day does not become a bad day.</li>
+      <li><strong>Too generic a component:</strong> the config describes composition but does not become a universal JSON renderer.</li>
+      <li><strong>AI:</strong> separate Activity/Cardio blocks are not added in this scope. That is a separate change of the prompt/cache pipeline.</li>
+      <li><strong>Large “All” range:</strong> the display uses the available daily aggregation and limits DOM/graphic density without dropping the source range.</li>
     </ul>
   </section>
 
   <section>
-    <h2>10. Rollback и деплой</h2>
-    <p>Схема БД не меняется. Legacy handlers сохраняются. До cutover новые маршруты проверяются через canary rule. Route-level rollback генерирует новый <code>release.env</code>, который возвращает <code>/activity</code>, <code>/cardio</code> и <code>/recovery</code> backend’у; immutable pair digest предыдущего релиза сохраняется. Production deployment всё равно проходит обязательный tenant schema release gate и health checks.</p>
+    <h2>10. Rollback and deploy</h2>
+    <p>The DB schema does not change. Legacy handlers are kept. Before cutover the new routes are checked through a canary rule. Route-level rollback generates a new <code>release.env</code> that returns <code>/activity</code>, <code>/cardio</code> and <code>/recovery</code> to the backend; the immutable pair digest of the previous release is kept. The production deployment still goes through the mandatory tenant schema release gate and health checks.</p>
   </section>
 
   <section>
-    <h2>11. Допущения и открытые вопросы</h2>
+    <h2>11. Assumptions and open questions</h2>
     <ul>
-      <li class="ok">Согласовано: общий HealthDetailPage + config, а не три независимых страницы.</li>
-      <li class="ok">Согласовано: metrics routes выполняются следующим отдельным проходом.</li>
-      <li class="ok">Согласовано: Recovery использует AI; Activity/Cardio честно используют rule-based summary.</li>
-      <li class="defer">Отложено: отдельные AI-блоки Activity и Cardio.</li>
-      <li class="defer">Отложено: удаление legacy route handlers после стабильного cutover.</li>
-      <li>Блокирующих открытых вопросов нет.</li>
+      <li class="ok">Agreed: a common HealthDetailPage + config, not three independent pages.</li>
+      <li class="ok">Agreed: metrics routes are done in the next separate pass.</li>
+      <li class="ok">Agreed: Recovery uses AI; Activity/Cardio honestly use a rule-based summary.</li>
+      <li class="defer">Deferred: separate AI blocks for Activity and Cardio.</li>
+      <li class="defer">Deferred: removal of legacy route handlers after a stable cutover.</li>
+      <li>There are no blocking open questions.</li>
     </ul>
   </section>
 
   <section class="approval">
     <h2>Approval gate</h2>
-    <p><strong>Одобрение получено 6 августа 2026 командой «погнали».</strong></p>
-    <p>Production-код изменён только после approval gate.</p>
+    <p><strong>Approval received on 6 August 2026 with the command “let's go”.</strong></p>
+    <p>Production code was changed only after the approval gate.</p>
   </section>
 
   <section class="approval">
-    <h2>12. Что реализовано</h2>
+    <h2>12. What was implemented</h2>
     <ul class="checklist">
-      <li>Добавлен один <code>HealthDetailPage</code> для <code>/activity</code>, <code>/cardio</code> и <code>/recovery</code>; различия задаются через <code>HealthSectionConfig</code>.</li>
-      <li>Общий loader сохраняет обязательный briefing, загружает независимые ресурсы через settled-результаты и применяет server chart contract для <code>SUM</code>/<code>AVG</code>.</li>
-      <li>Activity сравнивает шаги с доступной личной базой; Cardio не превращает VO₂ max в искусственный score; Recovery читает только точный сохранённый блок <code>RECOVERY</code>.</li>
-      <li>Hero, context, KPI, графики, period picker и раскрывающиеся explainers переиспользуются всеми тремя маршрутами. Главный показатель не дублируется в KPI.</li>
-      <li>Добавлены normal/partial/empty fixtures, RU/EN/SR, line/bar charts и явные missing-состояния без подстановки нулей.</li>
-      <li>Production canary/cutover rules расширены тремя маршрутами; legacy handlers сохранены для rollback.</li>
-      <li>После review добавлены polling cold AI cache для Recovery, корректная поддержка readiness=0, нормализация production-лейблов VO₂, own-property route guard и защита расчётов от нечисловых значений.</li>
-      <li>Metric query options теперь выводятся из generated OpenAPI operation type; fixture resources и форматтер дат мемоизированы, KPI-grid адаптируется к числу карточек.</li>
+      <li>Added one <code>HealthDetailPage</code> for <code>/activity</code>, <code>/cardio</code> and <code>/recovery</code>; differences are set through <code>HealthSectionConfig</code>.</li>
+      <li>The common loader keeps the mandatory briefing, loads independent resources through settled results and applies the server chart contract for <code>SUM</code>/<code>AVG</code>.</li>
+      <li>Activity compares steps with the available personal baseline; Cardio does not turn VO₂ max into an artificial score; Recovery reads only the exact saved <code>RECOVERY</code> block.</li>
+      <li>Hero, context, KPI, charts, period picker and expandable explainers are reused by all three routes. The main indicator is not duplicated in the KPIs.</li>
+      <li>Added normal/partial/empty fixtures, RU/EN/SR, line/bar charts and explicit missing states without substituting zeros.</li>
+      <li>Production canary/cutover rules extended with three routes; legacy handlers kept for rollback.</li>
+      <li>After review added polling of the cold AI cache for Recovery, correct support for readiness=0, normalisation of production VO₂ labels, an own-property route guard and protection of calculations against non-numeric values.</li>
+      <li>Metric query options are now derived from the generated OpenAPI operation type; fixture resources and the date formatter are memoised, the KPI grid adapts to the number of cards.</li>
     </ul>
   </section>
 
   <section>
-    <h2>13. Фактические проверки</h2>
+    <h2>13. Actual checks</h2>
     <ul class="checklist">
-      <li><code>pnpm --dir apps/web check</code> — passed после review: contract, typecheck, ESLint, 19 test files / 100 tests, production build.</li>
-      <li><code>pnpm --dir apps/web exec playwright test tests/visual/health-detail.spec.ts --workers=1</code> — passed: 4/4 сценария.</li>
+      <li><code>pnpm --dir apps/web check</code> — passed after review: contract, typecheck, ESLint, 19 test files / 100 tests, production build.</li>
+      <li><code>pnpm --dir apps/web exec playwright test tests/visual/health-detail.spec.ts --workers=1</code> — passed: 4/4 scenarios.</li>
       <li><code>go test ./internal/api ./internal/ui -count=1</code> — passed.</li>
-      <li><code>bash scripts/test-production-routing-config.sh</code> — passed для canary, cutover и rollback.</li>
-      <li>Ручной mobile QA на 390×844: Activity и Recovery, реальная отрисовка всех графиков, отсутствие horizontal overflow и ошибок консоли.</li>
-      <li><code>scripts/test-production-traefik-rules.sh</code> не завершился локально из-за недоступных Docker credential helpers; изменение самого rule contract покрыто прошедшим routing-config тестом и остаётся обязательной CI-проверкой.</li>
+      <li><code>bash scripts/test-production-routing-config.sh</code> — passed for canary, cutover and rollback.</li>
+      <li>Manual mobile QA at 390×844: Activity and Recovery, real rendering of all charts, no horizontal overflow or console errors.</li>
+      <li><code>scripts/test-production-traefik-rules.sh</code> did not finish locally because Docker credential helpers were unavailable; the change of the rule contract itself is covered by the passing routing-config test and remains a mandatory CI check.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>14. Известные ограничения и продолжение</h2>
+    <h2>14. Known limitations and continuation</h2>
     <ul>
-      <li>«Всё» для readiness ограничено текущим backend endpoint максимумом в 365 дней; metric-графики Activity/Cardio/Recovery используют весь доступный серверный диапазон.</li>
-      <li>Fixtures покрывают unauthenticated на уровне page-state тестируемой логики, но не добавляют отдельную query-кнопку для этого состояния.</li>
-      <li>Полный dark/desktop/RU/EN/SR visual matrix остаётся частью CI и pre-merge review; текущий ручной прогон сфокусирован на наиболее рискованной мобильной композиции.</li>
-      <li>Следующий самостоятельный проход — React-миграция <code>/metrics</code> и <code>/metrics/{name}</code>.</li>
+      <li>“All” for readiness is limited by the current backend endpoint maximum of 365 days; the Activity/Cardio/Recovery metric charts use the whole available server range.</li>
+      <li>Fixtures cover unauthenticated at the level of page-state tested logic but do not add a separate query button for this state.</li>
+      <li>The full dark/desktop/RU/EN/SR visual matrix remains part of CI and pre-merge review; the current manual run focused on the riskiest mobile composition.</li>
+      <li>The next separate pass is the React migration of <code>/metrics</code> and <code>/metrics/{name}</code>.</li>
     </ul>
   </section>
 </main>
