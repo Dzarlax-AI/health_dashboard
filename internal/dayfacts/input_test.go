@@ -134,6 +134,8 @@ func TestStory(t *testing.T) {
 			[]string{"tennis: after each of the last 2 times the night was long"}},
 		{"pulse", Material{Workouts: []Workout{{Name: "Tennis", HR: ptr(150.0), UsualHR: ptr(130.0)}}}, []string{"tennis: the pulse was much higher than usual"}},
 		{"second very short", Material{Story: Story{Nights: sleep(5, 7.5, 7.5, 5.5)}}, []string{"the second very short night within a week, the previous one was on Saturday"}},
+		{"three very short", Material{Story: Story{Nights: sleep(5, 7.5, 5, 5, 7.5)}}, nil},
+		{"debt unknown", Material{Decision: Decision{Kind: "bed"}, Story: Story{Nights: sleep(7.5, 0, 5.5)}}, nil},
 		{"streak", Material{Story: Story{Nights: sleep(6.5, 6.5, 6.5, 7.5)}}, []string{"short nights in a row: 3"}},
 		{"after short", Material{Story: Story{Nights: sleep(7.5, 6.5, 6.5, 7.5)}}, []string{"before last night there were 2 short ones in a row, this one at last is not short"}},
 		{"debt", Material{Decision: Decision{Kind: "bed"}, Story: Story{Nights: sleep(7.5, 5.5, 7.5)}}, []string{"on Monday the night was very short, and there has been no long one since"}},
@@ -148,6 +150,12 @@ func TestStory(t *testing.T) {
 		}
 	}
 	long := Material{Date: "2026-06-30", Facts: []Fact{{Metric: "sleep", Usual: 7.5}}, Story: Story{Nights: map[int]float64{0: 9, 20: 9.1}}}
+	if got := words["en"].story(long, "en", name); len(got) != 0 {
+		t.Errorf("a span of unknown nights: %q", got)
+	}
+	for d := 1; d < 19; d++ { // one of the twenty stays unknown
+		long.Story.Nights[d] = 7.5
+	}
 	for lang, want := range map[string]string{"en": "since 10 June", "ru": "с 10 июня", "sr": "od 10. juna"} {
 		if got := words[lang].story(long, lang, name); len(got) != 1 || !strings.HasSuffix(got[0].text, want) {
 			t.Errorf("%s: %q", lang, got)

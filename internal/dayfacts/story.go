@@ -184,21 +184,28 @@ func (l *languageWords) story(m Material, lang string, name func(string) string)
 
 	about = aboutNight
 	if !m.NightPartial && known(0) {
-		since := 0 // days to the last night at least as short (long)
+		// Days to the last night at least as short (long). With more than one night
+		// in ten unknown on the way nobody can say there was none.
+		since, unknown := 0, 0
 		for d := 1; d <= 60 && since == 0; d++ {
-			if known(d) && (short(0) && nights[d] <= nights[0] || long(0) && nights[d] >= nights[0]) {
+			if !known(d) {
+				unknown++
+			} else if short(0) && nights[d] <= nights[0] || long(0) && nights[d] >= nights[0] {
 				since = d
 			}
 		}
 		if nights[0] <= usual-veryShort {
-			for d := 2; d < 7; d++ {
+			var earlier []int
+			for d := 1; d < 7; d++ {
 				if known(d) && nights[d] <= usual-veryShort {
-					add(w.secondShort, w.weekdays[back(d).Weekday()])
-					break
+					earlier = append(earlier, d)
 				}
 			}
+			if len(earlier) == 1 && earlier[0] > 1 { // the one of yesterday is told by the streak
+				add(w.secondShort, w.weekdays[back(earlier[0]).Weekday()])
+			}
 		}
-		if since >= sinceDays {
+		if since >= sinceDays && unknown*10 <= since {
 			add(map[bool]string{true: w.shortSince, false: w.longSince}[short(0)], on(since))
 		}
 		if n := streak(0); n > 1 {
@@ -208,7 +215,7 @@ func (l *languageWords) story(m Material, lang string, name func(string) string)
 		} else if long(0) && long(1) && !long(2) {
 			add("%s", w.twoLong)
 		}
-		for d := 1; d < 5 && slices.Contains([]string{"bed", "catch_up"}, m.Decision.Kind) && !long(d-1); d++ {
+		for d := 1; d < 5 && slices.Contains([]string{"bed", "catch_up"}, m.Decision.Kind) && known(d-1) && !long(d-1); d++ {
 			if known(d) && nights[d] <= usual-veryShort {
 				add(w.debt, w.weekdays[back(d).Weekday()])
 				break

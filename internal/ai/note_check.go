@@ -145,9 +145,11 @@ var noteOrdinals = map[string]*regexp.Regexp{
 	"7": regexp.MustCompile(`(?i)седьм|\bseventh\b|sedm[aiou]`),
 }
 
+// A count of nights or weeks says nothing of hours or distances (noteAmount).
 // A story that says since which date gives its span in months as well.
 var (
 	noteSince  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:с|со|since|od) \d{1,2}\.? \p{L}+`)
+	noteAmount = regexp.MustCompile(`(?i)(?:час|минут|километр|удар|hour|minute|kilomet|beat|sat|minut)\p{L}*$`)
 	noteMonths = regexp.MustCompile(`(?i)^(?:месяц|month|mesec)`)
 )
 
@@ -168,7 +170,7 @@ func noteOnlyProblem(in dayfacts.Input, s, lang string) string {
 			found = strings.ToLower(m[2])
 		}
 		parts := strings.Fields(found)
-		if n := noteNumerals[parts[0]]; n != "" && (slices.Contains(words, n) || noteOrdinals[n] != nil && noteOrdinals[n].MatchString(given)) ||
+		if n := noteNumerals[parts[0]]; n != "" && !noteAmount.MatchString(found) && (slices.Contains(words, n) || noteOrdinals[n] != nil && noteOrdinals[n].MatchString(given)) ||
 			slices.Contains(words, parts[0]) || noteMonths.MatchString(found) && noteSince.MatchString(given) {
 			continue
 		}

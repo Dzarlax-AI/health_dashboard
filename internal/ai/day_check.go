@@ -103,7 +103,7 @@ var dayRunOrders = map[string]*regexp.Regexp{
 var daySports = daySportWords(map[string][]string{
 	"ru": {`трениров*|тренинг*|спорт*|матч*|упражнен*|зарядк*|фитнес*|кардио|мяч*|приседа*|присяд*|отжима*|подтягива*|планк*|кроссфит*|выложись|на полную|хорош* нагрузк*|в (?:спорт)?зал`,
 		`теннис*`, `падел*`, `сквош*`, `бадминтон*`, `футбол*`, `баскетбол*`, `волейбол*`, `хокке*`, `бейсбол*`, `гольф*`,
-		`бег|бега|бегу|бегом|беге|пробеж*|забег*|марафон*`, `плавани*|заплыв*|бассейн*`, `велосипед*|велик|велика|велике|велотрен*|велопрогул*|велозаезд*`, `бокс*|кикбокс*`, `единоборств*|карате|дзюдо`,
+		`бег|бега|бегу|бегом|беге|пробеж*|забег*|марафон*`, `плавани*|заплыв*|бассейн*`, `велосипед*|велик|велика|велике|велотрен*|велопрогул*|велозаезд*|велоспорт*|велогонк*`, `бокс*|кикбокс*`, `единоборств*|карате|дзюдо`,
 		`скалолаз*`, `коньк*|каток|катк*`, `лыж*|сноуборд*`, `с[её]рф*`, `греб*`, `танц*`, `степпер*`, `эллип*`},
 	"en": {`workout*|training|exercis(?:e|es|ing)|sport|sports|gym|fitness|cardio|playing|ball|squats|push-ups|pull-ups|crossfit|all out`,
 		`tennis`, `padel`, `squash`, `badminton`, `football|soccer`, `basketball`, `volleyball`, `hockey`, `baseball`, `golf`,
@@ -184,9 +184,9 @@ var (
 	)
 	// dayOffers calls to a sport of the past again, in a line that only tells.
 	dayOffers = dayWords(
-		[]string{`подойд*|полезн*|захоч*|попроб*|давай|сходи|ещ[её] (?:немного|чуть)`},
-		[]string{`(?:is|would be|sounds) (?:_ )?(?:fine|nice|good)|would suit|more @|try|let['’]s|won['’]t hurt`},
-		[]string{`prija|još malo|probaj|hajde`},
+		[]string{`подойд*|наслажд*|полезн*|захоч*|попроб*|давай|сходи|ещ[её] (?:немного|чуть)`},
+		[]string{`(?:is|would be|sounds) (?:_ )?(?:fine|nice|good)|would suit|more @|try|enjoy*|let['’]s|won['’]t hurt`},
+		[]string{`prija|uživaj*|još malo|probaj|hajde`},
 	)
 	// dayNotRunning is "run" that is no sport.
 	dayNotRunning = regexp.MustCompile(`(?i)\b(?:(?:run|runs|running) (?:low|out|late|down|short)|long run)\b`)
