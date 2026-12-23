@@ -9,6 +9,7 @@ import (
 	"time"
 
 	api "health-receiver/internal/api"
+	"health-receiver/internal/storage"
 )
 
 func TestRecentWorkoutAloneIsNotAnAttentionFinding(t *testing.T) {
@@ -179,5 +180,62 @@ func TestTodayBundle(t *testing.T) {
 	}
 	if err := bundle.Screen.ValidateCatalog(5); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The widget is on exactly when Today is, and shows Today's own values.
+func TestWidgetScreenFollowsToday(t *testing.T) {
+	f := screenReadsFixture(t)
+	read := func(path string) api.ScreenView {
+		t.Helper()
+		var view api.ScreenView
+		if err := json.Unmarshal(f.get(t, path), &view); err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	if read("/api/screens/widget?lang=en&catalog=5").Enabled {
+		t.Fatal("the widget is on without Today")
+	}
+	if err := f.db.SaveSettings(map[string]string{screenFlag(api.ScreenKeyToday): "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if read("/api/screens/widget?lang=en&catalog=1").Enabled {
+		t.Fatal("catalog 1 enabled the widget")
+	}
+	widget, today := read("/api/screens/widget?lang=en&catalog=5"), read("/api/screens/today?lang=en&catalog=5")
+	if err := widget.ValidateCatalog(5); err != nil {
+		t.Fatal(err)
+	}
+	if !widget.Enabled || widget.Key != api.ScreenKeyWidget || widget.Hero == nil || widget.Hero.RingRow == nil || len(widget.Hero.RingRow.Items) != 3 {
+		t.Fatalf("widget envelope %+v", widget)
+	}
+	energy, ring := widget.Hero.RingRow.Items[0], today.Hero.RingRow.Items[0]
+	if energy.ValueText != ring.ValueText || energy.AsOf != ring.AsOf {
+		t.Fatalf("widget energy %+v, Today %+v", energy, ring)
+	}
+	if len(widget.Blocks) == 0 || widget.Blocks[0].ID != "widget.activity" || widget.Blocks[0].RingRow.Items[1].AsOf != "" {
+		t.Fatalf("exercise before any was recorded %+v", widget.Blocks)
+	}
+	day := time.Now().UTC()
+	yesterday, older := day.AddDate(0, 0, -1).Format(time.DateOnly), day.AddDate(0, 0, -2).Format(time.DateOnly)
+	id, err := f.db.InsertRaw(storage.Record{ContentType: "application/json", Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.InsertPoints(id, []storage.MetricPoint{
+		{MetricName: "apple_exercise_time", Units: "min", Date: older + " 10:00:00 +0000", Qty: 90, Source: "Watch"},
+		{MetricName: "apple_exercise_time", Units: "min", Date: yesterday + " 10:00:00 +0000", Qty: 30, Source: "Watch"},
+		{MetricName: "apple_exercise_time", Units: "min", Date: yesterday + " 11:00:00 +0000", Qty: 12, Source: "Watch"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.UpsertRecentCache([]string{older, yesterday}, false); err != nil {
+		t.Fatal(err)
+	}
+	// The newest day with exercise keeps its own sum and date.
+	minutes := read("/api/screens/widget?lang=en&catalog=5").Blocks[0].RingRow.Items[1]
+	if minutes.ValueText != "42 min" || minutes.AsOf != yesterday || minutes.Caption == "" {
+		t.Fatalf("widget exercise %+v", minutes)
 	}
 }

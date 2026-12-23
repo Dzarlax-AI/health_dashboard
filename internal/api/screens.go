@@ -31,10 +31,12 @@ const (
 	ScreenKeySection = "section"
 	ScreenKeyToday   = "today"
 	ScreenKeyMetric  = "metric"
+	// ScreenKeyWidget is the short form of Today for a phone widget.
+	ScreenKeyWidget = "widget"
 )
 
 // ScreenKeys lists every screen key the operation serves.
-var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection, ScreenKeyToday, ScreenKeyMetric}
+var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection, ScreenKeyToday, ScreenKeyMetric, ScreenKeyWidget}
 
 // Screen catalog versions. A client asks for a version with ?catalog=N; without
 // it the server only composes blocks of catalog v1. A value above

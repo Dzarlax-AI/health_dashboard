@@ -71,7 +71,11 @@ func TestScreenCatalogQuery(t *testing.T) {
 func TestScreenRegistryMatchesKeys(t *testing.T) {
 	for _, key := range clientapi.ScreenKeys {
 		spec, ok := screenRegistry[key]
-		if !ok || spec.compose == nil || spec.flag != "screen_config_"+key+"_enabled" || spec.minCatalog < 1 {
+		flagKey := key
+		if key == clientapi.ScreenKeyWidget {
+			flagKey = clientapi.ScreenKeyToday // the widget is the short form of Today
+		}
+		if !ok || spec.compose == nil || spec.flag != "screen_config_"+flagKey+"_enabled" || spec.minCatalog < 1 {
 			t.Errorf("screen %q: registry entry %+v", key, spec)
 		}
 	}

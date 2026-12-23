@@ -8148,7 +8148,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Screen key. */
-                key: "sleep" | "energy" | "trends" | "section" | "today" | "metric";
+                key: "sleep" | "energy" | "trends" | "section" | "today" | "metric" | "widget";
             };
             cookie?: never;
         };

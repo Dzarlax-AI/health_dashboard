@@ -1,0 +1,101 @@
+{
+  "key": "widget",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сегодня",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "hero": {
+    "id": "widget.hero",
+    "type": "ring_row",
+    "as_of": "2026-12-11",
+    "ring_row": {
+      "items": [
+        {
+          "id": "energy",
+          "title": "Энергия",
+          "value_text": "64",
+          "fraction": 0.64,
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Энергия",
+            "screen": "energy"
+          }
+        },
+        {
+          "id": "recovery",
+          "title": "Восстановление",
+          "value_text": "78",
+          "fraction": 0.78,
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Восстановление",
+            "screen": "section",
+            "params": {
+              "section": "recovery"
+            }
+          }
+        },
+        {
+          "id": "sleep",
+          "title": "Сон",
+          "value_text": "7 ч 20 мин",
+          "caption": "10 декабря",
+          "as_of": "2026-12-10",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Сон",
+            "screen": "sleep"
+          }
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "widget.activity",
+      "type": "ring_row",
+      "as_of": "2026-12-11",
+      "ring_row": {
+        "items": [
+          {
+            "id": "steps",
+            "title": "Шаги",
+            "value_text": "8 412",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Шаги",
+              "metric": "step_count"
+            }
+          },
+          {
+            "id": "exercise",
+            "title": "Минуты упражнений",
+            "value_text": "42 мин",
+            "caption": "10 декабря",
+            "as_of": "2026-12-10",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Минуты упражнений",
+              "metric": "apple_exercise_time"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "widget.verdict",
+      "type": "callout",
+      "as_of": "2026-12-11",
+      "callout": {
+        "title": "Умеренная нагрузка",
+        "body": "Сон почти как обычно.",
+        "tone": "neutral"
+      }
+    }
+  ],
+  "catalog": 5
+}
