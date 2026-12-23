@@ -54,6 +54,10 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 		if morningLifecycleDue(ncfg, now, reportDone, row != nil) || (!reportDone && morningAIShouldPrewarm(ncfg, now, false)) {
 			makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, defaults, apnsSender)()
 		}
+		// Last: a slow push service must not delay a report.
+		if err := apnspush.WakeSilentApp(ctx, db, apnsSender, defaults, time.Now()); err != nil {
+			log.Printf("apns: sync wake: %v", err)
+		}
 	}
 	tick()
 	ticker := time.NewTicker(time.Minute)
