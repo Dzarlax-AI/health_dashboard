@@ -41,6 +41,9 @@ func TestWorkoutZoneIngestSQL(t *testing.T) {
 	if err := db.EnsureAllTables(); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.EnsureIndexesContext(ctx); err != nil {
+		t.Fatal(err)
+	}
 	zones, err := health.ParseHRZones("100,120,140,160")
 	if err != nil {
 		t.Fatal(err)

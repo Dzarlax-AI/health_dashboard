@@ -42,7 +42,8 @@ import (
 // v46 adds the norm of each device night and grid_lead_device (grid rule 14).
 // v47 adds the receipt columns of a device night and the sleep total the device sent.
 // v48 adds the moments asleep of a device night and grid_sleep_days, the sleep of each day by one device.
-const SchemaContractVersion = 48
+// v49 adds the recording device of a workout and the watch its pulse was read from.
+const SchemaContractVersion = 49
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally
@@ -189,7 +190,7 @@ var schemaContract = ContractManifest{
 		"import_runs":              {"heartbeat_at", "lease_token"},
 		"metric_points":            {"quality", "origin", "import_run_id", "source_snapshot_at"},
 		"hourly_metrics":           {"sample_count"},
-		"workouts":                 {"origin", "import_run_id", "source_snapshot_at"},
+		"workouts":                 {"origin", "import_run_id", "source_snapshot_at", "source_name", "pulse_source"},
 		"daily_scores":             {"energy_capacity", "energy_eod_current", "energy_drain", "energy_verdict", "baseline_hr_overnight", "sustained_hr_load", "stress_flags", "sleep_unspecified"},
 		"naive_baselines":          {"reason"},
 		"chip_calibrations":        {"cutoff", "p80", "base_rate", "status", "method"},

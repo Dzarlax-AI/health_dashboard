@@ -852,6 +852,7 @@ func (s *ImportSession) promoteWorkouts(ctx context.Context, tx pgx.Tx) error {
 			is_indoor = excluded.is_indoor,
 			location = excluded.location,
 			avg_hr_bpm = excluded.avg_hr_bpm,
+			pulse_source = NULL,
 			max_hr_bpm = excluded.max_hr_bpm,
 			energy_kcal = excluded.energy_kcal,
 			intensity = excluded.intensity,
