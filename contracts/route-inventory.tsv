@@ -31,12 +31,12 @@ path	method	access	kind	openapi	path_clients
 /api/admin/users	POST	admin	api	yes	react
 /api/admin/users/{username}/api-key	GET	admin	api	yes	react
 /api/ai-briefing	GET	profile	api	yes	react,ios
-/api/auth/methods	GET	public	api	yes	
-/api/auth/token	POST	public	api	yes	
+/api/auth/methods	GET	public	api	yes	ios
+/api/auth/token	POST	public	api	yes	ios
 /api/dashboard	GET	profile	api	yes	react,ios
 /api/derived-metrics	GET	profile	api	yes	react
 /api/devices	GET	profile	api	yes	react
-/api/devices/current	DELETE	profile	api	yes	
+/api/devices/current	DELETE	profile	api	yes	ios
 /api/devices/{id}	DELETE	profile	api	yes	react
 /api/energy-history	GET	profile	api	yes	react,ios
 /api/explanations/{key}	GET	profile	api	yes	react,ios
