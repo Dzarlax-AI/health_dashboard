@@ -232,6 +232,32 @@ func nightBlock(tx texts, id string, rows []api.ScreenListRow, preliminary bool)
 	return block
 }
 
+type recoveryScore struct {
+	value       float64
+	date, key   string
+	preliminary bool
+}
+
+// nightRecovery is the recovery score with its date, or the newest known one.
+// Nil means the profile has no score at all.
+func nightRecovery(b health.BriefingResponse, today string) *recoveryScore {
+	if r := b.ReadinessServing; r != nil && !b.ReadinessNoScore() && r.Status != health.ReadinessServingStale && r.Status != health.ReadinessServingMissing && b.Date != "" {
+		return &recoveryScore{value: float64(b.ReadinessToday), date: b.Date, key: b.ReadinessExplanationKey,
+			preliminary: b.Date == today && (b.ReadinessConfidence == health.ReadinessConfidenceProvisional || b.ReadinessConfidence == health.ReadinessConfidenceLow || r.Status == health.ReadinessServingDataAccruing || r.Status == health.ReadinessServingLowCoverage)}
+	}
+	if b.ReadinessServing == nil && b.RecoveryPct != 0 {
+		return &recoveryScore{value: float64(b.RecoveryPct), date: b.Date, key: b.ReadinessExplanationKey}
+	}
+	if latest := b.ReadinessLatest; latest != nil {
+		key := ""
+		if latest.Date == b.Date {
+			key = b.ReadinessExplanationKey
+		}
+		return &recoveryScore{value: latest.Value, date: latest.Date, key: key}
+	}
+	return nil
+}
+
 // nightRows are the recovery score, then the night values it is made of, with
 // their points in it. Today and Sleep build them here, so the two cannot
 // disagree; Sleep leaves the duration out, its own card shows it.
@@ -252,23 +278,10 @@ func nightRows(tx texts, b health.BriefingResponse, today string, withDuration b
 	}
 
 	recovery := api.ScreenListRow{Title: tx.text("recovery"), Icon: "leaf", Navigation: todayDestination("section", "recovery", tx.text("recovery"))}
-	setRecovery := func(v float64, date, key string) {
-		recovery.ValueText, recovery.AsOf = tx.fill("night_of_100", "value", formatNumber(math.Round(v), 0, tx.lang)), date
-		recovery.Action = todayExplanation(tx, key, b.Date)
-	}
-	if r := b.ReadinessServing; r != nil && !b.ReadinessNoScore() && r.Status != health.ReadinessServingStale && r.Status != health.ReadinessServingMissing && b.Date != "" {
-		setRecovery(float64(b.ReadinessToday), b.Date, b.ReadinessExplanationKey)
-		if b.Date == today && (b.ReadinessConfidence == health.ReadinessConfidenceProvisional || b.ReadinessConfidence == health.ReadinessConfidenceLow || r.Status == health.ReadinessServingDataAccruing || r.Status == health.ReadinessServingLowCoverage) {
-			preliminary = true
-		}
-	} else if b.ReadinessServing == nil && b.RecoveryPct != 0 {
-		setRecovery(float64(b.RecoveryPct), b.Date, b.ReadinessExplanationKey)
-	} else if latest := b.ReadinessLatest; latest != nil {
-		key := ""
-		if latest.Date == b.Date {
-			key = b.ReadinessExplanationKey
-		}
-		setRecovery(latest.Value, latest.Date, key)
+	if r := nightRecovery(b, today); r != nil {
+		recovery.ValueText, recovery.AsOf = tx.fill("night_of_100", "value", formatNumber(math.Round(r.value), 0, tx.lang)), r.date
+		recovery.Action = todayExplanation(tx, r.key, b.Date)
+		preliminary = r.preliminary
 	}
 	if recovery.ValueText != "" {
 		rows = append(rows, recovery)

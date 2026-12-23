@@ -19,6 +19,17 @@ func (h *Handler) composeTodayScreen(ctx context.Context, db *storage.DB, schema
 	return todayScreenFromBundle(resp, lang, now, catalog), nil
 }
 
+// composeWidgetScreen reads the same capture as Today, so the widget and the
+// screen it opens cannot disagree.
+func (h *Handler) composeWidgetScreen(ctx context.Context, db *storage.DB, schema, lang string, catalog int, _ map[string]string) (clientapi.ScreenView, error) {
+	now := time.Now()
+	resp, err := h.readTodayBundle(ctx, db, schema, lang, now, true)
+	if err != nil {
+		return clientapi.ScreenView{}, err
+	}
+	return screens.BuildWidget(screens.TodayInput{Catalog: catalog, Lang: lang, GeneratedAt: now, Briefing: *resp.Briefing, Insights: resp}), nil
+}
+
 func todayScreenFromBundle(resp clientapi.TodayInsightsResponse, lang string, now time.Time, catalog int) clientapi.ScreenView {
 	return screens.BuildToday(screens.TodayInput{Catalog: catalog, Lang: lang, GeneratedAt: now, Briefing: *resp.Briefing, Insights: resp})
 }

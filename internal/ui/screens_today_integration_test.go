@@ -181,3 +181,36 @@ func TestTodayBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The widget is on exactly when Today is, and shows Today's own values.
+func TestWidgetScreenFollowsToday(t *testing.T) {
+	f := screenReadsFixture(t)
+	read := func(path string) api.ScreenView {
+		t.Helper()
+		var view api.ScreenView
+		if err := json.Unmarshal(f.get(t, path), &view); err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	if read("/api/screens/widget?lang=en&catalog=5").Enabled {
+		t.Fatal("the widget is on without Today")
+	}
+	if err := f.db.SaveSettings(map[string]string{screenFlag(api.ScreenKeyToday): "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if read("/api/screens/widget?lang=en&catalog=1").Enabled {
+		t.Fatal("catalog 1 enabled the widget")
+	}
+	widget, today := read("/api/screens/widget?lang=en&catalog=5"), read("/api/screens/today?lang=en&catalog=5")
+	if err := widget.ValidateCatalog(5); err != nil {
+		t.Fatal(err)
+	}
+	if !widget.Enabled || widget.Key != api.ScreenKeyWidget || widget.Hero == nil || widget.Hero.RingRow == nil || len(widget.Hero.RingRow.Items) != 3 {
+		t.Fatalf("widget envelope %+v", widget)
+	}
+	energy, ring := widget.Hero.RingRow.Items[1], today.Hero.RingRow.Items[0]
+	if energy.ValueText != ring.ValueText || energy.AsOf != ring.AsOf {
+		t.Fatalf("widget energy %+v, Today %+v", energy, ring)
+	}
+}

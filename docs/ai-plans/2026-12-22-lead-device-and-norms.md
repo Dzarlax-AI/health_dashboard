@@ -327,11 +327,11 @@ Grid rule 16, device nights 4, pick 2. The schema contract and formulas did not 
 
 ### Stage 6: widget (added 2026-12-23)
 
-Draft; the contents must be approved before starting.
+Design approved on 2026-12-23: "Horizon", the landscape of the app fills the widget and Recovery is the large number.
 
-- **What to show.** Proposal: small — Recovery and energy; medium — also sleep and the conclusion of the day; on the Lock Screen — one ring.
-- **Where from.** The server decides the content: the widget draws the ready "Today" screen and computes nothing itself. First check whether the current response is enough or a small separate block is needed; a new field only optional.
-- **Access.** A widget is a separate program. The key needs a shared Keychain, the latest data an App Group. The key of existing installations must be migrated without signing in again.
+- **What to show.** Small — Recovery and energy; medium — also sleep and the conclusion of the day; on the Lock Screen — a Recovery ring, or the conclusion with energy.
+- **Where from.** The server decides the content: the widget draws `GET /api/screens/widget`, a short form of "Today" made of the same parts, and computes nothing itself.
+- **Access.** A widget is a separate program. The app keeps its own key where it is and gives the widget a copy in an App Group Keychain item, so existing installations need no migration and no new sign-in. Signing out removes the copy and the last stored values.
 - **Freshness.** iOS decides how often to refresh the widget. The app asks to refresh it after sync. If there is no value for today, the latest one with its date, not zero.
 - **Privacy.** On a locked phone the values are hidden if iOS is set that way.
 - **Not included:** a widget for the watch and data entry from the widget.

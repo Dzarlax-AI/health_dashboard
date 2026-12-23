@@ -66,6 +66,12 @@ var screenRegistry = map[string]screenSpec{
 		minCatalog: clientapi.ScreenCatalogV2,
 		compose:    (*Handler).composeTodayScreen,
 	},
+	// The widget shows Today's values, so it is on exactly when Today is.
+	clientapi.ScreenKeyWidget: {
+		flag:       screenFlag(clientapi.ScreenKeyToday),
+		minCatalog: clientapi.ScreenCatalogV2,
+		compose:    (*Handler).composeWidgetScreen,
+	},
 	clientapi.ScreenKeySleep: {
 		flag:       screenSleepSetting,
 		minCatalog: clientapi.ScreenCatalogV1,

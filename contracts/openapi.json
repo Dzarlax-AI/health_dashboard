@@ -19928,7 +19928,8 @@
                 "trends",
                 "section",
                 "today",
-                "metric"
+                "metric",
+                "widget"
               ],
               "type": "string"
             }
