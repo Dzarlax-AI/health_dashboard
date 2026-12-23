@@ -102,6 +102,18 @@ assert_insight_light() {
 	tests_run=$((tests_run + 1))
 }
 
+assert_insight_db() {
+	name=$1
+	input=$2
+	expected=$3
+
+	actual=$(printf '%s' "$input" | "$test_lane_classifier" | sed -n 's/^insight_db=//p')
+	[ "$actual" = "$expected" ] ||
+		fail "$name: expected insight_db=$expected, got insight_db=$actual"
+
+	tests_run=$((tests_run + 1))
+}
+
 assert_dbt_worker() {
 	name=$1
 	input=$2
@@ -318,6 +330,47 @@ apps/web/src/app.tsx
 docs/DBT_WORKER.md
 Dockerfile.backend
 ' false
+
+# A change that reaches the storage tests only through AI text files swaps the
+# shards for the insight DB lane and keeps the four DB lanes; main must then
+# run the shards before it publishes.
+model_admin='internal/ai/model_check.go
+internal/api/operations.go
+internal/storage/card_model.go
+internal/tenants/manager.go
+internal/ui/handler.go
+contracts/openapi.json
+apps/web/src/features/admin/AdminAIPanel.tsx
+CLAUDE.md
+'
+assert_storage_shards "ai texts beside handlers" "$model_admin" false
+assert_insight_db "ai texts beside handlers" "$model_admin" true
+assert_insight_light "ai texts beside handlers" "$model_admin" false
+assert_test_lanes "ai texts beside handlers" "$model_admin" true true
+assert_light_present "ai texts beside handlers" "$model_admin" true
+assert_dbt_worker "ai texts beside handlers" "$model_admin" true
+assert_light_present "storage text file alone" 'internal/storage/insight_journal_read.go
+' true
+assert_insight_db "storage text file alone" 'internal/storage/insight_journal_read.go
+' true
+assert_insight_db "insight light" 'internal/ai/prompt.txt
+' true
+assert_insight_db "light path outside the storage graph" 'internal/screens/today.go
+' true
+for heavy in internal/storage/settings.go internal/storage/insight_day.go \
+	internal/storage/insight_lab_rules.go internal/storage/insight_journal_schema.go \
+	internal/storage/grid_facts.go internal/insight/night_baseline.go \
+	experiments/dbt_metrics/macros/x.sql internal/health/scoring.go go.mod init.sql; do
+	assert_storage_shards "ai texts beside $heavy" "internal/ai/provider.go
+$heavy
+" true
+	assert_insight_db "ai texts beside $heavy" "internal/ai/provider.go
+$heavy
+" false
+done
+assert_insight_db "handlers only" 'internal/ui/handler.go
+' false
+assert_insight_db "empty input" '' false
 
 assert_insight_light "prompt and wording" 'internal/ai/prompt.txt
 internal/ai/conclusion_phrase.go

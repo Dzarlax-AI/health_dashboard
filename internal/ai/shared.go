@@ -13,16 +13,18 @@ import (
 
 	sdk "github.com/Dzarlax-AI/go-ai"
 	"github.com/Dzarlax-AI/go-ai/providers/anthropic"
+	"github.com/Dzarlax-AI/go-ai/providers/deepseek"
 	"github.com/Dzarlax-AI/go-ai/providers/gemini"
 	"github.com/Dzarlax-AI/go-ai/providers/openai"
+	"github.com/Dzarlax-AI/go-ai/providers/openrouter"
+	"github.com/Dzarlax-AI/go-ai/providers/xai"
 )
 
-// Preserve Health's wire options that go-ai v0.4 does not expose.
+// Preserve Health's wire options that go-ai does not expose.
 // One transport belongs to a single generation, including its bounded retries.
 type healthTransport struct {
 	client                      *http.Client
 	provider, model, schemaName string
-	maxEffort                   bool
 	attempts                    int
 }
 
@@ -36,9 +38,6 @@ func (t *healthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		var body map[string]any
 		if err = json.Unmarshal(raw, &body); err != nil {
 			return nil, err
-		}
-		if t.maxEffort {
-			body["reasoning"] = map[string]string{"effort": "max"}
 		}
 		text, _ := body["text"].(map[string]any)
 		if format, ok := text["format"].(map[string]any); ok {
@@ -92,8 +91,14 @@ func generateShared(ctx context.Context, id string, client *http.Client, base st
 		provider = openai.New(cfg)
 	case ProviderGemini:
 		provider = gemini.New(cfg)
-	case "anthropic":
+	case ProviderAnthropic:
 		provider = anthropic.New(cfg)
+	case ProviderXAI:
+		provider = xai.New(cfg)
+	case ProviderDeepSeek:
+		provider = deepseek.New(cfg)
+	case ProviderOpenRouter:
+		provider = openrouter.New(cfg)
 	default:
 		return out, errors.New("unknown provider")
 	}
@@ -106,9 +111,7 @@ func generateShared(ctx context.Context, id string, client *http.Client, base st
 		}
 		r.Schema = raw
 	}
-	if id == ProviderOpenAI && c.ReasoningEffort == "max" {
-		tr.maxEffort = true
-	} else if c.ReasoningEffort != "" {
+	if c.ReasoningEffort != "" && c.ReasoningEffort != ReasoningDefault {
 		r.Reasoning = &sdk.Reasoning{Effort: sdk.Effort(c.ReasoningEffort)}
 	}
 	start := time.Now()
@@ -138,10 +141,10 @@ func generateShared(ctx context.Context, id string, client *http.Client, base st
 		return out, err
 	}
 	if res.Status == sdk.Refusal {
-		return out, errors.New("prompt blocked or refused")
+		return out, ErrRefused
 	}
 	if res.Status != sdk.Complete || strings.TrimSpace(res.Text) == "" || len(res.ToolCalls) > 0 {
-		return out, errors.New("incomplete response: did not finish cleanly")
+		return out, incompleteFailure(res)
 	}
 	out.Text = res.Text
 	return out, nil

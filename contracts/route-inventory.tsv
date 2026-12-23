@@ -1,5 +1,6 @@
 path	method	access	kind	openapi	path_clients
 /.well-known/oauth-protected-resource/mcp	GET	public	protocol	-	
+/api/admin/ai-check	POST	admin	api	yes	react
 /api/admin/ai-models	POST	admin	api	yes	react
 /api/admin/backfill	POST	admin	api	yes	react
 /api/admin/checkin-coverage	GET	admin	api	yes	react

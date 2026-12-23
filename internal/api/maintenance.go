@@ -16,6 +16,8 @@ func maintenanceSchemas() map[string]any {
 		"CheckinCoverage":                   storage.CheckinCoverage{},
 		"EnergyBackfillStatus":              EnergyBackfillStatus{},
 		"EnergyBackfillSummary":             EnergyBackfillSummary{},
+		"AdminAICheckRequest":               AdminAICheckRequest{},
+		"AdminAICheckResponse":              AdminAICheckResponse{},
 		"AdminAISettingsRequest":            AdminAISettingsRequest{},
 		"TodayInsightsB1QualityGateRequest": TodayInsightsB1QualityGateRequest{},
 		"StatusMessage":                     StatusMessage{},
@@ -124,7 +126,9 @@ func addMaintenanceOperations(paths map[string]any) {
 	scopedAdmin("get", "/api/admin/checkin-coverage", "getCheckinCoverage", "Read check-in coverage", "", "CheckinCoverage", days)
 	scopedAdmin("post", "/api/admin/checkin-coverage", "updateCheckinCoverage", "Update check-in coverage start date", "CoverageUpdateRequest", "CheckinCoverage", days)
 	admin("get", "/api/admin/settings", "getAISettings", "Read installation AI configuration", "", "AdminAISettingsResponse")
-	admin("post", "/api/admin/settings", "updateAISettings", "Update installation AI configuration", "AdminAISettingsRequest", "SettingsUpdateResponse")
+	update := admin("post", "/api/admin/settings", "updateAISettings", "Update installation AI configuration", "AdminAISettingsRequest", "SettingsUpdateResponse")
+	update["responses"].(map[string]any)["409"] = plainTextResponse("JSON with error and code: ai_check_required or ai_provider_confirmation_required.")
+	admin("post", "/api/admin/ai-check", "checkProviderModel", "Send one test request with invented content to a model", "AdminAICheckRequest", "AdminAICheckResponse")
 	admin("post", "/api/admin/ai-models", "listProviderModels", "List available models for an AI provider", "AIModelsRequest", "AIModelsResponse")
 	scopedAdmin("get", "/api/admin/energy-settings", "getEnergySettings", "Read tenant Energy configuration", "", "AdminEnergySettingsResponse")
 	scopedAdmin("post", "/api/admin/energy-settings", "updateEnergySettings", "Update tenant Energy configuration", "EnergySettingsRequest", "SettingsUpdateResponse")
