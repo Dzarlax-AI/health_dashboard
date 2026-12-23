@@ -86,7 +86,7 @@ func affected(root, base string, paths []string) (names []string, all string, er
 		if !reaches(p) {
 			continue
 		}
-		if !strings.HasSuffix(p, ".go") {
+		if !strings.HasSuffix(p, ".go") || strings.HasPrefix(p, "scripts/storagetests/") {
 			return nil, p, nil
 		}
 		now, err := os.ReadFile(filepath.Join(root, p))
@@ -166,6 +166,18 @@ func difference(before, now []byte) (decls map[string]bool, removed []string, wh
 	}
 	if before != nil && now != nil && oldBuild != curBuild {
 		return nil, nil, "a changed build line or import", nil
+	}
+	// A name may now come from another package while the code reads the same.
+	if before != nil && now != nil {
+		was, is, err := imports(before, now)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		gone := slices.DeleteFunc(slices.Clone(was), func(p string) bool { return slices.Contains(is, p) })
+		come := slices.DeleteFunc(slices.Clone(is), func(p string) bool { return slices.Contains(was, p) })
+		if len(gone) > 0 && len(come) > 0 {
+			return nil, nil, "an import in place of another", nil
+		}
 	}
 	decls = map[string]bool{}
 	for name, text := range cur {
@@ -526,6 +538,40 @@ func (g *graph) linkOutside(checked map[string]*types.Package, methods map[types
 	}
 }
 
+// imports lists the paths that each version of a file imports.
+func imports(before, now []byte) (was, is []string, err error) {
+	for i, src := range [][]byte{before, now} {
+		f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, spec := range f.Imports {
+			if i == 0 {
+				was = append(was, spec.Path.Value)
+			} else {
+				is = append(is, spec.Path.Value)
+			}
+		}
+	}
+	return was, is, nil
+}
+
+// runsCode reports whether the values of a variable call anything: such a
+// variable is set up like an init function and may change what others read.
+func runsCode(s *ast.ValueSpec, info *types.Info) bool {
+	runs := false
+	for _, v := range s.Values {
+		ast.Inspect(v, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				fun := info.Types[call.Fun]
+				runs = runs || !fun.IsType() && !fun.IsBuiltin()
+			}
+			return !runs
+		})
+	}
+	return runs
+}
+
 // add puts the declarations of one file in the graph.
 func (g *graph) add(f *ast.File, name string, info *types.Info, methods map[types.Object][]types.Object) {
 	isTest := strings.HasSuffix(name, "_test.go")
@@ -595,7 +641,10 @@ func (g *graph) add(f *ast.File, name string, info *types.Info, methods map[type
 				case *ast.TypeSpec:
 					declare(s, s.Name)
 				case *ast.ValueSpec:
-					declare(s, s.Names...)
+					own := declare(s, s.Names...)
+					if d.Tok == token.VAR && len(own) > 0 && runsCode(s, info) {
+						g.inits = append(g.inits, own[0])
+					}
 				}
 			}
 		}

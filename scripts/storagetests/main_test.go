@@ -26,6 +26,10 @@ func (l Loud) String() string { return string(l) }
 
 func Shout(l Loud) string { return fmt.Sprint(l) }
 `,
+	"internal/other/words.go": `package words
+
+func Say(n int) string { return "other" }
+`,
 	"internal/storage/calc.go": `package storage
 
 import "health-receiver/internal/words"
@@ -47,6 +51,12 @@ var registered = map[string]Rule{}
 func register(name string, r Rule) { registered[name] = r }
 
 func init() { register("double", double{}) }
+
+var active bool
+
+func configure() bool { active = true; return true }
+
+var _ = configure()
 
 func Sum(a, b int) int { return a + b }
 
@@ -79,6 +89,8 @@ func TestRule(t *testing.T) { ByRule(2) }
 func TestCard(t *testing.T) { Card(3) }
 
 func TestNoise(t *testing.T) { Noise() }
+
+func TestActive(t *testing.T) { _ = active }
 
 func TestConst(t *testing.T) { _ = second }
 
@@ -116,7 +128,7 @@ func TestAffected(t *testing.T) {
 		}
 		write("scripts/"+name, string(text))
 	}
-	write("scripts/storage-deps.txt", "internal/storage\ninternal/words\n")
+	write("scripts/storage-deps.txt", "internal/storage\ninternal/words\ninternal/other\n")
 	git("init", "-q")
 	git("add", "-A")
 	git("commit", "-qm", "base")
@@ -132,6 +144,8 @@ func TestAffected(t *testing.T) {
 		{"what an init function registers", calc, `register("double", double{})`, `register("double", nil)`, "TestRule TestSource"},
 		{"a method that only a library calls", words, "return string(l)", "return string(l) + \"!\"", "TestNoise TestSource"},
 		{"a block of constants", calc, "first = iota", "first = iota + 1", "TestConst TestSource"},
+		{"what the value of a variable sets on the way", calc, "active = true;", "active = false;", "TestActive TestSource"},
+		{"another package under the same name", calc, `"health-receiver/internal/words"`, `"health-receiver/internal/other"`, "all"},
 		{"a comment", words, "// Say words", "// Say really words", "TestSource"},
 		{"a test", test, "Sum(1, 2)", "Sum(2, 2)", "TestSource TestSum"},
 		{"a function nobody calls goes", words, "func Unused() {}", "", "TestSource"},
