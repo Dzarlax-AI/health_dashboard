@@ -126,6 +126,12 @@ func TestWorkoutPulseFromWatch(t *testing.T) {
 	first.DurationSec = 240
 	save(first)
 	check("first", "none - RingConn")
+	first = walk("first", early, 20)
+	save(first)
+	check("first", "110 Apple Watch RingConn")
+	first.EndTime = first.StartTime
+	save(first)
+	check("first", "none - RingConn")
 	reported := 140.0
 	late.AvgHRBPM = &reported
 	save(late)

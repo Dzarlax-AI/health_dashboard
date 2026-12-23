@@ -603,10 +603,14 @@ func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenan
 		var start string
 		err := func() error {
 			defer r.unlock()
+			// A pulse borrowed from the watch is an extra: its failure must not
+			// hold back the days. The next repair tries again.
+			if err := s.runCacheTransaction(ctx, func(unit *DB) error {
+				return fillRecentWorkoutPulse(ctx, unit.pool.(*cacheTransaction), to)
+			}); err != nil {
+				log.Printf("%s: %v", r.label(), err)
+			}
 			return s.runCacheTransaction(ctx, func(unit *DB) error {
-				if err := fillRecentWorkoutPulse(ctx, unit.pool.(*cacheTransaction), to); err != nil {
-					return err
-				}
 				var err error
 				start, err = unit.settleGridDirty(ctx, r.dirty, to)
 				return err

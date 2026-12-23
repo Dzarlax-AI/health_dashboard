@@ -26,8 +26,8 @@ type pulseExecer interface {
 // workouts.pulse_source names the device of a borrowed pulse and is NULL when
 // the workout reported it itself; a reported pulse is never touched.
 func fillWorkoutPulse(ctx context.Context, q pulseExecer, scope string, args ...any) error {
-	sessions := "(select w.id, w.start_time, w.end_time from workouts w where w.end_time > w.start_time" +
-		" and (w.avg_hr_bpm is null or w.pulse_source is not null) and " + scope + ")"
+	sessions := "(select w.id, w.start_time, w.end_time from workouts w where" +
+		" (w.avg_hr_bpm is null or w.pulse_source is not null) and " + scope + ")"
 	instant := metricInstantSQL("p.date")
 	points := "(select s.id, " + instant + " as instant, p.qty, p.source from " + sessions + " s join metric_points p" +
 		" on p.metric_name = 'heart_rate' and p.quality = 'ok'" +
