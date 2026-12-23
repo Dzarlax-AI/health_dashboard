@@ -71,12 +71,17 @@ type AnswerItem struct {
 	Words string `json:"felt"`
 }
 
+// DecisionItem is what the server has decided. Restricted: the action is about
+// the restriction and stays verbatim. ActiveRestriction: something is to be
+// spared today, whatever the action says.
 type DecisionItem struct {
 	Conclusion      string   `json:"conclusion"`
 	Reasons         []string `json:"reasons,omitempty"`
 	Action          string   `json:"action"`
 	Restricted      bool     `json:"restricted"`
 	TrainingAllowed bool     `json:"training_allowed"`
+
+	ActiveRestriction bool `json:"active_restriction,omitempty"`
 }
 
 // Build turns the day into the writer's input; ok is false when there is nothing
@@ -86,11 +91,12 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 	if !ok {
 		return Input{}, false
 	}
+	restriction := b.Restricted || len(m.Decision.Restrictions) > 0
 	in := Input{
 		Time: fmt.Sprintf("%02d:%02d", m.Hour, m.Minute), Part: m.Decision.Part, DayFinished: m.Hour >= finishedHour,
 		Kind: b.Kind,
 		Decision: DecisionItem{Conclusion: b.Conclusion, Reasons: b.Reasons, Action: b.Action, Restricted: b.Restricted,
-			TrainingAllowed: b.Kind == "room" && !b.Restricted},
+			TrainingAllowed: b.Kind == "room" && !restriction, ActiveRestriction: restriction},
 	}
 	main := -1
 	for i, f := range m.Facts {

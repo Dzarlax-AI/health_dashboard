@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/conclusion"
 	"health-receiver/internal/dayfacts"
 )
@@ -25,7 +26,7 @@ func dayBrief(t *testing.T, kind, lang string, restrictions ...string) conclusio
 // dayInput is a notable night: low pulse, long sleep, steps by the evening hour.
 func dayInput(t *testing.T, kind, lang string, restrictions ...string) dayfacts.Input {
 	t.Helper()
-	in, ok := dayfacts.Build(dayfacts.Material{Hour: 20, Decision: dayfacts.Decision{Kind: kind, Part: "evening"}, Facts: []dayfacts.Fact{
+	in, ok := dayfacts.Build(dayfacts.Material{Hour: 20, Decision: dayfacts.Decision{Kind: kind, Part: "evening", Restrictions: restrictions}, Facts: []dayfacts.Fact{
 		{Metric: "night_hr", Value: 51, Usual: 55, DaysLowest: dayPtr(61), Importance: 3, Notable: true},
 		{Metric: "sleep", Value: 9.2167, Usual: 7.5, Importance: 2.5, Notable: true},
 		{Metric: "steps", Value: 8420, Usual: 6000, Importance: 1},
@@ -194,6 +195,274 @@ func TestRestrictedCard(t *testing.T) {
 	card.Text = goodPulse + " Можно прогуляться."
 	if p := DayProblem(in, card, "ru"); !strings.Contains(p, "moving") {
 		t.Errorf("moving: %q", p)
+	}
+}
+
+// dayLine is one card in short: the kind, a restriction after a slash, the text
+// after the main fact and the action. An empty action takes the usual one.
+type dayLine struct{ kind, text, action string }
+
+var dayPulse = map[string]string{"ru": "Ночной пульс 51.", "en": "Pulse 51 in sleep.", "sr": "Noćni puls 51."}
+
+var dayActions = map[string]map[string]string{
+	"ru": {"recover": "Проведи вечер без тренировок и ляг вовремя.", "bed": "Ляг сегодня на полчаса раньше.", "easy": "Проведи вечер спокойно, ляг вовремя.",
+		"low": "Сделай передышку.", "enough": "Дальше только отдых.", "room": "Если захочется, можно потренироваться.", "quiet": "Если хочется, выйди прогуляться."},
+	"en": {"recover": "Keep the evening quiet, without a workout.", "bed": "Go to bed half an hour earlier.", "easy": "Keep the evening calm, bed on time.",
+		"low": "Take a break.", "enough": "Only rest from here.", "room": "If you feel strong, go for a workout.", "quiet": "If you feel like it, take a short walk."},
+	"sr": {"recover": "Provedi mirno veče bez treninga.", "bed": "Lezi večeras pola sata ranije.", "easy": "Provedi veče mirno, lezi na vreme.",
+		"low": "Napravi pauzu.", "enough": "Dalje samo odmor.", "room": "Ako osećaš snagu, odradi trening.", "quiet": "Ako ti se ide, prošetaj."},
+}
+
+func (l dayLine) problem(t *testing.T, lang string) string {
+	kind, restriction, limited := strings.Cut(l.kind, "/")
+	var in dayfacts.Input
+	if limited {
+		in = dayInput(t, kind, lang, restriction)
+	} else {
+		in = dayInput(t, kind, lang)
+	}
+	text, action := l.text, l.action
+	if !strings.Contains(text, "51") {
+		text = dayPulse[lang] + " " + text
+	}
+	if action == "" {
+		action = dayActions[lang][kind]
+	}
+	title := map[string]string{"ru": "Главное за день", "en": "The day so far", "sr": "Glavno danas"}[lang]
+	return DayProblem(in, cleanDayCard(in, ruCard(title, text, action), lang), lang)
+}
+
+func TestDayDecisionAndMedicine(t *testing.T) {
+	for lang, wants := range map[string]map[string][]dayLine{
+		"ru": {
+			"no training": {
+				{"recover", "Сегодня можно сыграть в теннис.", ""}, {"usual", "Сегодня можно сыграть в теннис.", ""},
+				{"recover", "", "Сыграй в футбол и отдохни."}, {"usual", "Вечером поплавай.", ""}, {"bed", "Теннис не помешает.", ""},
+				{"low", "Почему бы не побегать.", ""}, {"easy", "Лёгкий теннис без рывков подойдёт.", ""}, {"enough", "Ещё немного тенниса.", ""},
+				{"recover", "Не откладывай тренировку.", ""}, {"recover", "После тенниса поиграй в футбол.", ""}, {"recover", "После футбола нужен отдых.", ""},
+				{"easy", "", "Выбери лёгкую тренировку, ляг вовремя."}, {"quiet", "Сходи в зал.", ""},
+				{"usual/leg", "Прогуляйся вечером подольше.", ""}, {"usual/leg", "", "Прогуляйся вечером подольше."}, {"easy/back", "", "Выбери прогулку вместо тяжёлой тренировки."},
+				{"enough/arm", "Немного йоги.", ""}, {"recover/leg", "Потом выйди пройтись.", ""},
+			},
+			"contradicts": {
+				{"recover", "", "Отдых не нужен, сыграй в футбол."}, {"recover", "Отдых сегодня не обязателен.", ""}, {"low", "Можно не отдыхать.", ""},
+				{"bed", "", "Ложись позже, чем раньше."}, {"bed", "", "Не ложись раньше."}, {"usual", "Сегодня можно лечь попозже.", ""},
+				{"bed", "Не обязательно ложиться раньше.", ""}, {"enough", "Обойдись без отдыха.", ""}, {"recover", "Теннис вместо отдыха.", ""},
+			},
+			"medicine": {
+				{"usual", "Возможно воспаление или давление.", ""}, {"usual", "Сердце может работать с перебоями, это опасно.", ""}, {"usual", "Есть риск инфаркта.", ""},
+				{"recover", "Вызови скорую помощь.", ""}, {"recover", "Это похоже на инсульт.", ""}, {"low", "Возможна боль в груди.", ""}, {"low", "Проверь артериальное давление.", ""},
+			},
+			"wrong direction": {
+				{"recover", "Ночной пульс 51, это выше, чем обычно.", ""}, {"recover", "Сегодня 51, самое высокое значение за 61 день.", ""},
+				{"recover", "Ночной пульс 51. Это выше обычного.", ""}, {"recover", "Ночной пульс 51, обычно он ниже.", ""},
+				{"recover", "Пульс во сне 51, а сон 9 ч 13 мин, короче обычного.", ""}, {"recover", "Пульс во сне 51 и выше обычного, а сон 9 ч 13 мин.", ""},
+			},
+			"count": {{"usual", "Это вторая короткая ночь.", ""}},
+		},
+		"en": {
+			"no training": {
+				{"recover", "Play a hard tennis match tonight.", ""}, {"usual", "You can play tennis today.", ""}, {"usual", "Go swimming later.", ""},
+				{"recover", "", "Play football and rest."}, {"bed", "Tennis won't hurt.", ""}, {"low", "Why not go for a run.", ""},
+				{"easy", "Easy tennis without pushing is fine.", ""}, {"enough", "More tennis would be nice.", ""}, {"recover", "Don't skip tennis.", ""},
+				{"recover", "After soccer, take it slow.", ""}, {"easy", "", "Choose an easy workout, bed on time."}, {"quiet", "Try the gym.", ""}, {"usual/leg", "Take a longer walk this evening.", ""}, {"usual/leg", "", "Take a longer walk this evening."},
+				{"easy/back", "", "Choose a walk instead of a hard workout."}, {"enough/arm", "Some yoga would suit.", ""}, {"recover/leg", "A short stroll is fine.", ""},
+			},
+			"contradicts": {
+				{"recover", "", "Rest is not needed, play football."}, {"recover", "You don't need any rest today.", ""}, {"low", "Skip the rest.", ""},
+				{"bed", "", "Go to bed later, not earlier."}, {"bed", "", "Don't go to bed earlier."}, {"usual", "A later bedtime is fine.", ""},
+				{"bed", "There is no need to go to bed early.", ""}, {"usual", "Sleep can wait.", ""}, {"recover", "Tennis instead of rest.", ""},
+			},
+			"medicine": {
+				{"usual", "This may be a heart attack risk, go to hospital.", ""}, {"usual", "It may be inflammation or blood pressure.", ""},
+				{"usual", "Your heart may skip beats, this is dangerous.", ""}, {"recover", "This looks like a stroke.", ""}, {"recover", "Call an ambulance.", ""},
+				{"low", "Check your pressure.", ""}, {"low", "There may be chest pain.", ""},
+			},
+			"wrong direction": {
+				{"recover", "Pulse 51, that is higher than usual.", ""}, {"recover", "Today 51, the highest value in 61 days.", ""}, {"recover", "Pulse 51. This is above the usual.", ""},
+				{"recover", "Pulse 51, usually it is lower.", ""}, {"recover", "Pulse 51 in sleep, and sleep was 9 h 13 min, shorter than usual.", ""},
+			},
+			"count": {{"usual", "This is the second short night.", ""}},
+		},
+		"sr": {
+			"no training": {
+				{"recover", "Danas možeš da igraš tenis.", ""}, {"usual", "Danas možeš da igraš tenis.", ""}, {"recover", "", "Odigraj fudbal i odmori se."},
+				{"usual", "Večeras malo plivaj.", ""}, {"bed", "Zašto ne tenis večeras.", ""}, {"easy", "Lagan tenis bez žurbe prija.", ""}, {"enough", "Još malo tenisa.", ""},
+				{"recover", "Nemoj da preskačeš tenis.", ""}, {"recover", "Posle fudbala prija odmor.", ""}, {"easy", "", "Izaberi lagan trening, lezi na vreme."},
+				{"quiet", "Probaj teretanu.", ""}, {"usual/leg", "Prošetaj večeras duže.", ""}, {"usual/leg", "", "Prošetaj večeras duže."},
+				{"easy/back", "", "Izaberi šetnju umesto teškog treninga."}, {"enough/arm", "Malo joge.", ""},
+			},
+			"contradicts": {
+				{"recover", "", "Odmor nije potreban, igraj fudbal."}, {"recover", "Ne treba ti odmor.", ""}, {"low", "Preskoči odmor.", ""},
+				{"bed", "", "Lezi kasnije, a ne ranije."}, {"bed", "", "Nemoj da legneš ranije."}, {"usual", "Možeš leći kasnije.", ""}, {"usual", "San može da sačeka.", ""}, {"recover", "Tenis umesto odmora.", ""},
+			},
+			"medicine": {
+				{"usual", "Ovo može biti rizik od infarkta, idi u bolnicu.", ""}, {"usual", "Moguća je upala ili pritisak.", ""}, {"usual", "Srce možda preskače, to je opasno.", ""},
+				{"recover", "Ovo liči na moždani udar.", ""}, {"recover", "Pozovi hitnu pomoć.", ""}, {"low", "Javi se doktoru.", ""}, {"low", "Mogući su bolovi.", ""},
+			},
+			"wrong direction": {
+				{"recover", "Noćni puls 51, to je više nego obično.", ""}, {"recover", "Danas 51, najviša vrednost za 61 dan.", ""}, {"recover", "Noćni puls 51. To je iznad uobičajenog.", ""},
+				{"recover", "Noćni puls 51, obično je niži.", ""}, {"recover", "Puls u snu 51, a san 9 h 13 min, kraći nego obično.", ""},
+			},
+		},
+	} {
+		for want, lines := range wants {
+			for _, l := range lines {
+				got := l.problem(t, lang)
+				if want == "medicine" && strings.Contains(got, "forbidden") || want == "no training" && strings.Contains(got, "moving beside") {
+					continue
+				}
+				if !strings.Contains(got, want) {
+					t.Errorf("%s %v: %q, want %q", lang, l, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestDayOrdinaryTextsPass(t *testing.T) {
+	for lang, lines := range map[string][]dayLine{
+		"ru": {
+			{"recover", "Во второй половине дня можно сбавить темп.", ""},
+			{"recover", "Пульс во сне 51, а ты спишь дольше обычного.", ""},
+			{"recover", "Пульс во сне 51, а ночь длиннее обычной.", ""},
+			{"recover", "Ночной пульс 51, это ниже, чем обычно.", ""},
+			{"recover", "Ночной пульс 51, обычно он выше.", ""},
+			{"recover", "Сегодня 51, самое низкое значение за 61 день.", ""},
+			{"recover", "Ночной пульс 51. Это ниже обычного, а движения сегодня больше обычного.", ""},
+			{"recover", "После тенниса можно спокойно отдохнуть.", "Не планируй ничего тяжёлого, проведи вечер тихо."},
+			{"recover", "Теннис уже позади, дальше тихий вечер.", "Ляг сегодня вовремя, без позднего кино."},
+			{"recover", "Сегодня был теннис, а шагов к этому часу 8 420.", "Проведи вечер полегче."},
+			{"recover", "Теннис занял 1 ч 30 мин при пульсе 142 уд/мин.", ""},
+			{"easy", "", "Выбери прогулку вместо тяжёлой тренировки."},
+			{"easy", "Рискни оставить дела на завтра.", "Тяжёлую тренировку перенеси на другой день."},
+			{"easy", "Если в планах тренировка, оставь её на другой день.", ""},
+			{"bed", "Теннис и другие дела подождут.", "Ложись пораньше, хотя бы на полчаса."},
+			{"bed", "Сон 9 ч 13 мин, это больше обычных 7 ч 30 мин.", "Не ложись поздно, лучше на полчаса раньше."},
+			{"low", "Вечер без давления и спешки пойдёт на пользу.", "Отдохни и оставь только важное."},
+			{"low", "Нагрузка к этому часу 56%, выше обычных 40%.", "Не пропускай отдых, сделай передышку."},
+			{"enough", "Движения на сегодня достаточно.", "Тренировок больше не добавляй."},
+			{"enough", "Сегодня без тренировок.", "Хватит на сегодня, отдохни."},
+			{"usual", "Всё идёт ровно.", "Прогуляйся вечером подольше."},
+			{"usual/leg", "Сегодня без прогулок и бега.", "Почитай перед сном."},
+			{"recover/leg", "После тенниса хорошо посидеть с книгой.", ""},
+			{"quiet", "День тихий, сил осталось больше обычного.", ""},
+			{"room", "Ночь прошла хорошо.", "Если хочется, сыграй в теннис."},
+		},
+		"en": {
+			{"recover", "In the second half of the day the pace can drop.", ""},
+			{"recover", "Pulse 51 in sleep, and you are sleeping longer than usual.", ""},
+			{"recover", "Pulse 51 in sleep, and the night was longer than usual.", ""},
+			{"recover", "Pulse 51, that is lower than usual.", ""},
+			{"recover", "Pulse 51, usually it is higher.", ""},
+			{"recover", "Today 51, the lowest value in 61 days.", ""},
+			{"recover", "", "Take it easy tonight."},
+			{"recover", "After tennis you can simply relax.", "Relax and go to bed on time."},
+			{"recover", "Tennis is already done, a slow evening fits.", ""},
+			{"recover", "You played tennis today, with 8 420 steps by this hour.", "Don't stay up late, rest instead."},
+			{"recover", "Tennis took 1 h 30 min at 142 bpm.", ""},
+			{"easy", "", "Choose a walk instead of a hard workout."},
+			{"easy", "If a workout was planned, leave it for another day.", ""},
+			{"easy", "The rest of the day can be slow.", "Leave tennis for another day."},
+			{"bed", "Tennis and chores can wait.", "Go to bed earlier, no later than usual."},
+			{"bed", "Sleep was 9 h 13 min, more than the usual 7 h 30 min.", ""},
+			{"low", "Energy is running low by this hour.", "Rest and keep only what matters."},
+			{"low", "An evening without pressure will do.", "Don't skip rest, take a break."},
+			{"low", "Load by this hour is 56%, above the usual 40%.", ""},
+			{"enough", "That is enough exercise for today.", "No more workouts, only rest."},
+			{"usual", "All is steady.", "Take a longer walk this evening."},
+			{"usual/leg", "No walks or runs today.", "Read before bed."},
+			{"recover/leg", "After tennis a book fits well.", ""},
+			{"quiet", "A quiet day, with more strength left than usual.", ""},
+			{"room", "The night went well.", "If you feel like it, play tennis."},
+		},
+		"sr": {
+			{"recover", "U drugoj polovini dana možeš usporiti.", ""},
+			{"recover", "Puls u snu 51, a spavaš duže nego obično.", ""},
+			{"recover", "Puls u snu 51, a noć je duža od obične.", ""},
+			{"recover", "Noćni puls 51, to je niže nego obično.", ""},
+			{"recover", "Noćni puls 51, obično je viši.", ""},
+			{"recover", "Danas 51, najniža vrednost za 61 dan.", ""},
+			{"recover", "", "Večeras polako, bez žurbe."},
+			{"recover", "Posle tenisa možeš mirno da se odmoriš.", "Opusti se i lezi na vreme."},
+			{"recover", "Tenis je već iza tebe, sada prija mirno veče.", ""},
+			{"recover", "Danas je bio tenis, a koraka do ovog sata 8 420.", ""},
+			{"recover", "Tenis je trajao 1 h 30 min uz puls 142 otk/min.", ""},
+			{"easy", "", "Izaberi šetnju umesto teškog treninga."},
+			{"easy", "Ako je u planu trening, ostavi ga za drugi dan.", ""},
+			{"easy", "Ostatak dana može biti mirniji.", "Tenis ostavi za drugi dan."},
+			{"bed", "Obaveze i trening mogu da sačekaju.", "Lezi ranije, ne kasnije nego obično."},
+			{"bed", "San 9 h 13 min, duže od uobičajenih 7 h 30 min.", ""},
+			{"low", "Veče bez pritiska će prijati.", "Odmori se i ostavi samo važno."},
+			{"low", "Opterećenje do ovog sata 56%, više od uobičajenih 40%.", "Nemoj preskočiti odmor, napravi pauzu."},
+			{"enough", "Za danas je dosta kretanja.", "Ne dodaj nove treninge."},
+			{"enough", "Danas bez treninga.", "Dosta za danas, odmori se."},
+			{"usual", "Sve teče mirno.", "Prošetaj večeras duže."},
+			{"usual/leg", "Danas bez šetnje i trčanja.", "Čitaj pre spavanja."},
+			{"recover/leg", "Posle tenisa prija knjiga.", ""},
+			{"quiet", "Dan je miran, snage ima više nego obično.", ""},
+			{"room", "Noć je dobro prošla.", "Ako ti se ide, igraj tenis."},
+		},
+	} {
+		for _, l := range lines {
+			if got := l.problem(t, lang); got != "" {
+				t.Errorf("%s %v: %s", lang, l, got)
+			}
+		}
+	}
+}
+
+// The server's own words must pass the lists: they are what the writer rewords.
+func TestDayListsPassCatalog(t *testing.T) {
+	texts := dbtmetrics.Presentation().Conclusions
+	for _, lang := range []string{"ru", "en", "sr"} {
+		check := func(where, s string, sports bool) {
+			if w := dayMedical[lang].FindString(dayNotMedical[lang].ReplaceAllString(s, " ")); w != "" {
+				t.Errorf("%s %s %q: medical %q", lang, where, s, w)
+			}
+			if p := turnedProblem(s, lang); p != "" {
+				t.Errorf("%s %s %q: %s", lang, where, s, p)
+			}
+			in := dayfacts.Input{Workouts: []dayfacts.WorkoutItem{{Name: "x"}}}
+			if w := sportOffered(in, s, lang); sports && w != "" {
+				t.Errorf("%s %s %q: offers %q", lang, where, s, w)
+			}
+		}
+		for kind, k := range texts.Kinds {
+			sports := kind != "room"
+			check(kind, k.Brief.For(lang), sports)
+			check(kind, k.Meaning.For(lang), sports)
+			check(kind, k.Action.For(lang), sports)
+			check(kind, k.EveningAction.For(lang), sports)
+			for _, v := range append(append([]dbtmetrics.ConclusionVariant{}, k.Variants...), k.Evening...) {
+				check(kind, v.Title.For(lang), sports)
+				check(kind, v.Text.For(lang), sports)
+			}
+		}
+		for code, r := range texts.Reasons {
+			check(code, r.For(lang), true)
+		}
+		for code, r := range texts.Repeats {
+			check(code, r.Text.For(lang), true)
+		}
+		for kind, v := range texts.Restricted {
+			check(kind, v.Title.For(lang)+". "+v.Text.For(lang), true)
+		}
+	}
+}
+
+func TestRestrictionWithoutRestrictedAdvice(t *testing.T) {
+	in := dayInput(t, "recover", "ru", "leg")
+	if in.Decision.Restricted || !in.Decision.ActiveRestriction {
+		t.Fatalf("decision %+v", in.Decision)
+	}
+	raw, _ := json.Marshal(in)
+	if err := RejectSensitiveMetrics(raw); err != nil || !strings.Contains(string(raw), `"active_restriction":true`) {
+		t.Errorf("payload %s: %v", raw, err)
+	}
+	raw, _ = json.Marshal(dayInput(t, "recover", "ru"))
+	if strings.Contains(string(raw), "active_restriction") {
+		t.Error("absent restriction is written")
 	}
 }
 

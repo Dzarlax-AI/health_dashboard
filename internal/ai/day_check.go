@@ -2,6 +2,7 @@ package ai
 
 import (
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -36,6 +37,51 @@ var dayBanned = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(wordStart + `(?:dijagnoz|bolest|bolesn|razbol|prehlad|grip(?:[^\p{L}]|$)|lekar|lekov|lek(?:[^\p{L}]|$)|virus|infekc|simptom|temperatur|hormon|kortizol|aritmij|apnej|nesanic|zbog|zato|zahvaljujući|jer(?:[^\p{L}]|$)|pošto|budući da|usled|dovelo|izazva|garant|sutra (?:\p{L}+ ){0,3}(?:će|ćeš|biće)|bićeš|osećaćeš)`),
 }
 
+// dayLetter is a letter of the three languages: far cheaper to compile than \p{L}.
+const (
+	dayLetter = `[a-zа-яёčćđšž]`
+	dayLeft   = `(?i)(^|[^a-zа-яёčćđšž])`
+	dayRight  = `(?:[^a-zа-яёčćđšž]|$)`
+)
+
+// dayPattern compiles whole words in a short notation: * is any ending of a word
+// and _ is any one word.
+func dayPattern(p string) string {
+	return `(?:` + strings.NewReplacer(`*`, dayLetter+`*`, `_`, dayLetter+`+`).Replace(p) + `)`
+}
+
+// dayWords is one such list per language.
+func dayWords(ru, en, sr []string) map[string]*regexp.Regexp {
+	out := map[string]*regexp.Regexp{}
+	for lang, list := range map[string][]string{"ru": ru, "en": en, "sr": sr} {
+		out[lang] = regexp.MustCompile(dayLeft + dayPattern(strings.Join(list, "|")) + dayRight)
+	}
+	return out
+}
+
+// dayMedical catches conditions, care and danger.
+var dayMedical = dayWords(
+	[]string{`инфаркт*|инсульт*|приступ|приступа|приступы|приступом|обморок*|патолог*|осложнен*`,
+		`больниц*|госпитал*|скор(?:ая|ую|ой) помощ*|скорую|неотложк*|медиц*|медик*|клиник*|кардиолог*|терапевт*`,
+		`воспал*|давлени*|гиперто*|гипото*|перебо[ийяе]*|экстрасист*|тахикард*|брадикард*|фибрилл*|бол(?:ь|и|ей|ью|ит|ят)`,
+		`опасн*|опасени*|угроз*|угрожа*|риск|риска|риску|риском|риске|риски|рисков|рискован*|рискуешь`},
+	[]string{`(?:heart|panic) attack*|stroke|strokes|cardiac|cardiolog*|faint|fainted|fainting`,
+		`hospital*|emergenc*|ambulance*|paramedic*|clinic*|urgent care|medical*`,
+		`inflam*|pressure|hypertens*|hypotens*|irregular (?:heart*|pulse|rhythm|beat*)|palpitat*|skip* (?:a )?beat*|fibrillat*|tachycard*|bradycard*|pain|pains|painful`,
+		`danger*|hazard*|unsafe|threat*|risk|risks|risky`},
+	[]string{`infarkt*|srčan* (?:udar*|napad*)|napad|napada|napadi|moždan*|šlog*|nesvest*`,
+		`bolnic*|hitn* (?:pomoć*|služb*)|hitnu|klinik*|medicin*|doktor*|kardiolog*`,
+		`upala|upale|upalu|upalom|upaln*|zapaljenj*|pritisak|pritisk*|aritmi*|srce (?:_ ){0,2}preskač*|preskač* otkucaj*|tahikard*|bradikard*|fibrilac*|bol|bola|bolovi|bolova`,
+		`opasn*|opasan|ugrož*|pretnj*|rizik*|rizici|rizič*`},
+)
+
+// dayNotMedical is everyday use of those words, dayNotCount an ordinal that
+// counts nothing.
+var (
+	dayNotMedical = dayWords([]string{`(?:без|под) (?:_ )?давлени*`}, []string{`(?:no|without|low|under)[ -](?:_ )?pressure`}, []string{`(?:bez|pod) (?:_ )?pritis*`})
+	dayNotCount   = dayWords([]string{`втор* (?:половин*|част*|дыхани*|план*)`}, []string{`second (?:half|part|wind)|(?:take|for|just) a second`}, []string{`(?:drug|treć)* (?:polovin*|deo|del*)`})
+)
+
 // dayGender adds past-tense verbs that the card's facts invite.
 var dayGender = map[string]*regexp.Regexp{
 	"ru": regexp.MustCompile(wordStart + `(?:проспал|проходил|набрал|сделал|находил|гулял)(?:а|ся|ась)?(?:[^\p{L}]|$)`),
@@ -47,6 +93,134 @@ var dayRunOrders = map[string]*regexp.Regexp{
 	"en": regexp.MustCompile(`(?i)\b(go for a run|go running|hit the gym|go to the gym)\b`),
 	"sr": regexp.MustCompile(wordStart + `(trči|otrči|idi (?:na trčanje|u teretanu))`),
 }
+
+// daySports are the sports a card may only put off or call finished, unless
+// training is allowed. The first entry is training in general.
+var daySports = daySportWords(map[string][]string{
+	"ru": {`трениров*|тренинг*|спорт*|матч*|упражнен*|зарядк*|фитнес*|кардио|мяч*|в (?:спорт)?зал`,
+		`теннис*`, `падел*`, `сквош*`, `бадминтон*`, `футбол*`, `баскетбол*`, `волейбол*`, `хокке*`, `бейсбол*`, `гольф*`,
+		`бег|бега|бегу|бегом|беге|пробеж*|забег*|марафон*`, `плавани*|заплыв*|бассейн*`, `вело*`, `бокс*|кикбокс*`, `единоборств*|карате|дзюдо`,
+		`скалолаз*`, `коньк*|каток|катк*`, `лыж*|сноуборд*`, `с[её]рф*`, `греб*`, `танц*`, `степпер*`, `эллип*`},
+	"en": {`workout*|training|exercis(?:e|es|ing)|sport|sports|gym|fitness|cardio|playing|ball`,
+		`tennis`, `padel`, `squash`, `badminton`, `football|soccer`, `basketball`, `volleyball`, `hockey`, `baseball`, `golf`,
+		`run|runs|running|jog*|marathon*`, `swim*`, `cycling|bike*|biking|bicycl*|ride|rides`, `boxing|kickbox*`, `martial*|karate|judo`,
+		`(?:rock )?climbing`, `skating`, `ski|skiing|snowboard*`, `surf*`, `rowing`, `danc*`, `stepper`, `elliptical`},
+	"sr": {`trening*|sport*|vežb*|teretan*|utakmic*|fitnes*|kardio|lopt*`,
+		`tenis*`, `padel*`, `skvoš*`, `badminton*`, `fudbal*`, `košark*`, `odbojk*`, `hokej*`, `bejzbol*`, `golf*`,
+		`trčanj*|maraton*`, `plivanj*|bazen*`, `bicikl*`, `boks*|kik`, `borilačk*|karate|džudo`,
+		`penjanj*`, `klizanj*`, `skij*`, `surf*`, `veslanj*`, `ples|plesa|plesu|plesom`, `steper*`, `eliptič*`},
+})
+
+// dayGentle is any other movement; a restriction rules it out as well.
+var dayGentle = daySportWords(map[string][]string{
+	"ru": {`прогул*|погуля*|гуля*|пройди*|пройти*|ходьб*|ходи*|походи*|пешк*|шагай*|(?:добавь|сделай) (?:_ )?шаг*|подвига*|двигай*`, `поход|похода|походом`, `йог*`, `растяж*|растян*|разомн*|размин*`, `пилатес*`},
+	"en": {`walk*|stroll*|move more|moving more|(?:get|keep) moving|(?:add|take) (?:_ )?(?:_ )?steps`, `hik*`, `yoga`, `stretch*`, `pilates`},
+	"sr": {`šetnj*|šeta*|prošeta*|hoda*|pešk*|pešač*|kreći se|pokreni se`, `planinar*`, `jog(?:a|e|u|om)`, `istez*|razgib*`, `pilates*`},
+})
+
+// dayPlays are verbs that call to a sport whatever its name.
+var dayPlays = daySportWords(map[string][]string{
+	"ru": {`(?:игра|поигра|сыгра)(?:й|ть|ем)|(?:по|про)?бега(?:й|ть)|(?:по|про)?беги|пробежать*|(?:по|про)?плава(?:й|ть)|(?:по|про)?ката(?:йся|ться)|(?:по)?тренируйся|(?:по)?тренироваться|позанима(?:йся|ться)|потанц*`},
+	"en": {`play|train|work out`},
+	"sr": {`(?:za|od|po)?igra(?:j|ti|š|mo)|(?:is|po|o|od)?trč(?:i|ati|iš)|(?:is|ot|za)?pliva(?:j|ti|š)|(?:is)?trenira(?:j|ti|š)|vozi(?:š|ti)?`},
+})
+
+func daySportWords(lists map[string][]string) map[string][]*regexp.Regexp {
+	out := map[string][]*regexp.Regexp{}
+	for lang, list := range lists {
+		for _, p := range list {
+			out[lang] = append(out[lang], regexp.MustCompile(dayLeft+`(`+dayPattern(p)+`)`+dayRight))
+		}
+	}
+	return out
+}
+
+// In the lists below @ stands for the sport.
+var (
+	// dayPutsOff forbids the sport or moves it to another day.
+	dayPutsOff = dayWords(
+		[]string{`(?:без|вместо|важнее|нужнее|избегай) (?:_ ){0,2}@|(?:не|ни|нет|незачем|хватит|достаточно) (?:_ ){0,4}@`,
+			`отлож*|перенес*|остав*|подожд*|пропусти|отмени|воздерж*|лишн*|хватит|достаточно|на друг* день`,
+			`не (?:нуж*|надо|стоит|добавля*|начина*|планируй|сейчас|сегодня|подойд*|обязат*)`},
+		[]string{`(?:no|not|_['’]t|never|without|avoid|skip|instead of|rather than|more than|enough|cancel) (?:_ ){0,4}@`,
+			`postpone|put (?:(?:_|@) )?off|(?:for|to|until) (?:another|a different) day|wait|leave|skip|avoid|hold off|not (?:needed|today|tonight|now)|_n['’]t needed|is (?:over|enough)`},
+		[]string{`(?:bez|umesto|nego|od|izbegavaj) (?:_ ){0,2}@|(?:ne|nemoj|nema|ni|dosta|preskoči) (?:_ ){0,4}@`,
+			`odlož*|ostav*|preba[cč]*|sačeka*|pričeka*|(?:za|na) drug* dan|preskoči|otkaži|dosta|dovoljno`,
+			`ne (?:treba|dodaj|počinj*|planiraj)|nije (?:potreb*|vreme|za danas)`},
+	)
+	// dayPlayOff is the same for a verb: the negation stands right before it.
+	dayPlayOff = dayWords([]string{`(?:не|незачем|хватит) (?:_ ){0,3}@`}, []string{`(?:no|not|_['’]t|never|without) (?:_ ){0,3}@`}, []string{`(?:ne|nemoj|nema) (?:_ ){0,3}@`})
+	// dayKeeps is a negation or a delay that still calls to the sport.
+	dayKeeps = dayWords(
+		[]string{`не (?:(?:стоит|надо|нужно) )?(?:откладыв*|пропуска*|пропусти|отменя*|переноси|забудь|забывай|помеша*|повред*|лишн*|против|бойся|отказ*|только|худш*)|почему бы`,
+			`(?:врем*|сил*|мест*|энерги*) (?:для|на) (?:_ )?@`},
+		[]string{`(?:not|_['’]t|never) (?:skip|miss|postpone|cancel|avoid|put off|forget|leave|hurt|only|wait)|why not|not (?:a )?bad|_n['’]t (?:a )?bad`,
+			`(?:time|room|energy|strength) for (?:_ )?@`},
+		[]string{`(?:ne|nemoj(?: da)?) (?:odlaž*|preskač*|zaborav*|škodi*|smeta*|samo)|nije (?:loš*|na odmet)|zašto ne|bi škodil*`,
+			`(?:vreme*|snag*|mest*|energij*) (?:za|na) (?:_ )?@`},
+	)
+	// dayPlanned lets the sentence, not the clause, put the sport off.
+	dayPlanned = dayWords([]string{`план*|заплан*|намеч*`}, []string{`plan*`}, []string{`plan*`})
+	// dayAfter ties the day to a sport that is over.
+	dayAfter = dayWords(
+		[]string{`(?:после|во время|(?:день|дня) со?) (?:_ ){0,2}@|@ (?:день|дня)`},
+		[]string{`(?:after|following|during|day (?:with|of)) (?:_ ){0,3}@|@ day`},
+		[]string{`(?:posle|nakon|tokom|dan* sa?) (?:_ ){0,2}@|@ dan*`},
+	)
+	// dayDone says a sport is over, unless dayAgain asks for more of it.
+	dayDone = dayWords(
+		[]string{`уже|был|была|было|были|прош[её]л|прошл[аои]|позади|сыгран*|законч*|заверш*|длил*|занял*|дал|дала|дало|дали|вчера|\d+`},
+		[]string{`was|were|had|been|done|finished|already|played|ran|swam|lasted|took|behind you|earlier today|today['’]s|yesterday|gave|brought|\d+`},
+		[]string{`već|bio|bila|bilo|bili|traja(?:o|la|lo)|gotov*|završen*|iza tebe|juče|done(?:o|la|lo)|\d+`},
+	)
+	dayAgain = dayWords(
+		[]string{`ещ[её]|снова|можно|пора|стоит|попроб*|хоч*|захоч*|давай|продолж*|добавь|нуж*|полез*|подойд*|вечером|завтра`},
+		[]string{`again|another|can|could|should|try|time for|let['’]s|more|want|why|enjoy|go|tonight|tomorrow`},
+		[]string{`još|opet|ponovo|može*|vreme|probaj|treba|hajde|prija*|dodaj|večeras|sutra`},
+	)
+	// dayNotRunning is "run" that is no sport.
+	dayNotRunning = regexp.MustCompile(`(?i)\b(?:(?:run|runs|running) (?:low|out|late|down|short)|long run)\b`)
+)
+
+// dayTurns finds advice turned round: rest is not needed, bed can be later.
+// dayHolds is a phrase with the same words that keeps the advice.
+var dayTurns = dayWords(
+	[]string{ruRest + ` (?:_ ){0,3}(?:не (?:нуж*|обязат*|треб*|важ*|понадоб*)|необязат*|ненуж*|ни к чему|лишн*|подожд*)`,
+		`не (?:(?:нуж*|надо|стоит|обязательно|требуется|время|пора|планируй|спеши|торопись) (?:_ )?)?` + ruRest,
+		`(?:без|вместо) (?:_ )?(?:отдыха|сна|покоя|передышки)|(?:незачем|хватит|забудь(?: об| про)?) ` + ruRest + `|(?:пропусти|отложи|отмени|сократи) (?:отдых|сон|передышку)`,
+		`(?:ляг|лечь|ложись|ложиться|засни|засыпай|заснуть|уснуть|спать|отбой) (?:_ ){0,3}(?:позже|попозже|поздно|позднее)|(?:позже|попозже|поздно|позднее) (?:_ ){0,2}(?:ляг|лечь|ложись|ложиться|спать)|(?:посиди|засидись) (?:_ )?(?:подольше|допоздна|попозже)`,
+		`не (?:(?:нуж*|надо|стоит|обязательно|спеши|торопись) (?:_ )?)?(?:ложись|ложиться|ляг|лечь|спать|в постель|в кровать)`,
+		`(?:вставай|встань|просыпайся|проснись) (?:_ ){0,2}(?:раньше|пораньше)`},
+	[]string{enRest + ` (?:_ )?(?:(?:is|are) (?:_ )?not|isn['’]t|not) (?:_ )?(?:need*|necess*|requir*|important|essential)|` + enRest + ` (?:_ )?(?:can wait|is optional|is unnecessary|is overrated)`,
+		`(?:not|_['’]t|no need|need not|never|without|instead of|rather than|skip|forget|postpone|cut) (?:(?:to|for|about|your|the|any|a|some|need|have) ){0,3}` + enRest,
+		`(?:to bed|bed|bedtime|to sleep|turn in|asleep) (?:_ ){0,3}(?:later|late)|later (?:night|bedtime)|stay up`,
+		`(?:not|_['’]t|no need to|never) (?:_ to )?(?:go|rush|hurry|head|get) (?:early )?to (?:bed|sleep)`,
+		`(?:get|wake) up (?:_ ){0,2}earlier`},
+	[]string{srRest + ` (?:_ ){0,2}(?:nije (?:(?:ti|danas|sada) )?(?:potreb*|neophod*|obavez*|važ*|nuž*)|ne treba|nepotreb*|suviš*|može (?:da )?(?:sačeka*|pričeka*))`,
+		`(?:ne|nemoj(?: da)?|nema potrebe (?:za|da)|nije (?:potreban|potrebno|vreme za)|ne treba(?: ti)?|ne moraš(?: da)?|bez|umesto|preskoči|odloži|zaboravi(?: na)?) (?:se )?` + srRest,
+		`(?:lezi|legneš|leći|zaspi|spavanje|krevet) (?:_ ){0,3}(?:kasnije|kasno)|(?:kasnije|kasno) (?:_ ){0,2}(?:lezi|legneš|leći|spavanje|krevet)`,
+		`(?:ne|nemoj|nema potrebe|ne moraš) (?:da )?(?:lezi|leći|ležeš|legneš|ideš u krevet|ideš na spavanje)`,
+		`(?:ustani|ustaj|probudi se) (?:_ ){0,2}ranije`},
+)
+
+const (
+	ruRest = `(?:отдых*|отдохн*|поко[йюя]|передыш*|расслаб*|сон|сна|сну|спать|выспа*|высыпа*)`
+	enRest = `(?:rest|resting|sleep|sleeping|a break|breaks|recovery|relax|relaxing)`
+	srRest = `(?:odmor*|odmara*|pauz*|predah*|san|sna|spavanj*|mir|mira)`
+)
+
+var dayHolds = dayWords(
+	[]string{`не (?:_ ){0,3}(?:позже|попозже|поздно|позднее|допоздна)|не (?:пропускай|пропусти|откладывай|забудь|забывай) (?:_ ){0,2}` + ruRest},
+	[]string{`rest of|(?:no|not|_['’]t|never|avoid) (?:_ ){0,4}(?:later|late)|(?:not|_['’]t|never|avoid) stay(?:ing)? up|(?:not|_['’]t|never) (?:skip|cut|postpone|forget|delay|miss) (?:_ ){0,2}` + enRest},
+	[]string{`(?:ne|nemoj) (?:_ ){0,4}(?:kasnije|kasno)|(?:ne|nemoj)(?: da)? (?:preskač*|preskoči*|odlaž*|odloži*|zaborav*) (?:_ ){0,2}` + srRest},
+)
+
+// dayAdvice widens conclusionAdvice with other words for the same action.
+var dayAdvice = adviceChecks(map[string]map[string]string{
+	"ru": {"enough recover low": `полегче|расслаб|неспешн|тих(?:ий|о|им)|поко[йя]`, "easy": `вместо|полегче|л[её]гк|отдых|отдохн|расслаб|неспешн|тих(?:ий|о|им)`},
+	"en": {"enough recover low": `\b(?:take it easy|easier|gentle|relax|unwind|wind down|take it slow)`, "easy": `\b(?:take it easy|easier|gentle|instead of|rather than|rest|relax|unwind|slow|quiet)`},
+	"sr": {"enough recover low": `polako|opust|lagan|lakše|tih(?:o|a)`, "easy": `umesto|lakše|lagan|odmor|odmar|polako|opust|tih(?:o|a)`},
+})
 
 // dayMetrics finds the measures a sentence names. The variability goes first: its
 // name holds the word for the pulse.
@@ -67,7 +241,7 @@ var dayMetricWords = map[string][]dayMetric{
 	"ru": metricWords(
 		[2]string{"night_hrv", `(?i)вариабельност\p{L}*(?: ночного)?(?: сердечного ритма| пульса)?|hrv`},
 		[2]string{"night_hr", `(?i)пульс\p{L}*`},
-		[2]string{"sleep", wordStart + `(?:сон|сна|сну|сном|сне|спал\p{L}*|поспал\p{L}*|проспал\p{L}*|выспал\p{L}*)(?:[^\p{L}]|$)`},
+		[2]string{"sleep", wordStart + `(?:сон|сна|сну|сном|сне|спишь|спится|спал\p{L}*|поспал\p{L}*|проспал\p{L}*|выспал\p{L}*)(?:[^\p{L}]|$)`},
 		[2]string{"recovery", `(?i)восстанов\p{L}*`},
 		[2]string{"steps", wordStart + `шаг(?:а|ов|и|ам)?(?:[^\p{L}]|$)`},
 		[2]string{"load", `(?i)нагрузк\p{L}*`},
@@ -76,7 +250,7 @@ var dayMetricWords = map[string][]dayMetric{
 	"en": metricWords(
 		[2]string{"night_hrv", `(?i)(?:heart rate )?variability|\bhrv\b`},
 		[2]string{"night_hr", `(?i)\b(?:pulse|heart rate)\b`},
-		[2]string{"sleep", `(?i)\b(?:sleep|slept|asleep)\b`},
+		[2]string{"sleep", `(?i)\b(?:sleep|sleeping|slept|asleep)\b`},
 		[2]string{"recovery", `(?i)\brecover\w*`},
 		[2]string{"steps", `(?i)\bsteps?\b`},
 		[2]string{"load", `(?i)\bload\b`},
@@ -95,9 +269,9 @@ var dayMetricWords = map[string][]dayMetric{
 
 // daySleeping is "in sleep": it places a night value and names no second measure.
 var daySleeping = map[string]*regexp.Regexp{
-	"ru": regexp.MustCompile(`(?i)во сне|во время сна`),
-	"en": regexp.MustCompile(`(?i)\b(?:while asleep|in your sleep|during sleep|in sleep)\b`),
-	"sr": regexp.MustCompile(`(?i)u snu|tokom sna`),
+	"ru": regexp.MustCompile(`(?i)во сне|во время сна|пока ты спишь`),
+	"en": regexp.MustCompile(`(?i)\b(?:while asleep|while (?:you )?sleep(?:ing)?|in your sleep|during sleep|in sleep)\b`),
+	"sr": regexp.MustCompile(`(?i)u snu|tokom sna|dok spavaš`),
 }
 
 var dayLower = map[string]*regexp.Regexp{
@@ -112,11 +286,50 @@ var dayHigher = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(wordStart + `(?:više|viši|viša|veće|veći|veća|duže|duži|duža|najviš|najveć|najduž|iznad)`),
 }
 
-// daySkipDirection marks a comparison that may speak of something else.
-var daySkipDirection = map[string]*regexp.Regexp{
-	"ru": regexp.MustCompile(wordStart + `(?:не|обычно)(?:[^\p{L}]|$)`),
-	"en": regexp.MustCompile(`(?i)\b(?:no|not|usually|isn['’]t)\b`),
-	"sr": regexp.MustCompile(wordStart + `(?:ne|nije|obično)(?:[^\p{L}]|$)`),
+// A comparison is read against the usual value. dayNegated leaves it open,
+// dayUsually turns it round ("usually higher") unless it is dayThanUsual.
+var (
+	dayNegated   = dayWords([]string{`не`}, []string{`no|not|_n['’]t`}, []string{`ne|nije`})
+	dayUsually   = dayWords([]string{`обычно`}, []string{`usually`}, []string{`obično`})
+	dayThanUsual = dayWords([]string{`(?:чем|как) (?:_ ){0,3}обычно`}, []string{`(?:than|as) (?:_ ){0,3}usual*`}, []string{`(?:nego|kao) (?:_ ){0,3}obično`})
+	dayReference = dayWords([]string{`чем|обычн*|привычн*|средн*`}, []string{`than|usual*|average|normal*`}, []string{`nego|od|uobičajen*|obično|prose*`})
+	// dayQuantity is more or less of something named after it.
+	dayQuantity = dayWords([]string{`(?:больше|меньше) _`}, []string{`(?:more|less|fewer) _`}, []string{`(?:više|manje) _`})
+	// dayOther opens a clause about something that is no measure of the card.
+	dayOther = dayStart(
+		`(?:(?:а|и|но|сама|вся|эта|твоя|сегодня) ){0,3}(?:(?:больше|меньше|дольше|длиннее|короче) )?(?:движени*|двига*|ночь|сил|силы|отдых*|отдохн*|ляг|лечь|ложись|гуля*)`,
+		`(?:(?:and|the|your|this|a|so|today) ){0,3}(?:(?:more|less|longer|shorter) )?(?:movement|moving|move|moved|night|strength|rest|walk*|go|stay|keep|take)`,
+		`(?:(?:a|i|sama|cela|ova|tvoja|danas) ){0,3}(?:(?:više|manje|duže|kraće|duža|kraća) )?(?:kretanj*|kreći|noć|snage|odmor*|odmara*|lezi|šeta*)`,
+	)
+	// dayRefers opens a sentence that speaks of the measure before it.
+	dayRefers = dayStart(`это|он|она|оно`, `(?:this|that|it)(?:['’]s)?`, `to|ovo|on|ona|ono`)
+)
+
+func dayStart(ru, en, sr string) map[string]*regexp.Regexp {
+	out := map[string]*regexp.Regexp{}
+	for lang, p := range map[string]string{"ru": ru, "en": en, "sr": sr} {
+		out[lang] = regexp.MustCompile(`(?i)^[^a-zа-яёčćđšž\d]*` + dayPattern(p) + dayRight)
+	}
+	return out
+}
+
+var (
+	dayThanComma = regexp.MustCompile(`(?i),\s*(чем|than|nego)\s`)
+	dayPause     = regexp.MustCompile(`[,;:—–()]+`)
+	dayAnd       = map[string]*regexp.Regexp{
+		"ru": regexp.MustCompile(`(?i)\s(?:и|а|но|зато)\s`),
+		"en": regexp.MustCompile(`(?i)\s(?:and|but|while|so)\s`),
+		"sr": regexp.MustCompile(`(?i)\s(?:i|a|ali|dok)\s`),
+	}
+)
+
+// dayClauses splits at pauses and conjunctions.
+func dayClauses(s, lang string) []string {
+	var out []string
+	for _, part := range dayPause.Split(dayThanComma.ReplaceAllString(s, " $1 "), -1) {
+		out = append(out, dayAnd[lang].Split(part, -1)...)
+	}
+	return out
 }
 
 var daySentenceEnd = regexp.MustCompile(`[.!?…]+(?:\s+|$)`)
@@ -185,7 +398,8 @@ func DayProblem(in dayfacts.Input, card DayCard, lang string) string {
 	if p := mainProblem(in, card, written, lang); p != "" {
 		return p
 	}
-	if advice := conclusionAdvice[lang][in.Kind]; !restricted && advice != nil && in.Kind != "quiet" && !advice.MatchString(card.Action) {
+	if advice, more := conclusionAdvice[lang][in.Kind], dayAdvice[lang][in.Kind]; !restricted && advice != nil && in.Kind != "quiet" &&
+		!advice.MatchString(card.Action) && (more == nil || !more.MatchString(card.Action)) {
 		return "the action is missing or changed: " + in.Decision.Action
 	}
 	for _, key := range daySectionKeys {
@@ -225,6 +439,9 @@ func lineProblem(in dayfacts.Input, s, lang string) string {
 	if word := dayBanned[lang].FindString(s); word != "" {
 		return "forbidden word (illness, cause or promise): " + strings.TrimSpace(word)
 	}
+	if word := dayMedical[lang].FindString(dayNotMedical[lang].ReplaceAllString(s, " ")); word != "" {
+		return "forbidden word (medicine or danger): " + strings.TrimSpace(word)
+	}
 	if found := dayGenderWord(s, lang); found != "" {
 		return "shows the reader's gender: " + found
 	}
@@ -235,7 +452,7 @@ func lineProblem(in dayfacts.Input, s, lang string) string {
 		}
 	}
 	said := strings.Join(in.Strings(), " ")
-	for _, found := range conclusionCounts[lang].FindAllStringSubmatch(s, -1) {
+	for _, found := range conclusionCounts[lang].FindAllStringSubmatch(dayNotCount[lang].ReplaceAllString(s, " "), -1) {
 		if !countStem(strings.Fields(found[1])[0], lang).MatchString(said) {
 			return "a count that was not given: " + found[1]
 		}
@@ -244,6 +461,12 @@ func lineProblem(in dayfacts.Input, s, lang string) string {
 		if p := sentenceProblem(in, sentence, lang); p != "" {
 			return p
 		}
+	}
+	if p := directionProblem(in, s, lang); p != "" {
+		return p
+	}
+	if p := turnedProblem(s, lang); p != "" {
+		return p
 	}
 	if p := trainingProblem(in, s, lang); p != "" {
 		return p
@@ -283,8 +506,7 @@ func dayNamed(sentence, lang string) []string {
 }
 
 // sentenceProblem checks a sentence that names exactly one measure: its numbers
-// are that measure's or a workout's, and a comparison next to the value agrees
-// with the usual one.
+// are that measure's or a workout's.
 func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 	named := dayNamed(sentence, lang)
 	numbers := dayfacts.Numbers(sentence, lang)
@@ -292,11 +514,9 @@ func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 		return ""
 	}
 	own := []string{in.Time}
-	var value, usual string
 	for _, f := range in.Items() {
 		if f.ID == named[0] {
 			own = append(own, f.Value, f.Usual, f.Place, f.Week, f.WeekBefore)
-			value, usual = f.Value, f.Usual
 		}
 	}
 	if s := in.Shift; s != nil && s.ID == named[0] {
@@ -319,13 +539,86 @@ func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 			return fmt.Sprintf("%s %s belongs to another measure than %s", n.Value, n.Unit, named[0])
 		}
 	}
-	if value == "" || !hasNumber(numbers, value, lang) || daySkipDirection[lang].MatchString(sentence) {
+	return ""
+}
+
+// directionProblem reads every comparison against the usual value of the measure
+// it speaks of: the one its clause names, or else the last one named, or the one
+// whose value the sentence gives. The value or the place must stand beside it.
+func directionProblem(in dayfacts.Input, s, lang string) string {
+	var current string
+	var given []dayfacts.Number
+	for _, sentence := range daySentenceEnd.Split(s, -1) {
+		numbers := dayfacts.Numbers(sentence, lang)
+		if dayRefers[lang].MatchString(sentence) {
+			numbers = append(numbers, given...)
+		} else {
+			current = ""
+		}
+		given = numbers
+		switch named := dayNamed(sentence, lang); {
+		case len(named) == 1:
+			current = named[0]
+		case len(named) > 1:
+			current = ""
+		case current == "":
+			current = measureOf(in, numbers, lang)
+		}
+		for _, clause := range dayClauses(sentence, lang) {
+			named := dayNamed(clause, lang)
+			switch {
+			case len(named) == 1:
+				current = named[0]
+			case len(named) > 1 || dayOther[lang].MatchString(clause):
+				current = ""
+			case !dayReference[lang].MatchString(clause):
+				clause = dayQuantity[lang].ReplaceAllString(clause, " ")
+			}
+			if p := comparisonProblem(in, current, clause, numbers, lang); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// measureOf is the only fact whose value, or else whose place, is among the numbers.
+func measureOf(in dayfacts.Input, numbers []dayfacts.Number, lang string) string {
+	for _, display := range []func(dayfacts.Item) string{
+		func(f dayfacts.Item) string { return f.Value }, func(f dayfacts.Item) string { return f.Place },
+	} {
+		var found []string
+		for _, f := range in.Items() {
+			if hasNumber(numbers, display(f), lang) {
+				found = append(found, f.ID)
+			}
+		}
+		if len(found) > 0 {
+			if len(found) == 1 {
+				return found[0]
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
+func comparisonProblem(in dayfacts.Input, id, clause string, numbers []dayfacts.Number, lang string) string {
+	i := slices.IndexFunc(in.Items(), func(f dayfacts.Item) bool { return f.ID == id })
+	if i < 0 || dayNegated[lang].MatchString(clause) {
 		return ""
 	}
-	lower, higher := dayLower[lang].MatchString(sentence), dayHigher[lang].MatchString(sentence)
-	v, u := firstAmount(value, lang), firstAmount(usual, lang)
+	f := in.Items()[i]
+	if !hasNumber(numbers, f.Value, lang) && !hasNumber(numbers, f.Place, lang) {
+		return ""
+	}
+	lower, higher := dayLower[lang].MatchString(clause), dayHigher[lang].MatchString(clause)
+	if dayUsually[lang].MatchString(dayThanUsual[lang].ReplaceAllString(clause, " ")) {
+		lower, higher = higher, lower
+	}
+	v, u := firstAmount(f.Value, lang), firstAmount(f.Usual, lang)
 	if lower && !higher && v > u || higher && !lower && v < u {
-		return fmt.Sprintf("wrong direction: %s is %s against a usual %s", named[0], value, usual)
+		return fmt.Sprintf("wrong direction: %s is %s against a usual %s", f.ID, f.Value, f.Usual)
 	}
 	return ""
 }
@@ -374,6 +667,11 @@ func trainingProblem(in dayfacts.Input, s, lang string) string {
 			return "suggests moving beside the restricted action: " + found
 		}
 	}
+	if !in.Decision.TrainingAllowed {
+		if found := sportOffered(in, s, lang); found != "" {
+			return "no training or sport today unless it is put off, or finished and in workouts (\"after tennis\"): " + found
+		}
+	}
 	for _, sentence := range daySentenceEnd.Split(s, -1) {
 		found := conclusionOrder(sentence, lang)
 		if found == "" {
@@ -393,4 +691,65 @@ func trainingProblem(in dayfacts.Input, s, lang string) string {
 		}
 	}
 	return ""
+}
+
+// turnedProblem finds advice that says the opposite of rest and an early night.
+func turnedProblem(s, lang string) string {
+	for _, sentence := range daySentenceEnd.Split(s, -1) {
+		for _, clause := range dayClauses(sentence, lang) {
+			if found := dayTurns[lang].FindString(dayHolds[lang].ReplaceAllString(clause, " ")); found != "" {
+				return "contradicts rest or an early night: " + strings.TrimSpace(found)
+			}
+		}
+	}
+	return ""
+}
+
+// sportOffered finds a sport, or with a restriction any movement, that the text
+// neither puts off nor calls finished.
+func sportOffered(in dayfacts.Input, s, lang string) string {
+	s = dayNotRunning.ReplaceAllString(s, " ")
+	words := daySports[lang]
+	if in.Decision.ActiveRestriction {
+		words = append(slices.Clone(words), dayGentle[lang]...)
+	}
+	known := in.Decision.Reasons
+	for _, w := range in.Workouts {
+		known = append(slices.Clone(known), w.Name)
+	}
+	done := strings.Join(known, ". ")
+	for _, sentence := range daySentenceEnd.Split(s, -1) {
+		for _, part := range dayClauses(sentence, lang) {
+			for word, marked := range daySportMarks(dayPlays[lang][0], part) {
+				if dayKeeps[lang].MatchString(marked) || !dayPlayOff[lang].MatchString(marked) {
+					return word
+				}
+			}
+		}
+		for _, clause := range dayPause.Split(dayThanComma.ReplaceAllString(sentence, " $1 "), -1) {
+			for i, re := range words {
+				for word, marked := range daySportMarks(re, clause) {
+					finished := (i == 0 && len(in.Workouts) > 0 || re.MatchString(done)) &&
+						(dayAfter[lang].MatchString(marked) || dayDone[lang].MatchString(marked) && !dayAgain[lang].MatchString(marked))
+					putOff := dayPutsOff[lang].MatchString(marked) ||
+						dayPlanned[lang].MatchString(marked) && dayPutsOff[lang].MatchString(sentence)
+					if dayKeeps[lang].MatchString(marked) || !putOff && !finished {
+						return word
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// daySportMarks yields every word found with the clause that has @ in its place.
+func daySportMarks(re *regexp.Regexp, clause string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for _, at := range re.FindAllStringSubmatchIndex(clause, -1) {
+			if !yield(clause[at[4]:at[5]], clause[:at[4]]+"@"+clause[at[5]:]) {
+				return
+			}
+		}
+	}
 }

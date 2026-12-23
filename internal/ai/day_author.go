@@ -13,7 +13,7 @@ import (
 // every answer is checked by code (day_check.go). Not used by any reader yet.
 
 // DayAuthorPromptRevision is part of the cache identity of a written card.
-const DayAuthorPromptRevision = "day-author-v1"
+const DayAuthorPromptRevision = "day-author-v2"
 
 // DayAuthorMaxTokens includes the writer's reasoning.
 const DayAuthorMaxTokens = 4000
@@ -58,8 +58,10 @@ const dayAuthorPromptRU = `Ты пишешь главную карточку д�
 - note означает, что вывод слабее: скажи осторожно.
 - action: один конкретный шаг на сегодня или на завтра, который следует из decision.action и из мысли карточки. «Держи привычный темп» и «ничего не меняй» шагом не считаются. Пустую строку верни, только если decision ничего не просит сделать.
 - decision нельзя ослабить или обойти. Если training_allowed равно false, не зови тренироваться нигде. Если true, предлагай тренировку только с условием («если хочется»). Если restricted равно true, не предлагай ни спорт, ни прогулку: действие подставит сервер.
+- Если есть active_restriction, человеку нужно что-то беречь: не предлагай ни спорт, ни прогулку, ни другое движение.
+- Без training_allowed спорт можно назвать, только если он отложен («без тренировок») или уже закончен и есть в workouts («после тенниса»). Не пиши, что отдых не нужен или что лечь можно позже.
 - Совпадение не называй причиной: без «из-за», «потому что», «благодаря», «поэтому», «так как». Можно «после теннисного дня», нельзя «из-за тенниса».
-- Не называй болезни, лекарства и врачей, не ставь диагноз, ничего не обещай на завтра.
+- Не называй болезни, лекарства и врачей, не ставь диагноз, не пиши об опасности, риске, боли или давлении, ничего не обещай на завтра.
 - Если day_finished равно false, не суди об итогах дня: шаги, нагрузка и энергия — это значения к этому часу.
 - Обращайся на «ты», не указывай род человека: ни «спал», ни «устала», ни «готов».
 - Спокойный живой русский, без восклицаний, эмодзи, пересказа таблицы и слова «норма» в смысле диагноза.
@@ -84,8 +86,10 @@ How to write:
 - A note means the finding is weaker: say it carefully.
 - action: one concrete step for today or tomorrow that follows from decision.action and the thought of the card. "Keep your usual pace" and "change nothing" are not steps. Return an empty string only when the decision asks for nothing.
 - decision cannot be weakened or worked around. If training_allowed is false, invite to train nowhere. If true, offer training only with a condition ("if you feel like it"). If restricted is true, suggest no sport or walk: the server adds the action.
+- With active_restriction the person has something to spare: suggest no sport, walk or other movement.
+- Without training_allowed, name a sport only to put it off ("without a workout") or when it is finished and listed in workouts ("after tennis"). Never say that rest is not needed or that bed can be later.
 - Do not call a coincidence a cause: no "because", "due to", "thanks to", "that is why". "After a tennis day" is fine, "because of tennis" is not.
-- Name no illness, medicine or doctor, give no diagnosis, promise nothing about tomorrow.
+- Name no illness, medicine or doctor, give no diagnosis, say nothing of danger, risk, pain or blood pressure, promise nothing about tomorrow.
 - If day_finished is false, do not judge the day's totals: steps, load and energy are values by this hour.
 - Address the reader informally, in the singular, without showing their gender{gender}.
 - Calm, plain spoken language: no exclamation marks, no emoji, no retelling of a table.
