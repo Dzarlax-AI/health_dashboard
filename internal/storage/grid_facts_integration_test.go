@@ -217,8 +217,8 @@ func TestDayFactsAsOf(t *testing.T) {
 			}
 			gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
 				values ($1,$2,$3,$4,$5,$6,now())`, date, h, day.AddDate(0, 0, -n).Add(time.Duration(h)*time.Hour), steps, energy, flags)
-			gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, source_mode, ingestion, rule_version, computed_at)
-				values ($1,$2,$3,100,'live','live',1,now())`, date, h, day.AddDate(0, 0, -n).Add(time.Duration(h)*time.Hour))
+			gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, hr_n, source_mode, ingestion, rule_version, computed_at)
+				values ($1,$2,$3,100,1,'live','live',1,now())`, date, h, day.AddDate(0, 0, -n).Add(time.Duration(h)*time.Hour))
 		}
 	}
 	for h := 4; h < 24; h++ {
@@ -299,18 +299,42 @@ func TestDayFactsAsOf(t *testing.T) {
 			t.Errorf("usual %s: %v, want %v", f.Metric, f.Usual, usual)
 		}
 	}
-	// A late sync: the last two hours have no measurement and carry a flat sum. The
-	// day is compared with the same earlier hour of the others.
-	gridExec(t, db, `delete from grid_hourly_measured where date=$1 and local_hour in (16,17)`, factsDay)
+	// Half of the past days are quiet at five: no total of that hour, the sum before holds.
+	gridExec(t, db, `update grid_hourly_composites set steps_so_far=null where date<$1 and local_hour=17 and right(date,1) in ('1','3','5','7','9')`, factsDay)
 	for _, f := range read(18).Facts {
-		if f.Metric == "steps" && (f.Value != 1500 || f.Usual != 400*15) {
+		if f.Metric == "steps" && f.NormDays != 28 {
+			t.Errorf("quiet hours left the norm: %d days", f.NormDays)
+		}
+	}
+	// A late sync: steps stop at 15:02 while the pulse goes on. That hour may be
+	// unfinished, so the day is compared with the others at two.
+	gridExec(t, db, `update grid_hourly_measured set steps=null where date=$1 and local_hour > 15`, factsDay)
+	for _, f := range read(17).Facts {
+		if f.Metric == "steps" && (f.Value != 1400 || f.Usual != 400*14) {
 			t.Errorf("late sync: steps %v against %v", f.Value, f.Usual)
 		}
 	}
-	gridExec(t, db, `delete from grid_hourly_measured where date=$1 and local_hour = 15`, factsDay)
+	if v := value(read(17), "energy"); v != 80 {
+		t.Errorf("late steps took the energy: %v", v)
+	}
+	gridExec(t, db, `delete from grid_hourly_measured where date=$1 and local_hour > 14`, factsDay)
 	if f := read(18); steps(f) != -1 || value(f, "energy") != -1 || value(f, "sleep") != 4.5 {
 		t.Errorf("three silent hours: %+v", f.Facts)
 	}
+	// The conclusion counts the nap in: the two must not contradict each other.
+	gridExec(t, db, `update grid_hourly_conclusions set reasons='{night_long}' where date=$1`, factsDay)
+	if v := value(read(18), "sleep"); v != -1 {
+		t.Errorf("a short night beside a long one: %v", v)
+	}
+	gridExec(t, db, `update grid_hourly_conclusions set reasons='{}' where date=$1`, factsDay)
+	// A total sent without a night is a nap.
+	gridExec(t, db, `update grid_device_nights set value=null, reason='no_night', sent_hours=case when date=$1 then 3.5 else 7.6 end
+		where channel='sleep' and source='Watch'`, factsDay)
+	gridExec(t, db, `delete from grid_device_nights where date=$1 and channel='sleep' and source='Ring'`, factsDay)
+	if v := value(read(18), "sleep"); v != -1 {
+		t.Errorf("a sent total became the night: %v", v)
+	}
+	gridExec(t, db, `update grid_device_nights set value=7.5, reason=null where channel='sleep' and source='Watch'`)
 	// A night under three hours is not a claim about sleep.
 	gridExec(t, db, `update grid_device_nights set value=2.5 where date=$1 and channel='sleep' and source='Watch'`, factsDay)
 	if v := value(read(18), "sleep"); v == 2.5 {

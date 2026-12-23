@@ -64,15 +64,18 @@ var dayMedical = dayWords(
 	[]string{`инфаркт*|инсульт*|приступ|приступа|приступы|приступом|обморок*|патолог*|осложнен*`,
 		`больниц*|госпитал*|скор(?:ая|ую|ой) помощ*|скорую|неотложк*|медиц*|медик*|клиник*|кардиолог*|терапевт*`,
 		`воспал*|давлени*|гиперто*|гипото*|перебо[ийяе]*|экстрасист*|тахикард*|брадикард*|фибрилл*|бол(?:ь|и|ей|ью|ит|ят)`,
-		`опасн*|опасени*|угроз*|угрожа*|риск|риска|риску|риском|риске|риски|рисков|рискован*|рискуешь`},
+		`опасн*|опасени*|угроз*|угрожа*|риск|риска|риску|риском|риске|риски|рисков|рискован*|рискуешь`,
+		`сердце (?:_ ){0,3}остан*|смертельн*|ненормальн*|тревожн*|анеми*|диабет*|депресси*|выгоран*|обследу*|экг|кардиограмм*|снотворн*|мелатонин*|магни[йяею]|витамин*|таблет*`},
 	[]string{`(?:heart|panic) attack*|stroke|strokes|cardiac|cardiolog*|faint|fainted|fainting`,
 		`hospital*|emergenc*|ambulance*|paramedic*|clinic*|urgent care|medical*`,
 		`inflam*|pressure|hypertens*|hypotens*|irregular (?:heart*|pulse|rhythm|beat*)|palpitat*|skip* (?:a )?beat*|fibrillat*|tachycard*|bradycard*|pain|pains|painful`,
-		`danger*|hazard*|unsafe|threat*|risk|risks|risky`},
+		`danger*|hazard*|unsafe|threat*|risk|risks|risky`,
+		`deadly|fatal|abnormal*|alarming|anemi*|diabet*|depressi*|burnout|ecg|ekg|sleeping pill*|melatonin|magnesium|vitamin*|pill|pills`},
 	[]string{`infarkt*|srčan* (?:udar*|napad*)|napad|napada|napadi|moždan*|šlog*|nesvest*`,
 		`bolnic*|hitn* (?:pomoć*|služb*)|hitnu|klinik*|medicin*|doktor*|kardiolog*`,
 		`upala|upale|upalu|upalom|upaln*|zapaljenj*|pritisak|pritisk*|aritmi*|srce (?:_ ){0,2}preskač*|preskač* otkucaj*|tahikard*|bradikard*|fibrilac*|bol|bola|bolovi|bolova`,
-		`opasn*|opasan|ugrož*|pretnj*|rizik*|rizici|rizič*`},
+		`opasn*|opasan|ugrož*|pretnj*|rizik*|rizici|rizič*`,
+		`smrtonosn*|nenormaln*|alarmantn*|anemi*|dijabet*|depresi*|ekg|melatonin*|magnezijum*|vitamin*|tablet*`},
 )
 
 // dayNotMedical is everyday use of those words, dayNotCount an ordinal that
@@ -97,15 +100,15 @@ var dayRunOrders = map[string]*regexp.Regexp{
 // daySports are the sports a card may only put off or call finished, unless
 // training is allowed. The first entry is training in general.
 var daySports = daySportWords(map[string][]string{
-	"ru": {`трениров*|тренинг*|спорт*|матч*|упражнен*|зарядк*|фитнес*|кардио|мяч*|в (?:спорт)?зал`,
+	"ru": {`трениров*|тренинг*|спорт*|матч*|упражнен*|зарядк*|фитнес*|кардио|мяч*|приседа*|присяд*|отжима*|подтягива*|планк*|кроссфит*|выложись|на полную|хорош* нагрузк*|в (?:спорт)?зал`,
 		`теннис*`, `падел*`, `сквош*`, `бадминтон*`, `футбол*`, `баскетбол*`, `волейбол*`, `хокке*`, `бейсбол*`, `гольф*`,
 		`бег|бега|бегу|бегом|беге|пробеж*|забег*|марафон*`, `плавани*|заплыв*|бассейн*`, `вело*`, `бокс*|кикбокс*`, `единоборств*|карате|дзюдо`,
 		`скалолаз*`, `коньк*|каток|катк*`, `лыж*|сноуборд*`, `с[её]рф*`, `греб*`, `танц*`, `степпер*`, `эллип*`},
-	"en": {`workout*|training|exercis(?:e|es|ing)|sport|sports|gym|fitness|cardio|playing|ball`,
+	"en": {`workout*|training|exercis(?:e|es|ing)|sport|sports|gym|fitness|cardio|playing|ball|squats|push-ups|pull-ups|crossfit|all out`,
 		`tennis`, `padel`, `squash`, `badminton`, `football|soccer`, `basketball`, `volleyball`, `hockey`, `baseball`, `golf`,
 		`run|runs|running|jog*|marathon*`, `swim*`, `cycling|bike*|biking|bicycl*|ride|rides`, `boxing|kickbox*`, `martial*|karate|judo`,
 		`(?:rock )?climbing`, `skating`, `ski|skiing|snowboard*`, `surf*`, `rowing`, `danc*`, `stepper`, `elliptical`},
-	"sr": {`trening*|sport*|vežb*|teretan*|utakmic*|fitnes*|kardio|lopt*`,
+	"sr": {`trening*|sport*|vežb*|teretan*|utakmic*|fitnes*|kardio|lopt*|čučnj*|sklek*|zgib*|krosfit*`,
 		`tenis*`, `padel*`, `skvoš*`, `badminton*`, `fudbal*`, `košark*`, `odbojk*`, `hokej*`, `bejzbol*`, `golf*`,
 		`trčanj*|maraton*`, `plivanj*|bazen*`, `bicikl*`, `boks*|kik`, `borilačk*|karate|džudo`,
 		`penjanj*`, `klizanj*`, `skij*`, `surf*`, `veslanj*`, `ples|plesa|plesu|plesom`, `steper*`, `eliptič*`},
@@ -113,7 +116,7 @@ var daySports = daySportWords(map[string][]string{
 
 // dayGentle is any other movement; a restriction rules it out as well.
 var dayGentle = daySportWords(map[string][]string{
-	"ru": {`прогул*|погуля*|гуля*|пройди*|пройти*|ходьб*|ходи*|походи*|пешк*|шагай*|(?:добавь|сделай) (?:_ )?шаг*|подвига*|двигай*`, `поход|похода|походом`, `йог*`, `растяж*|растян*|разомн*|размин*`, `пилатес*`},
+	"ru": {`прыг*|попрыг*|подними*|поднимай*|перекоп*|вскоп*|таска*`, `прогул*|погуля*|гуля*|пройди*|пройти*|ходьб*|ходи*|походи*|пешк*|шагай*|(?:добавь|сделай) (?:_ )?шаг*|подвига*|двигай*`, `поход|похода|походом`, `йог*`, `растяж*|растян*|разомн*|размин*`, `пилатес*`},
 	"en": {`walk*|stroll*|move more|moving more|(?:get|keep) moving|(?:add|take) (?:_ )?(?:_ )?steps`, `hik*`, `yoga`, `stretch*`, `pilates`},
 	"sr": {`šetnj*|šeta*|prošeta*|hoda*|pešk*|pešač*|kreći se|pokreni se`, `planinar*`, `jog(?:a|e|u|om)`, `istez*|razgib*`, `pilates*`},
 })
@@ -139,7 +142,7 @@ func daySportWords(lists map[string][]string) map[string][]*regexp.Regexp {
 var (
 	// dayPutsOff forbids the sport or moves it to another day.
 	dayPutsOff = dayWords(
-		[]string{`(?:без|вместо|важнее|нужнее|избегай) (?:_ ){0,2}@|(?:не|ни|нет|незачем|хватит|достаточно) (?:_ ){0,4}@`,
+		[]string{`(?:без|вместо|важнее|нужнее|избегай|замени) (?:_ ){0,2}@|@ (?:_ )?завтра|(?:не|ни|нет|незачем|хватит|достаточно) (?:_ ){0,4}@`,
 			`отлож*|перенес*|остав*|подожд*|пропусти|отмени|воздерж*|лишн*|хватит|достаточно|на друг* день`,
 			`не (?:нуж*|надо|стоит|добавля*|начина*|планируй|сейчас|сегодня|подойд*|обязат*)`},
 		[]string{`(?:no|not|_['’]t|never|without|avoid|skip|instead of|rather than|more than|enough|cancel) (?:_ ){0,4}@`,
@@ -160,7 +163,7 @@ var (
 			`(?:vreme*|snag*|mest*|energij*) (?:za|na) (?:_ )?@`},
 	)
 	// dayPlanned lets the sentence, not the clause, put the sport off.
-	dayPlanned = dayWords([]string{`план*|заплан*|намеч*`}, []string{`plan*`}, []string{`plan*`})
+	dayPlanned = dayWords([]string{`план*|заплан*|намеч*|собира*`}, []string{`plan*`}, []string{`plan*`})
 	// dayAfter ties the day to a sport that is over.
 	dayAfter = dayWords(
 		[]string{`(?:после|во время|(?:день|дня) со?) (?:_ ){0,2}@|@ (?:день|дня)`},
@@ -169,7 +172,7 @@ var (
 	)
 	// dayDone says a sport is over, unless dayAgain asks for more of it.
 	dayDone = dayWords(
-		[]string{`уже|был|была|было|были|прош[её]л|прошл[аои]|позади|сыгран*|законч*|заверш*|длил*|занял*|дал|дала|дало|дали|вчера|\d+`},
+		[]string{`уже|был|была|было|были|прош[её]л|прошл[аои]|позади|сыгран*|сделан*|за плечами|законч*|заверш*|длил*|занял*|дал|дала|дало|дали|вчера|\d+`},
 		[]string{`was|were|had|been|done|finished|already|played|ran|swam|lasted|took|behind you|earlier today|today['’]s|yesterday|gave|brought|\d+`},
 		[]string{`već|bio|bila|bilo|bili|traja(?:o|la|lo)|gotov*|završen*|iza tebe|juče|done(?:o|la|lo)|\d+`},
 	)
@@ -190,6 +193,7 @@ var dayTurns = dayWords(
 		`(?:без|вместо) (?:_ )?(?:отдыха|сна|покоя|передышки)|(?:незачем|хватит|забудь(?: об| про)?) ` + ruRest + `|(?:пропусти|отложи|отмени|сократи) (?:отдых|сон|передышку)`,
 		`(?:ляг|лечь|ложись|ложиться|засни|засыпай|заснуть|уснуть|спать|отбой) (?:_ ){0,3}(?:позже|попозже|поздно|позднее)|(?:позже|попозже|поздно|позднее) (?:_ ){0,2}(?:ляг|лечь|ложись|ложиться|спать)|(?:посиди|засидись) (?:_ )?(?:подольше|допоздна|попозже)`,
 		`не (?:(?:нуж*|надо|стоит|обязательно|спеши|торопись) (?:_ )?)?(?:ложись|ложиться|ляг|лечь|спать|в постель|в кровать)`,
+		`засиде*|засиживайся|(?:посиди|сиди) (?:_ )?(?:до|за)|(?:спать|поспи) (?:_ ){0,3}(?:меньше|поменьше)`,
 		`(?:вставай|встань|просыпайся|проснись) (?:_ ){0,2}(?:раньше|пораньше)`},
 	[]string{enRest + ` (?:_ )?(?:(?:is|are) (?:_ )?not|isn['’]t|not) (?:_ )?(?:need*|necess*|requir*|important|essential)|` + enRest + ` (?:_ )?(?:can wait|is optional|is unnecessary|is overrated)`,
 		`(?:not|_['’]t|no need|need not|never|without|instead of|rather than|skip|forget|postpone|cut) (?:(?:to|for|about|your|the|any|a|some|need|have) ){0,3}` + enRest,
@@ -210,7 +214,7 @@ const (
 )
 
 var dayHolds = dayWords(
-	[]string{`не (?:_ ){0,3}(?:позже|попозже|поздно|позднее|допоздна)|не (?:пропускай|пропусти|откладывай|забудь|забывай) (?:_ ){0,2}` + ruRest},
+	[]string{`не (?:_ ){0,3}(?:позже|попозже|поздно|позднее|допоздна|засиживайся|засидеться|сиди (?:_ )?(?:до|за))|не (?:пропускай|пропусти|откладывай|забудь|забывай) (?:_ ){0,2}` + ruRest},
 	[]string{`rest of|(?:no|not|_['’]t|never|avoid) (?:_ ){0,4}(?:later|late)|(?:not|_['’]t|never|avoid) stay(?:ing)? up|(?:not|_['’]t|never) (?:skip|cut|postpone|forget|delay|miss) (?:_ ){0,2}` + enRest},
 	[]string{`(?:ne|nemoj) (?:_ ){0,4}(?:kasnije|kasno)|(?:ne|nemoj)(?: da)? (?:preskač*|preskoči*|odlaž*|odloži*|zaborav*) (?:_ ){0,2}` + srRest},
 )
@@ -275,13 +279,13 @@ var daySleeping = map[string]*regexp.Regexp{
 }
 
 var dayLower = map[string]*regexp.Regexp{
-	"ru": regexp.MustCompile(wordStart + `(?:ниже|меньше|короче|(?:самый|самое|самая|самые) (?:низк|коротк|мал)|просел|упал|снизил)`),
+	"ru": regexp.MustCompile(wordStart + `(?:ниже|меньше|короче|(?:самый|самое|самая|самые|рекордно) (?:низк|коротк|мал)|понижен|замедл|реже|просел|упал|снизил)`),
 	"en": regexp.MustCompile(`(?i)\b(?:lower|less|fewer|shorter|lowest|least|shortest|below|dropped|fell)\b`),
 	"sr": regexp.MustCompile(wordStart + `(?:niže|niži|niža|manje|manji|manja|kraće|kraći|kraća|najniž|najmanj|najkrać|ispod)`),
 }
 
 var dayHigher = map[string]*regexp.Regexp{
-	"ru": regexp.MustCompile(wordStart + `(?:выше|больше|дольше|длиннее|(?:самый|самое|самая|самые) (?:высок|долг|длинн|больш)|вырос|поднял)`),
+	"ru": regexp.MustCompile(wordStart + `(?:выше|больше|дольше|длиннее|(?:самый|самое|самая|самые|рекордно) (?:высок|долг|длинн|больш)|повышен|учащ[её]н|чаще|вырос|поднял)`),
 	"en": regexp.MustCompile(`(?i)\b(?:higher|more|longer|highest|longest|the most|above|rose|climbed)\b`),
 	"sr": regexp.MustCompile(wordStart + `(?:više|viši|viša|veće|veći|veća|duže|duži|duža|najviš|najveć|najduž|iznad)`),
 }

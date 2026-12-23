@@ -60,6 +60,8 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	// The rows of the night are kept by date and hold its final values, so before
 	// waking they would tell of sleep that is not over. Only finished hours carry
 	// the mark of sleep; without a recent one it is not known whether the person woke.
+	// Today's mark is not yet good enough for a live reader: until the next night is
+	// known, waking is taken as 07:00 (wakeFromSegments).
 	var asleep bool
 	err = s.pool.QueryRow(ctx, `select 'sleep_pending' = any(flags) from grid_hourly_composites
 		where date = $1 and local_hour between $2 and $3 order by local_hour desc limit 1`,
@@ -73,6 +75,11 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if m.Facts, err = s.rankedFacts(ctx, date, hour, m.NightPartial); err != nil {
 		return m, fmt.Errorf("day facts: ranking: %w", err)
 	}
+	m.Facts = slices.DeleteFunc(m.Facts, func(f dayfacts.Fact) bool {
+		// The conclusion counts naps in, so after one it can call a short night long.
+		return f.Metric == "sleep" && (f.Worse && slices.Contains(m.Decision.Reasons, "night_long") ||
+			!f.Worse && slices.Contains(m.Decision.Reasons, "night_short"))
+	})
 	rows, err := s.pool.Query(ctx, `select code from person_facts where kind = 'restriction' and created_at <= $2
 		and starts_on <= $1::text::date and (expires_on is null or expires_on >= $1::text::date)
 		and (status = 'active' or ended_at > $2) order by code`, date, at)
@@ -112,28 +119,38 @@ func (s *DB) rankedFacts(ctx context.Context, date string, hour int, partial boo
 	from, day := sqlTextLiteral(subtractDays(date, dayFactsWindowDays)), sqlTextLiteral(date)
 	window := "date between " + from + " and " + day
 	asked := fmt.Sprintf("(select %s as date, %d as hour, %t as night_partial)", day, hour, partial)
-	// Every device's own nights, without naps (night_device_pick_v1). A night is
-	// compared only with the nights of the device it is read from.
+	// Every device's own nights (night_device_pick_v1). A night is compared only
+	// with the nights of the device it is read from. Sleep needs stages: a total the
+	// device sent holds naps too.
 	nights := dbtmetrics.NightDevicePickSQL(
 		"(select * from grid_device_nights where channel in ('sleep','hr','hrv') and date between "+
 			sqlTextLiteral(subtractDays(date, dayFactsWindowDays+readinessNightWindowDays))+" and "+day+")",
 		"(select date, source from grid_lead_device where role = 'night' and "+window+")", from, day)
-	// The totals of the day are read on every date at the newest finished hour in
-	// which this day has a measurement: a late sync is compared with the same
-	// hour, not with fuller ones. Until the person wakes the bank still shows last
-	// evening (sleep_pending), which is not today's energy.
+	// The totals of the day are read on every date up to one hour: the newest this
+	// day has measured in full for that metric, which a later measurement of the
+	// same metric shows. So a late or partial sync is not compared with fuller
+	// hours. A quiet hour has no total of its own; the sum before it still holds.
+	// Until the person wakes the bank shows last evening (sleep_pending), which is
+	// not today's energy.
 	series := fmt.Sprintf(`(with nights as materialized (%[1]s), fresh as (
-			select max(local_hour) as h from grid_hourly_measured where date = %[2]s and local_hour between %[4]d and %[5]d
-			and (steps is not null or active_kcal is not null or hr_n > 0))
+			select metric, local_hour as h from (
+				select x.metric, g.local_hour, row_number() over (partition by x.metric order by g.local_hour desc) as n
+				from grid_hourly_measured g cross join lateral (values ('steps', g.steps is not null),
+					('load', g.steps is not null and g.active_kcal is not null), ('energy', g.hr_n > 0)) x(metric, has)
+				where g.date = %[2]s and g.local_hour <= %[5]d + 1 and x.has) k
+			where n = 2 and local_hour >= %[4]d)
 		select case n.channel when 'sleep' then 'sleep' else 'night_' || n.channel end as metric, n.date, n.value::float8 as value
 			from nights n join nights t on t.date = %[2]s and t.picked and t.channel = n.channel and t.source = n.source
 				and t.epoch = n.epoch and t.method = n.method
-			where n.channel <> 'sleep' or n.value >= %[6]d
+			where n.channel <> 'sleep' or n.method = 'stages' and n.value >= %[6]d
 		union all select 'recovery', date, display_score::float8 from grid_daily_readiness where %[3]s
-		union all select x.metric, c.date, x.value
-			from fresh f join grid_hourly_composites c on c.local_hour = f.h and c.%[3]s cross join lateral (values
+		union all select * from (
+			select distinct on (x.metric, c.date) x.metric, c.date, x.value
+			from grid_hourly_composites c cross join lateral (values
 				('steps', c.steps_so_far::float8), ('load', c.load_pct::float8),
-				('energy', case when 'sleep_pending' <> all(c.flags) then c.energy_bank::float8 end)) x(metric, value))`,
+				('energy', case when 'sleep_pending' <> all(c.flags) then c.energy_bank::float8 end)) x(metric, value)
+			join fresh f on f.metric = x.metric and c.local_hour <= f.h
+			where c.%[3]s and x.value is not null order by x.metric, c.date, c.local_hour desc) t)`,
 		nights, day, window, hour-dayFactsReachHours, hour-1, dayFactsMinNight)
 	rows, err := s.pool.Query(ctx, `select metric, value, usual, norm_days, worse, days_highest, days_lowest,
 		week, week_before, coalesce(held,''), importance, notable, week_importance from (`+dbtmetrics.DayFactsSQL(asked, series)+`) f
