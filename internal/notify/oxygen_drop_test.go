@@ -96,13 +96,23 @@ func TestOxygenDropIsToldOnceAndOutsideTheBudget(t *testing.T) {
 	if got := bodies(); len(got) != 2 {
 		t.Fatalf("resent: %q", got)
 	}
-	// Neither message used the budget of the ordinary ones.
+	// A normal reading, then low again within the three hours: a new drop.
+	add(now.Add(20*time.Minute), "Apple Watch", 97)
+	add(now.Add(40*time.Minute), "Apple Watch", 91)
+	add(now.Add(60*time.Minute), "Apple Watch", 91)
+	for i := range 2 {
+		MaybeFireOxygenDrop(sc.ctx, sc.db, cfg, now.Add(time.Duration(61+i)*time.Minute))
+	}
+	if got := bodies(); len(got) != 3 || !strings.Contains(got[2], "From 04:40 to 05:00") {
+		t.Fatalf("after recovery: %q", got)
+	}
+	// None of the messages used the budget of the ordinary ones.
 	if _, err := sc.pool.Exec(sc.ctx, `delete from notification_deliveries where delivery_key like 'proactive:%'`); err != nil {
 		t.Fatal(err)
 	}
 	h := storage.ReportHistory{Kind: "proactive", LocalDate: "2026-11-13", Timezone: "UTC", Language: "en", PlainBody: "x\ny"}
-	if _, created, err := sc.db.PublishProactiveToInbox(sc.ctx, &h, "nudge:x", "proactive:x", nil, now.Add(10*time.Minute), time.UTC, storage.InboxKindNudge, time.Hour); err != nil || !created {
-		t.Fatalf("an ordinary message after two drops: created=%v err=%v", created, err)
+	if _, created, err := sc.db.PublishProactiveToInbox(sc.ctx, &h, "nudge:x", "proactive:x", nil, now.Add(70*time.Minute), time.UTC, storage.InboxKindNudge, time.Hour); err != nil || !created {
+		t.Fatalf("an ordinary message after the drops: created=%v err=%v", created, err)
 	}
 	if err := sc.db.SaveSettings(map[string]string{DaytimeRuleSettingKey(oxygenDropSingleRule): "false", DaytimeRuleSettingKey(oxygenDropHeldRule): "false"}); err != nil {
 		t.Fatal(err)
@@ -110,7 +120,7 @@ func TestOxygenDropIsToldOnceAndOutsideTheBudget(t *testing.T) {
 	add(now.Add(5*time.Hour), "Apple Watch", 80)
 	add(now.Add(5*time.Hour+30*time.Minute), "Apple Watch", 80)
 	MaybeFireOxygenDrop(sc.ctx, sc.db, cfg, now.Add(6*time.Hour))
-	if got := bodies(); len(got) != 2 {
+	if got := bodies(); len(got) != 3 {
 		t.Fatalf("switched off: %q", got)
 	}
 }
@@ -129,5 +139,35 @@ func TestOxygenDropsFromOneUploadStaySeparate(t *testing.T) {
 	pending := untoldOxygenDrops([]storage.OxygenDrop{held(at(0, 0), at(0, 30)), held(at(4, 15), at(4, 45)), held(at(8, 30), at(9, 0))}, told, both)
 	if len(pending) != 2 || !pending[0].From.Equal(at(4, 15)) || !pending[1].To.Equal(at(9, 0)) {
 		t.Fatalf("pending: %+v", pending)
+	}
+}
+
+func TestOxygenDropEndsWithANormalReading(t *testing.T) {
+	start := time.Date(2026, 11, 13, 1, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	held := func(from int, recovered time.Time) storage.OxygenDrop {
+		return storage.OxygenDrop{Level: storage.OxygenDropHeld, Source: "w", From: at(from), To: at(from + 30), FromQty: 91, ToQty: 91, Recovered: recovered}
+	}
+	both := map[string]bool{storage.OxygenDropHeld: true, storage.OxygenDropSingle: true}
+	told := []storage.OxygenDropTold{{Level: storage.OxygenDropHeld, From: at(0), To: at(30)}}
+	// Six hours without a normal reading: one drop, one message.
+	var long []storage.OxygenDrop
+	for m := 0; m < 360; m += 30 {
+		long = append(long, held(m, at(-30)))
+	}
+	if pending := untoldOxygenDrops(long, told, both); len(pending) != 0 {
+		t.Fatalf("a drop that goes on is told once: %+v", pending)
+	}
+	if !told[0].To.Equal(at(30)) {
+		t.Fatalf("the stored message changed: %+v", told)
+	}
+	// A normal reading at 60, low again from 90: a new drop within the three hours.
+	pending := untoldOxygenDrops([]storage.OxygenDrop{held(0, at(-30)), held(90, at(60)), held(120, at(60))}, told, both)
+	if len(pending) != 2 || !pending[0].From.Equal(at(90)) {
+		t.Fatalf("a drop after recovery is new: %+v", pending)
+	}
+	told = append(told, storage.OxygenDropTold{Level: storage.OxygenDropHeld, From: at(90), To: at(120)})
+	if pending := untoldOxygenDrops([]storage.OxygenDrop{held(0, at(-30)), held(90, at(60)), held(120, at(60))}, told, both); len(pending) != 0 {
+		t.Fatalf("the second drop is told once too: %+v", pending)
 	}
 }
