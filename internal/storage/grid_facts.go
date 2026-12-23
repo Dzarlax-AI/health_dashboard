@@ -162,23 +162,23 @@ func (s *DB) stressBefore(ctx context.Context, date string, hour int) (*dayfacts
 	if st == nil {
 		return nil, nil
 	}
-	// Once settled, only another high hour of the same kind ends it, so the text
-	// does not flap around the limit.
-	limit, calm := 1.0, 0
+	// One hour near the limit does not end the calm, so the text does not flap:
+	// it takes another high hour of the same kind or two raised ones in a row.
+	limit, calm, raised := 1.0, 0, 0
 	if st.Strong {
 		limit = 2
 	}
 	for _, h := range hours {
-		switch {
-		case h.Z > limit:
-			st.Settled, calm = false, 0
-		case h.Z > 1:
-			calm = 0
-		default:
-			calm++
+		if h.Z > 1 {
+			calm, raised = 0, raised+1
+			st.Settled = st.Settled && h.Z <= limit && raised < 2
+		} else {
+			calm, raised = calm+1, 0
 			st.Settled = st.Settled || calm >= 2
 		}
 	}
+	last := hours[len(hours)-1]
+	st.Still = last.Z > 1 && hour-last.Hour <= dayFactsReachHours
 	return st, nil
 }
 

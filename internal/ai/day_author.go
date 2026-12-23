@@ -48,7 +48,7 @@ type DayResult struct {
 
 const dayAuthorPromptRU = `Ты пишешь одну короткую карточку о дне человека. Пиши как внимательный знакомый, который в курсе его дел: просто и по существу. Не поучай, не хвали, не подбадривай, не изображай близость. Графики и цифры человек уже видел.
 
-Стержень карточки — story: это связи с прошлыми днями, их нашёл сервер. Возьми одну, иногда две, если они складываются в одну мысль, самую интересную именно сегодня, и расскажи о ней вместе с тем, что произошло за день. takeaway — вывод сервера, к чему всё это. Если он есть, обязательно закончи им text: скажи его своими простыми словами, с той же осторожностью («похоже»), не усиливая и без совета. Читатель должен понять, что эти факты значат, а не только узнать их. Если takeaway нет, своего вывода не придумывай. main и other нужны только как подтверждение, пересказывать их не надо. Если story нет, опирайся на decision.reasons и события дня. said — карточки прошлых дней: не повторяй их мысль, начало и обороты; если сегодня продолжается то же самое, скажи, что изменилось. Если нового мало и takeaway нет, хватит одного короткого предложения.
+Стержень карточки — story: это связи с прошлыми днями, их нашёл сервер. Возьми одну, иногда две, если они складываются в одну мысль, самую интересную именно сегодня, и расскажи о ней вместе с тем, что произошло за день. takeaway — вывод сервера, к чему всё это. Если он есть, возьми из story или фактов то, о чём он говорит, и обязательно закончи им text: скажи его своими простыми словами, с той же осторожностью («похоже»), не усиливая и без совета. Читатель должен понять, что эти факты значат, а не только узнать их. Если takeaway нет, своего вывода не придумывай. main и other нужны только как подтверждение, пересказывать их не надо. Если story нет, опирайся на decision.reasons и события дня. said — карточки прошлых дней: не повторяй их мысль, начало и обороты; если сегодня продолжается то же самое, скажи, что изменилось. Если нового мало и takeaway нет, хватит одного короткого предложения.
 
 Сначала придумай три разных варианта, прочитай каждый вслух и верни самый естественный: тот, который живой человек мог бы написать в сообщении. Отбрось вариант, где есть странный оборот, шутка про тело или фраза, которую надо перечитывать.
 
@@ -72,7 +72,7 @@ const dayAuthorPromptRU = `Ты пишешь одну короткую карт�
 - Только то, что есть во входных данных. Сроки не сдвигай: «последние три ночи» включают прошедшую. Среднее за неделю не говорит о каждой ночи. felt — это самочувствие, не настроение.
 - Тренировка тратит силы, сон их возвращает, это можно говорить прямо. В остальном не называй причин: без «из-за», «потому что», «благодаря», «поэтому».
 - note у факта означает, что вывод слабый: промолчи о нём.
-- Не подводи итог дня, если day_finished равно false, но и не пиши, что день продолжается.
+- Кроме takeaway, не подводи итог дня, если day_finished равно false, но и не пиши, что день продолжается.
 - О спорте в тексте можно говорить, только если он есть в workouts или story, и только как о том, что уже было.
 - Если есть active_restriction, не предлагай движения. Если training_allowed равно true, тренировку предлагай только с условием, как в decision.action. Если restricted равно true, действие подставит сервер.
 - Не называй болезни, лекарства и врачей, не пиши об опасности, риске, боли или давлении, ничего не обещай на завтра.
@@ -91,7 +91,7 @@ sections: верни sleep, recovery и energy пустыми строками. 
 
 const dayAuthorPromptEN = `You write one short card about a person's day, in {language}. Write like an attentive acquaintance who knows what has been going on: simply and to the point. Do not lecture, praise, cheer up or act close. The person has already seen the charts and numbers.
 
-The spine of the card is story: links with the days before, found by the server. Take the one that is most interesting today, or two if they make one thought, and tell it together with what happened during the day. takeaway is the server's conclusion, what it all comes to. When it is there, always end text with it: say it in your own plain words, as cautiously ("it seems"), not stronger and without advice. The reader should understand what the facts mean, not only learn them. Without takeaway make no conclusion of your own. main and other only support the story, do not retell them. Without story rely on decision.reasons and the events of the day. said holds the cards of earlier days: do not repeat their thought, opening or turns of phrase; if the same thing goes on, say what has changed. If there is little news and no takeaway, one short sentence is enough.
+The spine of the card is story: links with the days before, found by the server. Take the one that is most interesting today, or two if they make one thought, and tell it together with what happened during the day. takeaway is the server's conclusion, what it all comes to. When it is there, choose the part of story or the facts it speaks of and always end text with it: say it in your own plain words, as cautiously ("it seems"), not stronger and without advice. The reader should understand what the facts mean, not only learn them. Without takeaway make no conclusion of your own. main and other only support the story, do not retell them. Without story rely on decision.reasons and the events of the day. said holds the cards of earlier days: do not repeat their thought, opening or turns of phrase; if the same thing goes on, say what has changed. If there is little news and no takeaway, one short sentence is enough.
 
 First think of three different versions, read each aloud and return the most natural one: what a living person could write in a message. Drop a version with an odd phrase, a joke about the body or a sentence one has to read twice.
 
@@ -113,7 +113,7 @@ Truth:
 - Only what the input holds. Do not shift periods: "the last three nights" include the last one. felt is how the person feels, not their mood.
 - A workout takes energy and sleep gives it back, this may be said directly. Otherwise name no causes: no "because", "due to", "thanks to", "that is why".
 - A note on a fact means the finding is weak: leave it out.
-- If day_finished is false, do not sum the day up, but do not write that the day goes on either.
+- If day_finished is false, do not sum the day up beyond takeaway, but do not write that the day goes on either.
 - Speak of sport only if it is in workouts or story, and only as something that has been.
 - With active_restriction suggest no movement. If training_allowed is true, offer training only with a condition, as in decision.action. If restricted is true, the server adds the action.
 - Name no illness, medicine or doctor, say nothing of danger, risk, pain or blood pressure, promise nothing about tomorrow.

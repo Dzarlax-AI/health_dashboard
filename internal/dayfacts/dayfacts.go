@@ -42,6 +42,7 @@ type Stress struct {
 	Hour    int  // when it stood highest
 	Strong  bool // far above
 	Settled bool // two hours at rest in a row were usual since
+	Still   bool // above the usual in the newest hour at rest, a recent one
 }
 
 // Workout is a finished workout of the day. Usual values are the mean of the

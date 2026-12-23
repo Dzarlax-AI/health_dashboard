@@ -403,10 +403,12 @@ func TestStressBefore(t *testing.T) {
 		want *dayfacts.Stress
 	}{
 		{"one high hour is not stress yet", strong, 0, 12, nil},
-		{"it goes on", strong, 0, 14, &dayfacts.Stress{Hour: 12, Strong: true}},
+		{"it goes on", strong, 0, 14, &dayfacts.Stress{Hour: 12, Strong: true, Still: true}},
 		{"one usual hour", strong, 0, 15, &dayfacts.Stress{Hour: 12, Strong: true}},
 		{"settled", strong, 0, 16, &dayfacts.Stress{Hour: 12, Strong: true, Settled: true}},
-		{"stays settled near the limit", flapping, 0, 14, &dayfacts.Stress{Hour: 9, Strong: true, Settled: true}},
+		{"stays settled near the limit", flapping, 0, 14, &dayfacts.Stress{Hour: 9, Strong: true, Settled: true, Still: true}},
+		{"rises again", append(slices.Clone(flapping), row{15, 1.8, true}, row{16, 1.9, true}), 0, 17, &dayfacts.Stress{Hour: 9, Strong: true, Still: true}},
+		{"nothing known since", []row{{9, 3, false}, {10, 3, true}}, 0, 20, &dayfacts.Stress{Hour: 9, Strong: true}},
 		{"the mark comes with an hour on the move", []row{{10, 1.4, false}, {12, 1.2, false}, {14, 0, false}, {16, 0, false}}, 21, 22,
 			&dayfacts.Stress{Hour: 10, Settled: true}},
 		{"no mark", []row{{10, 3, false}, {11, 3, false}}, 0, 12, nil},
