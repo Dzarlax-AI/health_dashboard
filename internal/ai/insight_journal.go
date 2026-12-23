@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"health-receiver/internal/dayfacts"
 	"strings"
 	"time"
 
@@ -74,6 +75,33 @@ func beginJournal(ctx context.Context, n int) *JournalAttempt {
 		return nil
 	}
 	return &JournalAttempt{Number: n, StartedAt: now, PromptRevision: AIInsightPromptRevision, ReviewRevision: AIInsightSafetyPromptRevision + "/" + AIInsightReviewFingerprint()[:12], Facts: []JournalFact{}}
+}
+
+// written records one checked answer of the day's card or a note.
+func (a *JournalAttempt) written(ctx context.Context, attempt DayAttempt, revision string, in dayfacts.Input) {
+	if a == nil {
+		return
+	}
+	a.PromptRevision, a.ReviewRevision = revision, "local"
+	a.Author, a.Title, a.Text, a.Action = attempt.Stage, attempt.Card.Title, attempt.Card.Text, attempt.Card.Action
+	for _, f := range in.Items() {
+		a.Facts = append(a.Facts, JournalFact{ID: f.ID, Value: f.Value})
+	}
+	for _, line := range in.Story {
+		a.Facts = append(a.Facts, JournalFact{ID: "story", Value: line})
+	}
+	reason := "ready"
+	switch attempt.Problem {
+	case "":
+		if attempt.Card.Text == "" {
+			reason = "no_added_value"
+		}
+	case "provider error":
+		reason = "provider_error"
+	default:
+		reason, a.Excerpt = "local_editorial_quality", attempt.Problem
+	}
+	a.finish(ctx, reason)
 }
 
 func (a *JournalAttempt) finish(ctx context.Context, reason string) {

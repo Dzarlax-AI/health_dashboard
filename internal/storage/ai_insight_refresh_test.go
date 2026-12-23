@@ -40,6 +40,7 @@ func TestAIInsightGenerationStatusIgnoresSupersededWorker(t *testing.T) {
 func TestAIInsightBackgroundDiagnosticsDoNotBlockWorker(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	tellShortNight(t, db, factsDay)
 	ctx := context.Background()
 	if err := db.SaveSettings(map[string]string{SettingTodayInsightsB1PreviewEnabled: "true", "timezone": "UTC"}); err != nil {
 		t.Fatal(err)
@@ -60,7 +61,7 @@ func TestAIInsightBackgroundDiagnosticsDoNotBlockWorker(t *testing.T) {
 		return ai.GenerationResult{}, errors.New("synthetic failure")
 	})
 	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "synthetic-only"}}}
-	snapshot := &health.DailyInsightSnapshot{Date: db.Today(), Primary: health.DailyInsight{State: "insight"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
+	snapshot := &health.DailyInsightSnapshot{Date: factsDay, Primary: health.DailyInsight{State: "insight"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
 	if err := db.ScheduleSnapshotAIInsights(ctx, snapshot, cfg, "en", "test"); err != nil {
 		t.Fatalf("diagnostics blocked scheduling: %v", err)
 	}
@@ -84,6 +85,7 @@ func TestAIInsightBackgroundDiagnosticsDoNotBlockWorker(t *testing.T) {
 func TestAIInsightBackgroundRefreshRunsWithoutRequestAndHonorsBackoff(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	tellShortNight(t, db, factsDay)
 	if err := db.SaveSettings(map[string]string{"today_insights_b1_preview_enabled": "true", "timezone": "UTC"}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,17 +94,13 @@ func TestAIInsightBackgroundRefreshRunsWithoutRequestAndHonorsBackoff(t *testing
 	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "synthetic-only"}}}
 	var calls atomic.Int32
 	setTestNarrativeSlotGenerate(t, func(_ context.Context, _ ai.ProviderConfig, request ai.GenerationRequest) (ai.GenerationResult, error) {
-		var input health.AIInsightInput
-		if err := json.Unmarshal(request.UserPayload, &input); err != nil {
-			return ai.GenerationResult{}, err
-		}
 		// The overall slot starts in the background once sleep has failed; only sleep is under test.
-		if input.Slot == "sleep" {
+		if isNote(request) {
 			calls.Add(1)
 		}
 		return ai.GenerationResult{}, errors.New("synthetic provider failure")
 	})
-	snapshot := &health.DailyInsightSnapshot{Date: db.Today(), Primary: health.DailyInsight{State: "insight", Observation: "Observed context"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
+	snapshot := &health.DailyInsightSnapshot{Date: factsDay, Primary: health.DailyInsight{State: "insight", Observation: "Observed context"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
 	if err := db.ScheduleSnapshotAIInsights(context.Background(), snapshot, cfg, "en", "derived_refresh"); err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +150,7 @@ func TestAIInsightBackgroundRefreshRunsWithoutRequestAndHonorsBackoff(t *testing
 func TestAIInsightBackgroundNullIsTerminalAndOverallWaitsForDomains(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	tellShortNight(t, db, factsDay)
 	if err := db.SaveSettings(map[string]string{"today_insights_b1_preview_enabled": "true", "timezone": "UTC"}); err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +160,9 @@ func TestAIInsightBackgroundNullIsTerminalAndOverallWaitsForDomains(t *testing.T
 	var calls atomic.Int32
 	setTestNarrativeSlotGenerate(t, func(_ context.Context, _ ai.ProviderConfig, request ai.GenerationRequest) (ai.GenerationResult, error) {
 		calls.Add(1)
+		if isNote(request) {
+			return ai.GenerationResult{Text: `{"text":""}`}, nil
+		}
 		var input health.AIInsightInput
 		if err := json.Unmarshal(request.UserPayload, &input); err != nil {
 			return ai.GenerationResult{}, err
@@ -168,7 +170,7 @@ func TestAIInsightBackgroundNullIsTerminalAndOverallWaitsForDomains(t *testing.T
 		payload, _ := json.Marshal(health.AIInsightSlotResponse{Version: health.AIInsightVersion, Locale: input.Locale, Slot: input.Slot})
 		return ai.GenerationResult{Text: string(payload)}, nil
 	})
-	snapshot := &health.DailyInsightSnapshot{Date: db.Today(), Primary: health.DailyInsight{State: "insight", Observation: "Observed context"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
+	snapshot := &health.DailyInsightSnapshot{Date: factsDay, Primary: health.DailyInsight{State: "insight", Observation: "Observed context"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
 	snapshot.PersonalFacts = []health.DailyInsightNarrativeFact{{ID: "today_rest", Fresh: true, Statement: "A nap was recorded.", EditorSummary: "A nap was recorded."}}
 	waitSlot := func(slot string) {
 		t.Helper()
@@ -229,6 +231,7 @@ func TestAIInsightBackgroundNullIsTerminalAndOverallWaitsForDomains(t *testing.T
 func TestAIInsightBackgroundDoesNotReuseLegacyApproval(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	tellShortNight(t, db, factsDay)
 	cfg := approvedNarrativeSlotConfig(t, db)
 	if err := db.SaveSettings(map[string]string{SettingTodayInsightsB1PreviewEnabled: "false", "timezone": "UTC"}); err != nil {
 		t.Fatal(err)
@@ -241,9 +244,9 @@ func TestAIInsightBackgroundDoesNotReuseLegacyApproval(t *testing.T) {
 	var calls atomic.Int32
 	setTestNarrativeSlotGenerate(t, func(context.Context, ai.ProviderConfig, ai.GenerationRequest) (ai.GenerationResult, error) {
 		calls.Add(1)
-		return ai.GenerationResult{Text: `{"version":"today-ai-insight-v1","locale":"en","slot":"sleep","insight":null}`}, nil
+		return ai.GenerationResult{Text: `{"text":""}`}, nil
 	})
-	snapshot := &health.DailyInsightSnapshot{Date: db.Today(), Primary: health.DailyInsight{State: "insight"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Recorded sleep observations"}}}
+	snapshot := &health.DailyInsightSnapshot{Date: factsDay, Primary: health.DailyInsight{State: "insight"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Recorded sleep observations"}}}
 	if err := db.ScheduleSnapshotAIInsights(context.Background(), snapshot, cfg, "en", "lifecycle"); err != nil {
 		t.Fatal(err)
 	}
@@ -415,10 +418,6 @@ func TestLetterTenantRoute(t *testing.T) {
 	if !cfg.useLetter("ru") || cfg.useLetter("sr") || cfg.useLetter("en") || ru == AIInsightGenerationFingerprint(cfg, "ru") || en != AIInsightGenerationFingerprint(cfg, "en") {
 		t.Fatal("locale or cache boundary")
 	}
-	cfg.Provider = ai.ProviderGemini
-	if cfg.useLetter("ru") {
-		t.Fatal("unexpected provider change")
-	}
 }
 
 func TestLetterUsesResolvedWriterLimit(t *testing.T) {
@@ -429,7 +428,7 @@ func TestLetterUsesResolvedWriterLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := letterConfig(author); got.MaxOutputTokens != want || got.Model != "gpt-6-luna" || got.ReasoningEffort != "medium" {
+		if got := author; got.MaxOutputTokens != want || got.Model != "gpt-6-luna" || got.ReasoningEffort != "medium" {
 			t.Fatalf("configured %d, resolved %d, expected %d", configured, got.MaxOutputTokens, want)
 		}
 	}

@@ -45,8 +45,11 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	// The running hour is known only now. For a past moment its row already holds
 	// what came later in that hour, so the last finished one is read.
 	row := hour
-	if s.dailyInsightNow().Sub(at) >= time.Hour {
-		row = max(hour-1, dayFactsFirstHour)
+	past := s.dailyInsightNow().Sub(at) >= time.Hour
+	if past {
+		if row = hour - 1; row < dayFactsFirstHour {
+			return m, ErrNoDayFacts
+		}
 	}
 	err := s.pool.QueryRow(ctx, `select kind, part, reasons, night_partial from grid_hourly_conclusions
 		where date = $1 and local_hour = $2 and has_data`, date, row).
@@ -58,15 +61,23 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 		return m, fmt.Errorf("day facts: conclusion: %w", err)
 	}
 	// The rows of the night are kept by date and hold its final values, so before
-	// waking they would tell of sleep that is not over. Only finished hours carry
-	// the mark of sleep; without a recent one it is not known whether the person woke.
-	// Today's mark is not yet good enough for a live reader: until the next night is
-	// known, waking is taken as 07:00 (wakeFromSegments).
+	// waking they would tell of sleep that is not over. For a past moment the
+	// finished hours carry the mark of sleep; without a recent one it is not known
+	// whether the person woke.
 	var asleep bool
+	if !past {
+		awake, err := s.awakeAt(ctx, date, at)
+		if err != nil {
+			return m, fmt.Errorf("day facts: waking: %w", err)
+		}
+		if !awake {
+			return m, ErrNoDayFacts
+		}
+	}
 	err = s.pool.QueryRow(ctx, `select 'sleep_pending' = any(flags) from grid_hourly_composites
 		where date = $1 and local_hour between $2 and $3 order by local_hour desc limit 1`,
 		date, hour-dayFactsReachHours, hour-1).Scan(&asleep)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && asleep {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && past && asleep {
 		return m, ErrNoDayFacts
 	}
 	if err != nil {
@@ -112,20 +123,64 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if m.Workouts, err = s.workoutsBefore(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: workouts: %w", err)
 	}
+	if m.Story, err = s.dayStory(ctx, date, at); err != nil {
+		return m, fmt.Errorf("day facts: story: %w", err)
+	}
 	return m, nil
+}
+
+// dayStory reads the days before: the nights of the device the last one is read
+// from, the conclusion of yesterday evening and the earlier workouts.
+func (s *DB) dayStory(ctx context.Context, date string, at time.Time) (dayfacts.Story, error) {
+	story := dayfacts.Story{Nights: map[int]float64{}}
+	from, day := sqlTextLiteral(subtractDays(date, dayFactsWindowDays)), sqlTextLiteral(date)
+	rows, err := s.pool.Query(ctx, `with nights as materialized (`+s.nightsSQL(date)+`)
+		select $1::text::date - n.date::date, n.value::float8 from nights n
+		join nights t on t.date = $1 and t.picked and t.channel = 'sleep' and t.source = n.source and t.epoch = n.epoch
+		where n.channel = 'sleep' and n.method = 'stages' and t.method = 'stages' and n.value >= $2
+			and n.date between `+from+` and `+day, date, dayFactsMinNight)
+	if err != nil {
+		return story, err
+	}
+	var ago int
+	var hours float64
+	if _, err = pgx.ForEachRow(rows, []any{&ago, &hours}, func() error { story.Nights[ago] = hours; return nil }); err != nil {
+		return story, err
+	}
+	err = s.pool.QueryRow(ctx, `select kind from grid_hourly_conclusions where date = $1 and local_hour <= 22 and has_data
+		and part = 'evening' order by local_hour desc limit 1`, subtractDays(date, 1)).Scan(&story.Yesterday)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return story, err
+	}
+	rows, err = s.pool.Query(ctx, `select name, $1::text::date - (start_time at time zone $2)::date as ago from workouts
+		where end_time > start_time and duration_sec > 0 and (start_time at time zone $2)::date
+			between $1::text::date - $3::int and $1::text::date - 1 order by start_time desc`,
+		date, at.Location().String(), dayFactsWindowDays)
+	if err != nil {
+		return story, err
+	}
+	story.Workouts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (w dayfacts.PastWorkout, err error) {
+		return w, r.Scan(&w.Name, &w.DaysAgo)
+	})
+	return story, err
+}
+
+// nightsSQL renders every device's own nights (night_device_pick_v1).
+func (s *DB) nightsSQL(date string) string {
+	from, day := sqlTextLiteral(subtractDays(date, dayFactsWindowDays)), sqlTextLiteral(date)
+	return dbtmetrics.NightDevicePickSQL(
+		"(select * from grid_device_nights where channel in ('sleep','hr','hrv') and date between "+
+			sqlTextLiteral(subtractDays(date, dayFactsWindowDays+readinessNightWindowDays))+" and "+day+")",
+		"(select date, source from grid_lead_device where role = 'night' and date between "+from+" and "+day+")", from, day)
 }
 
 func (s *DB) rankedFacts(ctx context.Context, date string, hour int, partial bool) ([]dayfacts.Fact, error) {
 	from, day := sqlTextLiteral(subtractDays(date, dayFactsWindowDays)), sqlTextLiteral(date)
 	window := "date between " + from + " and " + day
 	asked := fmt.Sprintf("(select %s as date, %d as hour, %t as night_partial)", day, hour, partial)
-	// Every device's own nights (night_device_pick_v1). A night is compared only
-	// with the nights of the device it is read from. Sleep needs stages: a total the
-	// device sent holds naps too.
-	nights := dbtmetrics.NightDevicePickSQL(
-		"(select * from grid_device_nights where channel in ('sleep','hr','hrv') and date between "+
-			sqlTextLiteral(subtractDays(date, dayFactsWindowDays+readinessNightWindowDays))+" and "+day+")",
-		"(select date, source from grid_lead_device where role = 'night' and "+window+")", from, day)
+	// A night is compared only with the nights of the device it is read from. Sleep
+	// needs stages: a total the device sent holds naps too.
+	nights := s.nightsSQL(date)
 	// The totals of the day are read on every date up to one hour: the newest this
 	// day has measured in full for that metric, which a later measurement of the
 	// same metric shows. So a late or partial sync is not compared with fuller
@@ -171,7 +226,7 @@ func (s *DB) workoutsBefore(ctx context.Context, date string, at time.Time) ([]d
 		from workouts w left join lateral (
 			select avg(e.duration_sec)/60 as minutes, avg(e.avg_hr_bpm) as hr from (
 				select duration_sec, avg_hr_bpm from workouts e where e.name = w.name and e.start_time < w.start_time
-				and e.start_time > w.start_time - interval '180 days' and e.duration_sec > 0
+				and e.start_time > w.start_time - interval '180 days' and e.duration_sec > 0 and e.end_time <= w.start_time
 				order by e.start_time desc limit 5) e having count(*) >= 3
 		) p on true
 		where w.end_time > w.start_time and w.duration_sec > 0 and w.end_time <= $2
@@ -186,6 +241,17 @@ func (s *DB) workoutsBefore(ctx context.Context, date string, at time.Time) ([]d
 	return slices.Clip(list), err
 }
 
+// dayInput is what the author of the card sees of the material; ok is false for a
+// conclusion that keeps its ready phrase and for a day without news.
+func dayInput(m dayfacts.Material, lang string) (dayfacts.Input, bool) {
+	brief, ok := conclusion.BriefFor(conclusion.Facts{Date: m.Date, Kind: m.Decision.Kind, Part: m.Decision.Part,
+		Reasons: m.Decision.Reasons, Restrictions: m.Decision.Restrictions}, lang, "")
+	if !ok {
+		return dayfacts.Input{}, false
+	}
+	return dayfacts.Build(m, brief, lang, workoutNames(lang))
+}
+
 // DayAuthorInput is what the author of the day's card sees at the moment at,
 // with the material it was built from. ok is false when there is nothing to
 // write: no conclusion yet, a conclusion that keeps its ready phrase (pause,
@@ -198,17 +264,6 @@ func (s *DB) DayAuthorInput(ctx context.Context, at time.Time, lang string) (day
 	if err != nil {
 		return dayfacts.Input{}, m, false, err
 	}
-	brief, ok := conclusion.BriefFor(conclusion.Facts{Date: m.Date, Kind: m.Decision.Kind, Part: m.Decision.Part,
-		Reasons: m.Decision.Reasons, Restrictions: m.Decision.Restrictions}, lang, "")
-	if !ok {
-		return dayfacts.Input{}, m, false, nil
-	}
-	i := map[string]int{"ru": 1, "sr": 2}[lang]
-	in, ok := dayfacts.Build(m, brief, lang, func(name string) string {
-		if label, known := workoutLabels[name]; known {
-			return label[i]
-		}
-		return [3]string{"Workout", "Тренировка", "Trening"}[i]
-	})
+	in, ok := dayInput(m, lang)
 	return in, m, ok, nil
 }

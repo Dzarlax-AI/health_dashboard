@@ -334,26 +334,6 @@
       "AdminAISettingsResponse": {
         "additionalProperties": false,
         "properties": {
-          "card_model": {
-            "additionalProperties": false,
-            "properties": {
-              "model": {
-                "type": "string"
-              },
-              "provider": {
-                "type": "string"
-              },
-              "reasoning_effort": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider",
-              "model",
-              "reasoning_effort"
-            ],
-            "type": "object"
-          },
           "enabled": {
             "type": "boolean"
           },
@@ -401,9 +381,6 @@
               "additionalProperties": false,
               "properties": {
                 "api_key_placeholder": {
-                  "type": "string"
-                },
-                "card_model": {
                   "type": "string"
                 },
                 "checked": {

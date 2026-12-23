@@ -2,8 +2,9 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,9 +17,8 @@ import (
 // regen attempt per polling tick.
 const aiRegenFailBackoff = 5 * time.Minute
 
-// EnsureTodayAIInsight generates one structured six-block briefing from a
-// deterministic, date-aligned evidence packet. The server owns the verdict,
-// reasons, sections, and action; the provider may only explain them. Returns
+// EnsureTodayAIInsight stores the blocks of the morning report: the server's
+// verdict and action, and the notes of the night and the recovery. Returns
 // the canonical overview string, or "" if AI is disabled / no metrics exist.
 //
 // Safe to call repeatedly — a cached row whose inputs_hash matches the exact
@@ -34,9 +34,8 @@ func (s *DB) EnsureTodayAIInsight(aiCfg AIConfig, lang string) string {
 }
 
 // EnsureTodayAIInsightContext is the cancellation-aware variant used by
-// schedulers and shutdown-aware callers. AI insight v3 makes exactly one
-// provider call for one date-aligned evidence packet and stores six aligned
-// rows under their existing compatibility keys.
+// schedulers and shutdown-aware callers. It stores six aligned rows under their
+// existing compatibility keys.
 func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, lang string) string {
 	today := time.Now().In(s.reportTZLocation()).Format("2006-01-02")
 	status := AIGenerationStatus{Pipeline: "morning", Date: today, Lang: lang, Slot: "bundle", Trigger: "ensure", State: DailyInsightStateDisabled, ReasonCode: "disabled"}
@@ -45,7 +44,7 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 		record()
 		return ""
 	}
-	provider, providerCfg, fingerprint, err := morningGenerationConfig(aiCfg)
+	_, _, fingerprint, err := morningGenerationConfig(aiCfg)
 	if err != nil {
 		log.Printf("EnsureTodayAIInsight: %v", err)
 		return ""
@@ -72,11 +71,6 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 	evidence, err := s.morningInsightEvidence(ctx, briefing, raw, today, lang)
 	if err != nil {
 		log.Printf("EnsureTodayAIInsight: night evidence: %v", err)
-		return ""
-	}
-	evidenceJSON, err := json.Marshal(evidence)
-	if err != nil {
-		log.Printf("EnsureTodayAIInsight: marshal evidence: %v", err)
 		return ""
 	}
 	bundleHash := morningBundleHash(evidence, briefing, fingerprint)
@@ -115,27 +109,23 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 	attemptedAt := time.Now()
 	status.State, status.ReasonCode, status.LastAttemptAt = DailyInsightStateGenerating, "provider_started", &attemptedAt
 	record()
-	generated, err := ai.GenerateInsightBundle(ctx, provider, providerCfg, evidenceJSON, lang)
-	log.Printf(
-		"EnsureTodayAIInsight: provider=%s model=%s block=BUNDLE request_id=%q attempts=%d latency=%s input_tokens=%d output_tokens=%d total_tokens=%d finish=%q",
-		aiCfg.Provider, providerCfg.Model, generated.RequestID, generated.Attempts,
-		generated.Latency, generated.InputTokens, generated.OutputTokens, generated.TotalTokens, generated.FinishReason,
-	)
-	for block, validationError := range generated.InvalidBlocks {
-		log.Printf("EnsureTodayAIInsight: provider=%s block=%s validation: %s", aiCfg.Provider, block, validationError)
+	blocks, err := s.writeMorningBlocks(ctx, aiCfg, evidence, today, lang)
+	if errors.Is(err, ErrNoDayFacts) {
+		// Before waking there is no night to write about: not a failure, the next
+		// call tries again.
+		status.State, status.ReasonCode = DailyInsightStateCold, "facts_pending"
+		record()
+		return s.GetAIInsightCombined(today, lang)
 	}
 	if err != nil {
 		retry := time.Now().Add(aiRegenFailBackoff)
 		status.State, status.ReasonCode, status.RetryAfter = DailyInsightStateFailed, "provider_error", &retry
-		if len(generated.InvalidBlocks) > 0 {
-			status.ReasonCode = "review_rejected"
-		}
 		record()
 		log.Printf("EnsureTodayAIInsight: provider=%s block=BUNDLE: %v", aiCfg.Provider, err)
 		s.recordMorningAIFailure(failureKey)
 		return s.GetAIInsightCombined(today, lang)
 	}
-	if err := s.SaveAIBundle(today, lang, generated.Blocks, bundleHash); err != nil {
+	if err := s.SaveAIBundle(today, lang, blocks, bundleHash); err != nil {
 		status.State, status.ReasonCode = DailyInsightStateFailed, "cache_write_failed"
 		record()
 		log.Printf("EnsureTodayAIInsight: save bundle: %v", err)
@@ -152,7 +142,7 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 func aiBundleCacheComplete(full map[string]*AIBlock, expectedHash string) bool {
 	for _, block := range ai.GeneratedBlockOrder {
 		cached := full[block]
-		if cached == nil || cached.InputsHash != expectedHash || strings.TrimSpace(cached.Text) == "" {
+		if cached == nil || cached.InputsHash != expectedHash || strings.TrimSpace(cached.Text) == "" && slices.Contains(serverAIBundleBlocks, block) {
 			return false
 		}
 	}

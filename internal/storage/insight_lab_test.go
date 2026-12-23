@@ -22,7 +22,7 @@ func TestLabRoutingAndIsolation(t *testing.T) {
 	cfg := AIConfig{Provider: "openai", lab: &c, labKeys: map[string]string{"openai": "test", "anthropic": "test2"}}
 	r := cfg.ForInsight("overall", "ru")
 	_, author, err := ResolveInsightProviders(r)
-	if err != nil || r.letterAuthor(author).Model != "claude-test" {
+	if err != nil || author.Model != "claude-test" {
 		t.Fatal(err)
 	}
 	_, review, err := r.labResolve(true)

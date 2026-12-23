@@ -2825,8 +2825,6 @@ func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := adminAISettingsPayload(aiCfg)
 	markChecked(&out, aiCfg, globals[aiModelCheckKey])
-	out.CardModel = cardModel(aiCfg)
-	fixedCardModels(&out, aiCfg)
 	out.ProfileOverrides, out.ProfileOverridesUnavailable = h.profileAIOverrides(r.Context(), aiCfg.Provider)
 	jsonResponse(w, out)
 }

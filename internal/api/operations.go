@@ -52,12 +52,6 @@ type AdminAICheckResponse struct {
 	CostUSD      *float64 `json:"cost_usd,omitempty"`
 }
 
-type AICardModel struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
-	ReasoningEffort string `json:"reasoning_effort"`
-}
-
 // AIProfileOverride names a profile's own AI settings, never their values.
 type AIProfileOverride struct {
 	Profile string `json:"profile"`
@@ -134,18 +128,14 @@ type AIProviderSettings struct {
 	// The saved key, model and effort passed a check.
 	Checked          bool     `json:"checked,omitempty"`
 	ReasoningOptions []string `json:"reasoning_options,omitempty"`
-	// Set when the main card is worded by this model whatever is chosen here.
-	CardModel string `json:"card_model,omitempty"`
 }
 
 type AdminAISettingsResponse struct {
-	Provider        string               `json:"provider"`
-	MaxOutputTokens int                  `json:"max_output_tokens"`
-	Enabled         bool                 `json:"enabled"`
-	Providers       []AIProviderSettings `json:"providers"`
-	// The model that words the main card for profiles without overrides.
-	CardModel        *AICardModel        `json:"card_model,omitempty"`
-	ProfileOverrides []AIProfileOverride `json:"profile_overrides,omitempty"`
+	Provider         string               `json:"provider"`
+	MaxOutputTokens  int                  `json:"max_output_tokens"`
+	Enabled          bool                 `json:"enabled"`
+	Providers        []AIProviderSettings `json:"providers"`
+	ProfileOverrides []AIProfileOverride  `json:"profile_overrides,omitempty"`
 	// Set when the list of profiles could not be read at all.
 	ProfileOverridesUnavailable bool `json:"profile_overrides_unavailable,omitempty"`
 }

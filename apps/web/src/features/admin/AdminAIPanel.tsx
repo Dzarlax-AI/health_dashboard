@@ -188,9 +188,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
     );
   }
 
-  const nameOf = (id: string) => settings.providers.find((p) => p.id === id)?.display_name ?? id;
   const company = current.display_name;
-  const active = settings.providers.find((p) => p.id === settings.provider);
   const switching = current.id !== settings.provider;
   const unchanged =
     !switching && !apiKey.trim() && model.trim() === savedModel(current) && reasoning === savedEffort(current);
@@ -207,12 +205,6 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   const matches = models.filter(
     (m) => !query || `${m.id} ${m.display_name ?? ""}`.toLowerCase().includes(query),
   );
-  const card = settings.card_model;
-  const cardDiffers = card && active && (card.provider !== active.id ||
-    card.model !== savedModel(active) || card.reasoning_effort !== savedEffort(active));
-  // The server says this provider's card ignores the choice made for it.
-  const choiceUnused = card && card.provider === current.id && current.card_model === card.model &&
-    (model.trim() !== card.model || reasoning !== card.reasoning_effort);
   const why: PageMessageKey = !model.trim() ? "adminAiNeedModel"
     : clearApiKey ? "adminAiClearOnly" : "adminAiNeedCheck";
   const overrides = settings.profile_overrides ?? [];
@@ -350,12 +342,6 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   return (
     <section className="panel ai-panel" aria-labelledby="admin-ai-heading">
       <h2 className="panel__title" id="admin-ai-heading">{tp(locale, "adminAiTitle")}</h2>
-      {card && (cardDiffers || choiceUnused) ? (
-        <p className="notice notice--warn" role="status">
-          {tp(locale, "adminAiCardNow", { company: nameOf(card.provider), model: card.model })}
-          {choiceUnused ? ` ${tp(locale, "adminAiCardUnaffected")}` : ""}
-        </p>
-      ) : null}
       <form className="field-grid" onSubmit={handleSubmit}>
         <fieldset disabled={saving} className="ai-service">
           <legend className="field__label">{tp(locale, "adminAiProvider")}</legend>

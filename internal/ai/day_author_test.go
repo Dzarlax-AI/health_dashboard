@@ -26,26 +26,16 @@ func dayBrief(t *testing.T, kind, lang string, restrictions ...string) conclusio
 // dayInput is a notable night: low pulse, long sleep, steps by the evening hour.
 func dayInput(t *testing.T, kind, lang string, restrictions ...string) dayfacts.Input {
 	t.Helper()
-	in, ok := dayfacts.Build(dayfacts.Material{Hour: 20, Decision: dayfacts.Decision{Kind: kind, Part: "evening", Restrictions: restrictions}, Facts: []dayfacts.Fact{
-		{Metric: "night_hr", Value: 51, Usual: 55, DaysLowest: dayPtr(61), Importance: 3, Notable: true},
-		{Metric: "sleep", Value: 9.2167, Usual: 7.5, Importance: 2.5, Notable: true},
-		{Metric: "steps", Value: 8420, Usual: 6000, Importance: 1},
-		{Metric: "load", Value: 56, Usual: 40, Importance: 0.5},
-	}, Workouts: []dayfacts.Workout{{Name: "Tennis", Minutes: 90, HR: dayPtr(142.0)}}},
+	in, ok := dayfacts.Build(dayfacts.Material{Date: "2026-06-30", Hour: 20, Story: dayfacts.Story{Nights: map[int]float64{0: 9.2167, 1: 7.5}, Yesterday: "enough"},
+		Decision: dayfacts.Decision{Kind: kind, Part: "evening", Restrictions: restrictions}, Facts: []dayfacts.Fact{
+			{Metric: "night_hr", Value: 51, Usual: 55, DaysLowest: dayPtr(61), Importance: 3, Notable: true},
+			{Metric: "sleep", Value: 9.2167, Usual: 7.5, Importance: 2.5, Notable: true},
+			{Metric: "steps", Value: 8420, Usual: 6000, Importance: 1},
+			{Metric: "load", Value: 56, Usual: 40, Importance: 0.5},
+		}, Workouts: []dayfacts.Workout{{Name: "Tennis", Minutes: 90, HR: dayPtr(142.0)}}},
 		dayBrief(t, kind, lang, restrictions...), lang, func(string) string {
 			return map[string]string{"ru": "Теннис", "en": "Tennis", "sr": "Tenis"}[lang]
 		})
-	if !ok {
-		t.Fatal("nothing to say")
-	}
-	return in
-}
-
-func ordinaryInput(t *testing.T) dayfacts.Input {
-	t.Helper()
-	in, ok := dayfacts.Build(dayfacts.Material{Hour: 20, Decision: dayfacts.Decision{Kind: "usual", Part: "evening"}, Facts: []dayfacts.Fact{
-		{Metric: "sleep", Value: 7.5, Usual: 7.5, Week: dayPtr(7.0), WeekBefore: dayPtr(7.6667), WeekImportance: 1.2},
-	}}, dayBrief(t, "usual", "ru"), "ru", func(s string) string { return s })
 	if !ok {
 		t.Fatal("nothing to say")
 	}
@@ -80,11 +70,9 @@ func TestDayProblemRussian(t *testing.T) {
 		{"room conditional", roomIn, ruCard("Есть запас", goodPulse, "Если захочется, можно потренироваться.")},
 		{"room conditional walk", roomIn, ruCard("Есть запас", goodPulse, "Если будет настроение, добавь лёгкую тренировку.")},
 		{"cyrillic units only", recoverIn, ruCard("Тихая ночь", "Ночной пульс 51 уд/мин, самый низкий за 61 день.", "Пусть вечер будет спокойным, без тренировок.")},
-		{"ordinary shift", ordinaryInput(t), DayCard{Title: "Обычный день", Text: "Всё как обычно, только сон за неделю в среднем 7 ч против 7 ч 40 мин раньше.", Action: "Ляг сегодня вовремя.", Facts: []string{"sleep"}}},
-		{"ordinary no numbers", ordinaryInput(t), DayCard{Title: "Обычный день", Text: "Сегодня ничего необычного, неделя идёт ровно.", Action: ""}},
 	}
 	for _, c := range good {
-		if p := DayProblem(c.in, cleanDayCard(c.in, c.card, "ru"), "ru"); p != "" {
+		if p := factProblem(c.in, cleanDayCard(c.in, c.card, "ru"), "ru"); p != "" {
 			t.Errorf("good %s: %s", c.name, p)
 		}
 	}
@@ -102,6 +90,9 @@ func TestDayProblemRussian(t *testing.T) {
 		{"number on wrong metric", recoverIn, ruCard("Ночь", "Ночной пульс 51. Шагов к этому часу 55.", rest), "another measure"},
 		{"sleep number for pulse", recoverIn, ruCard("Ночь", "Пульс ночью был 6 000.", rest), "another measure"},
 		{"wrong direction", recoverIn, ruCard("Ночь", "Ночной пульс 51, выше обычного.", rest), "wrong direction"},
+		{"negation of something else", recoverIn, ruCard("Ночь", "Ночной пульс 51 выше обычных 55 не страшно.", rest), "wrong direction"},
+		{"minus", recoverIn, ruCard("Ночь", "Ночной пульс -51.", rest), "not given"},
+		{"offer without if", roomIn, ruCard("Запас", goodPulse+" Сыграй в футбол.", "Если захочется, можно потренироваться."), "condition"},
 		{"wrong direction sleep", recoverIn, ruCard("Ночь", "Пульс 51. Сон 9 ч 13 мин, меньше обычных 7 ч 30 мин.", rest), "wrong direction"},
 		{"causal because", recoverIn, ruCard("Ночь", goodPulse+" Это из-за тенниса.", rest), "forbidden"},
 		{"causal thanks", recoverIn, ruCard("Ночь", goodPulse+" Благодаря сну ты в порядке.", rest), "forbidden"},
@@ -116,7 +107,6 @@ func TestDayProblemRussian(t *testing.T) {
 		{"room without if", roomIn, ruCard("Запас", goodPulse, "Выйди прогуляться."), "action"},
 		{"missing advice", recoverIn, ruCard("Ночь", goodPulse, ""), "action"},
 		{"changed advice", recoverIn, ruCard("Ночь", goodPulse, "Держи привычный темп."), "action"},
-		{"missing main", recoverIn, ruCard("Долгая ночь", "Сон 9 ч 13 мин при обычных 7 ч 30 мин.", rest), "main fact"},
 		{"gender", recoverIn, ruCard("Ночь", goodPulse+" Ты поспал дольше.", rest), "gender"},
 		{"gender adjective", recoverIn, ruCard("Ночь", goodPulse+" Ты готова к новому дню.", rest), "gender"},
 		{"exclamation", recoverIn, ruCard("Отлично!", goodPulse, rest), "emoji"},
@@ -128,10 +118,9 @@ func TestDayProblemRussian(t *testing.T) {
 		{"english", recoverIn, ruCard("Quiet night", "Pulse 51.", rest), "language"},
 		{"spelled count", recoverIn, ruCard("Ночь", goodPulse+" Это уже третий раз.", rest), "count"},
 		{"unknown fact", recoverIn, DayCard{Title: "Ночь", Text: goodPulse, Action: rest, Facts: []string{"weight"}}, "unknown fact"},
-		{"ordinary other number", ordinaryInput(t), DayCard{Title: "Обычный день", Text: "Сегодня 20:00, а из 100 всё ровно."}, "ordinary day"},
 	}
 	for _, c := range bad {
-		if p := DayProblem(c.in, cleanDayCard(c.in, c.card, "ru"), "ru"); !strings.Contains(p, c.want) {
+		if p := factProblem(c.in, cleanDayCard(c.in, c.card, "ru"), "ru"); !strings.Contains(p, c.want) {
 			t.Errorf("bad %s: %q, want %q", c.name, p, c.want)
 		}
 	}
@@ -161,7 +150,7 @@ func TestDayProblemEnglishAndSerbian(t *testing.T) {
 		{"sr", sr, ruCard("Noć", "Puls 51.", "Odradi trening i odmori."), "train"},
 		{"sr", sr, ruCard("Noć", "Пульс 51.", srAction), "language"},
 	} {
-		got := DayProblem(c.in, cleanDayCard(c.in, c.card, c.lang), c.lang)
+		got := factProblem(c.in, cleanDayCard(c.in, c.card, c.lang), c.lang)
 		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s %q: %q, want %q", c.lang, c.card.Text, got, c.want)
 		}
@@ -189,11 +178,11 @@ func TestRestrictedCard(t *testing.T) {
 	if card.Action != in.Decision.Action {
 		t.Errorf("action = %q", card.Action)
 	}
-	if p := DayProblem(in, card, "ru"); p != "" {
+	if p := factProblem(in, card, "ru"); p != "" {
 		t.Errorf("restricted: %s", p)
 	}
 	card.Text = goodPulse + " Можно прогуляться."
-	if p := DayProblem(in, card, "ru"); !strings.Contains(p, "moving") {
+	if p := factProblem(in, card, "ru"); !strings.Contains(p, "moving") {
 		t.Errorf("moving: %q", p)
 	}
 }
@@ -229,7 +218,7 @@ func (l dayLine) problem(t *testing.T, lang string) string {
 		action = dayActions[lang][kind]
 	}
 	title := map[string]string{"ru": "Главное за день", "en": "The day so far", "sr": "Glavno danas"}[lang]
-	return DayProblem(in, cleanDayCard(in, ruCard(title, text, action), lang), lang)
+	return factProblem(in, cleanDayCard(in, ruCard(title, text, action), lang), lang)
 }
 
 func TestDayDecisionAndMedicine(t *testing.T) {
@@ -309,7 +298,7 @@ func TestDayDecisionAndMedicine(t *testing.T) {
 		for want, lines := range wants {
 			for _, l := range lines {
 				got := l.problem(t, lang)
-				if want == "medicine" && strings.Contains(got, "forbidden") || want == "no training" && strings.Contains(got, "moving beside") {
+				if want == "medicine" && strings.Contains(got, "forbidden") || want == "no training" && (strings.Contains(got, "moving beside") || strings.Contains(got, "calls to train")) {
 					continue
 				}
 				if !strings.Contains(got, want) {
@@ -424,7 +413,7 @@ func TestDayListsPassCatalog(t *testing.T) {
 				t.Errorf("%s %s %q: %s", lang, where, s, p)
 			}
 			in := dayfacts.Input{Workouts: []dayfacts.WorkoutItem{{Name: "x"}}}
-			if w := sportOffered(in, s, lang); sports && w != "" {
+			if w := sportOffered(in, s, lang, false); sports && w != "" {
 				t.Errorf("%s %s %q: offers %q", lang, where, s, w)
 			}
 		}
@@ -489,22 +478,23 @@ func (p *dayProvider) Generate(_ context.Context, c ProviderConfig, q Generation
 
 func TestWriteDay(t *testing.T) {
 	in := dayInput(t, "recover", "ru")
-	answer := func(text string) string {
-		raw, _ := json.Marshal(ruCard("Тихая ночь", text, "Проведи вечер без тренировок."))
+	const text = "Ночной пульс был 51."
+	answer := func(said string) string {
+		raw, _ := json.Marshal(ruCard("Тихая ночь", said, "Проведи вечер без тренировок."))
 		return string(raw)
 	}
 	cfg := ProviderConfig{Model: "m"}
-	p := &dayProvider{answers: []string{answer("Ночной пульс 49."), answer(goodPulse)}}
+	p := &dayProvider{answers: []string{answer("Ночной пульс 49."), answer(text)}}
 	got, err := WriteDay(context.Background(), p, cfg, in, "ru")
-	if err != nil || got.Card.Text != goodPulse || len(got.Attempts) != 2 || got.Attempts[0].Problem == "" || got.Attempts[1].Problem != "" {
+	if err != nil || got.Card.Text != text || len(got.Attempts) != 2 || got.Attempts[0].Problem == "" || got.Attempts[1].Problem != "" {
 		t.Fatalf("%v %+v", err, got)
 	}
 	if !strings.Contains(string(p.seen[1].UserPayload), `"fix":"a number that was not given`) || strings.Contains(string(p.seen[0].UserPayload), `"fix"`) {
 		t.Errorf("fix: %s", p.seen[1].UserPayload)
 	}
-	got, err = WriteDay(context.Background(), &dayProvider{answers: []string{"nonsense", answer("Ночной пульс 49.")}}, cfg, in, "ru")
-	if !errors.Is(err, ErrDayNotWritten) || len(got.Attempts) != 2 || got.Card.Text != "" {
-		t.Errorf("both fail: %v %+v", err, got)
+	got, err = WriteDay(context.Background(), &dayProvider{answers: []string{"nonsense", answer("Ночной пульс 49."), answer("Ночной пульс 48.")}}, cfg, in, "ru")
+	if !errors.Is(err, ErrDayNotWritten) || len(got.Attempts) != dayAuthorAttempts || got.Card.Text != "" {
+		t.Errorf("all fail: %v %+v", err, got)
 	}
 	boom := errors.New("boom")
 	got, err = WriteDay(context.Background(), &dayProvider{err: boom}, cfg, in, "ru")
@@ -512,7 +502,7 @@ func TestWriteDay(t *testing.T) {
 		t.Errorf("provider error: %v %+v", err, got)
 	}
 	restrictedIn := dayInput(t, "room", "ru", "leg")
-	got, err = WriteDay(context.Background(), &dayProvider{answers: []string{answer(goodPulse)}}, cfg, restrictedIn, "ru")
+	got, err = WriteDay(context.Background(), &dayProvider{answers: []string{answer(text)}}, cfg, restrictedIn, "ru")
 	if err != nil || got.Card.Action != restrictedIn.Decision.Action {
 		t.Errorf("restricted: %v %+v", err, got)
 	}
@@ -525,13 +515,46 @@ func TestWriteDay(t *testing.T) {
 func TestDayPlainVariants(t *testing.T) {
 	in := dayfacts.Input{Kind: "easy", Workouts: []dayfacts.WorkoutItem{{Name: "Теннис"}}}
 	for _, s := range []string{"Сердце может остановиться", "Это смертельно", "Возможна анемия или диабет", "Прими магний и мелатонин", "Отдохни, потом сделай сто приседаний", "Отдохни, потом выложись на полную", "Подтягивания и отжимания вечером", "Кроссфит вечером будет кстати", "Дай телу хорошую нагрузку", "Ложись раньше или посиди до двух ночи", "Можно засидеться за сериалом", "Замени вечерний отдых теннисом"} {
-		if lineProblem(in, s, "ru") == "" {
+		if lineProblem(in, s, "ru", false) == "" {
 			t.Error("passed:", s)
 		}
 	}
 	for _, s := range []string{"Замени тяжёлую тренировку прогулкой", "Если собираешься на тренировку, перенеси её", "Сегодня отдых, а тренировка завтра", "Нагрузка уже выше обычной, тренировка сделана", "За плечами теннис", "Не засиживайся допоздна", "Ночь вышла короче обычной, ляг пораньше", "После тенниса дай себе спокойный вечер", "Посиди за книгой и ляг вовремя", "Замени тренировку отдыхом"} {
-		if p := lineProblem(in, s, "ru"); p != "" {
+		if p := lineProblem(in, s, "ru", false); p != "" {
 			t.Error("rejected:", s, "|", p)
+		}
+	}
+}
+
+// How the card speaks: rules of their own, apart from the truth of the words.
+func TestDayVoice(t *testing.T) {
+	for lang, c := range map[string]struct {
+		good DayCard
+		bad  map[string]string
+	}{
+		"ru": {ruCard("Ночь после тенниса", "Вчера был теннис, и ночь вышла длинной.", "Ляг вовремя."), map[string]string{
+			"Пульс 51 против обычных 55.": "one number", "Все показатели в норме.": "report", "Лучше лечь пораньше.": "gives advice", "Проведи день без движения.": "more than the decision"}},
+		"en": {ruCard("The night after tennis", "You played tennis yesterday, and the night was long.", "Go to bed on time."), map[string]string{
+			"Pulse 51 against 55.": "one number", "Judging by the night, all is well.": "report", "Time to go to bed.": "gives advice", "A day with no movement.": "more than the decision"}},
+		"sr": {ruCard("Noć posle tenisa", "Juče je bio tenis, a noć je bila duga.", "Lezi na vreme."), map[string]string{
+			"Puls 51, obično 55.": "one number", "Oporavak ide dobro.": "report", "Bolje je da legneš ranije.": "gives advice", "Dan bez kretanja.": "more than the decision"}},
+	} {
+		check := func(card DayCard) string {
+			if p := voiceProblem(card, lang); p != "" {
+				return p
+			}
+			return adviceProblem(dayInput(t, "recover", lang), card, lang)
+		}
+		if p := check(c.good); p != "" {
+			t.Errorf("%s good: %s", lang, p)
+		}
+		for text, want := range c.bad {
+			if p := check(ruCard("X", text, "")); !strings.Contains(p, want) {
+				t.Errorf("%s %q: %q, want %q", lang, text, p, want)
+			}
+		}
+		if p := voiceProblem(ruCard("51", "x", ""), lang); !strings.Contains(p, "title") {
+			t.Errorf("%s: a number in the title: %q", lang, p)
 		}
 	}
 }

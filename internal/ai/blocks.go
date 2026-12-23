@@ -294,6 +294,11 @@ func serverRecommendation(evidence health.MorningInsightEvidence) string {
 	return firstNonEmptyInsight(evidence.Action, evidence.VerdictReason)
 }
 
+// ServerBlocks are the blocks of the morning bundle in the server's own words.
+func ServerBlocks(evidence health.MorningInsightEvidence) map[string]string {
+	return map[string]string{BlockSynthesis: serverSynthesis(evidence), BlockRecommendation: serverRecommendation(evidence)}
+}
+
 // BundleHasServerFields reports whether the evidence carries the verdict text
 // the server needs for SYNTHESIS and RECOMMENDATION. Without it every bundle
 // fails validation, so callers must not spend a provider call.

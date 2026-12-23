@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"health-receiver/internal/ai"
+	"health-receiver/internal/conclusion"
 	"health-receiver/internal/health"
 	"health-receiver/internal/insight"
 )
@@ -65,7 +67,7 @@ func TestConclusionWordingLifecycle(t *testing.T) {
 	if err := db.SaveSettings(map[string]string{"timezone": "UTC", SettingTodayInsightsB1PreviewEnabled: "true"}); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 6, 30, 10, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 6, 30, 13, 10, 0, 0, time.UTC)
 	previousNow := db.dailyInsightNowFn
 	db.dailyInsightNowFn = func() time.Time { return now }
 	defer func() { db.dailyInsightNowFn = previousNow }()
@@ -113,18 +115,24 @@ func TestConclusionWordingLifecycle(t *testing.T) {
 		t.Fatalf("no conclusion must leave the slot alone: %v %v", owned, err)
 	}
 
+	gridExec(t, db, `insert into grid_hourly_conclusions (date, local_hour, kind, part, reasons, night_partial, has_data, rule_version, computed_at)
+		values ($1,13,'easy','day','{night_short}',false,true,1,now())`, conclusionDay)
+	gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
+		values ($1,12,$2,5000,50,'{}',now())`, conclusionDay, now)
 	tellConclusion(t, db, conclusionDay, 1, "easy", "first", "night_short")
 	answer("", errors.New("provider down"))
 	refresh()
 	settle(DailyInsightStateFailed)
-	answer(`{"title":"Take it gently today","text":"Last night was shorter than usual for you. Leave hard things for another day and take a calm walk."}`, nil)
+	brief, _ := conclusion.BriefFor(conclusion.Facts{Date: conclusionDay, Kind: "easy", Part: "day", Reasons: []string{"night_short"}}, "en", "")
+	card, _ := json.Marshal(ai.DayCard{Title: "A short night behind you", Text: "Last night was short.", Action: brief.Action, Sections: map[string]string{}})
+	answer(string(card), nil)
 	refresh() // inside the backoff
 	if calls.Load() != 1 {
 		t.Fatalf("calls = %d, want the backoff to hold", calls.Load())
 	}
 	now = now.Add(dailyInsightFailureBackoff + time.Minute)
 	refresh()
-	if w := settle(DailyInsightStateReady); w.Title != "Take it gently today" {
+	if w := settle(DailyInsightStateReady); w.Title != "A short night behind you" {
 		t.Fatalf("wording %+v", w)
 	}
 	refresh()
@@ -144,7 +152,7 @@ func TestConclusionWordingLifecycle(t *testing.T) {
 		t.Fatalf("old wording for a new conclusion: %+v %s", w, s)
 	}
 	// Every attempt rejected: the ready phrase is final, without more calls.
-	answer(`{"title":"Score 50","text":"Your score is 50."}`, nil)
+	answer(`{"title":"Score 50","text":"Your score is 50.","action":"","facts":[],"sections":{}}`, nil)
 	refresh()
 	settle(DailyInsightStateDisabled)
 	n := calls.Load()
@@ -180,5 +188,105 @@ func TestNormChangeCard(t *testing.T) {
 	gridExec(t, db, `update grid_daily_norm set direction = -1`)
 	if n, _ := db.NormChange(ctx, "2026-06-30", "en", "usual"); n == nil || n.Direction != "down" || n.Steps != "" {
 		t.Fatalf("%+v", n)
+	}
+}
+
+// The day's author replaces the wording when it is chosen: its card is read by
+// every reader, is silent on a day without news and sees its own earlier cards.
+func TestDayCardLifecycle(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	if err := db.SaveSettings(map[string]string{"timezone": "UTC", SettingTodayInsightsB1PreviewEnabled: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 6, 30, 20, 10, 0, 0, time.UTC)
+	previousNow := db.dailyInsightNowFn
+	db.dailyInsightNowFn = func() time.Time { return now }
+	defer func() { db.dailyInsightNowFn = previousNow }()
+	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "test-key", Model: "test-slot-model"}}}
+	var calls atomic.Int32
+	var payload atomic.Value
+	setTestNarrativeSlotGenerate(t, func(_ context.Context, _ ai.ProviderConfig, r ai.GenerationRequest) (ai.GenerationResult, error) {
+		calls.Add(1)
+		payload.Store(string(r.UserPayload))
+		return ai.GenerationResult{Text: `{"title":"Another short night","text":"Last night was short, and so was the one before.","action":"Leave anything hard for another day and go to bed at least half an hour earlier.","facts":[],"sections":{"sleep":"","recovery":"","energy":""}}`}, nil
+	})
+	settle := func(want string) conclusionWording {
+		t.Helper()
+		if owned, err := db.refreshConclusionWording(ctx, cfg, "en", "test"); err != nil || !owned {
+			t.Fatalf("refresh: %v %v", owned, err)
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			c, err := db.TodayConclusion(ctx, now)
+			if err != nil || c == nil {
+				t.Fatal(c, err)
+			}
+			w, state, err := db.readConclusionWording(ctx, c.facts("en", now), "en")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state == want {
+				return w
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("state %s, want %s", state, want)
+			}
+		}
+	}
+
+	tellConclusion(t, db, conclusionDay, 1, "bed", "first", "night_short")
+	settle(DailyInsightStateFailed) // no hour of today is stored yet
+	if calls.Load() != 0 {
+		t.Fatal("a call without facts")
+	}
+	for h := 18; h < 23; h++ {
+		gridExec(t, db, `insert into grid_hourly_conclusions (date, local_hour, kind, part, reasons, night_partial, has_data, rule_version, computed_at)
+			values ($1,$2,'bed','evening','{night_short}',false,true,1,now())`, conclusionDay, h)
+		gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
+			values ($1,$2,$3,5000,50,'{}',now())`, conclusionDay, h, time.Date(2026, 6, 30, h, 0, 0, 0, time.UTC))
+	}
+	gridExec(t, db, `insert into daily_insight_narrative_slots (date, lang, slot, material_input_hash, provider_fingerprint, generation_state, narrative)
+		values ('2026-06-29','en','overall','h','p','ready','{"version":"day-card/1","title":"Earlier card","text":"It told of yesterday."}')`)
+	now = now.Add(dailyInsightFailureBackoff + time.Minute)
+	w := settle(DailyInsightStateReady)
+	if w.Version != dayCardVersion || w.Title != "Another short night" || !strings.HasPrefix(w.Action, "Leave anything hard") {
+		t.Fatalf("card %+v", w)
+	}
+	if p := payload.Load().(string); !strings.Contains(p, "Earlier card. It told of yesterday.") {
+		t.Fatalf("the earlier card is not in the input: %s", p)
+	}
+	v := &insight.View{Verdict: &health.InsightVerdict{State: "ready", Title: "Old"}}
+	db.applyDayConclusion(ctx, v, conclusionDay, "en", now)
+	if !strings.HasSuffix(v.Verdict.Title, w.Title) || !strings.Contains(v.Verdict.Reason, w.Text+" "+w.Action) {
+		t.Fatalf("verdict %+v", v.Verdict)
+	}
+	// Numbers that move keep the card; a workout asks for a new one, and the old
+	// card stays until it is there.
+	n := calls.Load()
+	now = now.Add(dayCardCheck + time.Minute)
+	gridExec(t, db, `update grid_hourly_composites set steps_so_far = 5010`)
+	settle(DailyInsightStateReady)
+	time.Sleep(50 * time.Millisecond)
+	if calls.Load() != n {
+		t.Fatal("the same day was asked about again")
+	}
+	gridExec(t, db, `insert into workouts (external_id, name, start_time, end_time, duration_sec) values ('w1','Tennis','2026-06-30T17:00:00Z','2026-06-30T18:30:00Z',5400)`)
+	now = now.Add(dayCardCheck + time.Minute)
+	if w := settle(DailyInsightStateReady); w.Title == "" {
+		t.Fatal("the old card is gone while the new one is written")
+	}
+	for deadline := time.Now().Add(5 * time.Second); calls.Load() == n; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a workout did not ask for a new card")
+		}
+	}
+	// A day that asks for nothing and has no news keeps its ready phrase, unasked.
+	gridExec(t, db, `delete from workouts`)
+	n = calls.Load()
+	tellConclusion(t, db, conclusionDay, 2, "usual", "moved")
+	settle(DailyInsightStateDisabled)
+	if calls.Load() != n {
+		t.Fatal("a silent day must not be asked about")
 	}
 }

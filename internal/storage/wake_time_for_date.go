@@ -90,11 +90,22 @@ func wakeWindow(d time.Time) (time.Time, time.Time) {
 // wakeFromSegments is the pure selection step shared by the single-date and
 // batched resolvers.
 func wakeFromSegments(kinds sourceKinds, raws []rawSleepSegment, preferred string, d time.Time, loc *time.Location) (wakeHour, sleepOnsetHour float64, imputed bool) {
-	midnightD := d                       // 00:00 local of date d (start of d)
-	midnightDPlus1 := d.AddDate(0, 0, 1) // 00:00 local of d+1
+	mainSleep := mainSleepPicker(kinds, raws, preferred)
+	wake, wakeOK := mainSleep(d)                    // 00:00 local of date d (start of d)
+	onset, onsetOK := mainSleep(d.AddDate(0, 0, 1)) // 00:00 local of d+1
+	if !wakeOK || !onsetOK {
+		// imputed_awake_window flag path. Both fields fall back together
+		// so downstream consumers don't mix real + fake on the same day.
+		return 7.0, 22.0, true
+	}
+	return hourOfDay(wake.End.In(loc)), hourOfDay(onset.Start.In(loc)), false
+}
+
+// mainSleepPicker returns the main sleep around a local midnight, from the
+// preferred source when it has one.
+func mainSleepPicker(kinds sourceKinds, raws []rawSleepSegment, preferred string) func(midnight time.Time) (sleepSegment, bool) {
 	auto := mergeBySource(kinds, raws)
-	wake, wakeOK := pickMainSleep(auto, midnightD)
-	onset, onsetOK := pickMainSleep(auto, midnightDPlus1)
+	var covered, runs []sleepSegment
 	if preferred != "" {
 		var intervals []sleepSegment
 		for _, r := range raws {
@@ -102,21 +113,53 @@ func wakeFromSegments(kinds sourceKinds, raws []rawSleepSegment, preferred strin
 				intervals = append(intervals, sleepSegment{Start: r.Start, End: r.End})
 			}
 		}
-		covered := mergeSegments(intervals, 0)
-		runs := mergeSegments(covered, mergeTolerance)
-		if selected, valid := preferredMainSleep(runs, covered, midnightD); valid {
-			wake, wakeOK = selected, true
-		}
-		if selected, valid := preferredMainSleep(runs, covered, midnightDPlus1); valid {
-			onset, onsetOK = selected, true
-		}
+		covered = mergeSegments(intervals, 0)
+		runs = mergeSegments(covered, mergeTolerance)
 	}
-	if !wakeOK || !onsetOK {
-		// imputed_awake_window flag path. Both fields fall back together
-		// so downstream consumers don't mix real + fake on the same day.
-		return 7.0, 22.0, true
+	return func(midnight time.Time) (sleepSegment, bool) {
+		if selected, valid := preferredMainSleep(runs, covered, midnight); preferred != "" && valid {
+			return selected, true
+		}
+		return pickMainSleep(auto, midnight)
 	}
-	return hourOfDay(wake.End.In(loc)), hourOfDay(onset.Start.In(loc)), false
+}
+
+// awakeAt tells whether the person is known to have woken up on the running date:
+// the main sleep has ended and steps were measured since. Without a night on record
+// it is so from noon. The marks of the stored hours cannot tell it, because they
+// take waking as 07:00 until the next night is known.
+func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (bool, error) {
+	day, err := time.ParseInLocation(isoDate, date, at.Location())
+	if err != nil {
+		return false, err
+	}
+	raws, err := s.fetchAsleepSegmentsContext(ctx, day.Add(-12*time.Hour), at)
+	if err != nil {
+		return false, err
+	}
+	preferred, err := readPreferredSleepSource(ctx, s.pool)
+	if err != nil {
+		return false, err
+	}
+	kinds, err := loadSourceKinds(ctx, s.pool)
+	if err != nil {
+		return false, err
+	}
+	night, ok := mainSleepPicker(kinds, raws, preferred)(day)
+	if !ok || at.Hour() >= 12 {
+		return at.Hour() >= 12, nil
+	}
+	if at.Sub(night.End) < mergeTolerance {
+		return false, nil
+	}
+	up := 0
+	if end := night.End.In(at.Location()); end.After(day) {
+		up = end.Hour()
+	}
+	var moved bool
+	err = s.pool.QueryRow(ctx, `select exists(select 1 from grid_hourly_measured
+		where date = $1 and local_hour between $2 and $3 and steps > 0)`, date, up, at.Hour()).Scan(&moved)
+	return moved, err
 }
 
 // WakeTimes is one resolved day of WakeTimesForDatesContext.

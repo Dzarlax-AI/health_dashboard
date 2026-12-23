@@ -26,8 +26,8 @@ func nightFixtureMetrics(hrvN int) RawMetrics {
 			Freshness: ReadinessFreshnessOK, Confidence: ReadinessConfidenceFinal, SampleCount: 90}}
 	return RawMetrics{LastDate: "2026-12-09", NightWindow: true, ReadinessEvidence: evidence, NightHRVQuality: "limited",
 		// HRV: tonight plus 3 baseline nights (warming); heart rate: tonight plus 7 baseline nights.
-		NightHRV: nights("Apple Watch", 52, hrvN, "2026-12-09", "2026-12-01", "2026-11-30", "2026-11-25"),
-		NightHR: nights("Apple Watch", 51, 90, "2026-12-09", "2026-12-02", "2026-12-01", "2026-11-30", "2026-11-29", "2026-11-28", "2026-11-27", "2026-11-26"),
+		NightHRV:       nights("Apple Watch", 52, hrvN, "2026-12-09", "2026-12-01", "2026-11-30", "2026-11-25"),
+		NightHR:        nights("Apple Watch", 51, 90, "2026-12-09", "2026-12-02", "2026-12-01", "2026-11-30", "2026-11-29", "2026-11-28", "2026-11-27", "2026-11-26"),
 		LatestNightHRV: &LatestNight{Value: 52, Date: "2026-12-09", N: hrvN, Source: "Apple Watch"},
 	}
 }

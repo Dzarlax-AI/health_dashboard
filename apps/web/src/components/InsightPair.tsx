@@ -19,7 +19,7 @@ interface InsightPairProps {
 
 export function InsightPair({ locale, title, observation, meaning, action, ai, state, reasonCode, aiUnavailableReason, preview }: InsightPairProps) {
   const reasonKeys: Record<string, MessageKey> = {
-    no_added_value: "aiInsightNoAddedValue", no_eligible_facts: "aiInsightNoFacts",
+    no_eligible_facts: "aiInsightNoFacts",
     backoff: "aiInsightRetry", provider_error: "aiInsightRetry", review_rejected: "aiInsightRetry",
     waiting_for_domains: "aiInsightWaitingDomains",
   };

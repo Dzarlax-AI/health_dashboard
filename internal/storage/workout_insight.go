@@ -72,6 +72,11 @@ type session struct {
 	fact       health.DailyInsightNarrativeFact
 	when       string
 	recent     bool
+
+	name      string // the stored type, "" when it is not known
+	daysAgo   int
+	minutes   float64
+	pulse, km *float64
 }
 
 func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, window, limit int) ([]session, error) {
@@ -169,7 +174,15 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 				}
 			}
 		}
-		result = append(result, session{comparison: comparison, card: c, fact: fact, when: when, recent: recent})
+		this := session{comparison: comparison, card: c, fact: fact, when: when, recent: recent, daysAgo: days, minutes: float64(minutes), km: km}
+		if known {
+			this.name = name
+		}
+		if pulse != nil {
+			hr := float64(*pulse)
+			this.pulse = &hr
+		}
+		result = append(result, this)
 	}
 	return result, rows.Err()
 }

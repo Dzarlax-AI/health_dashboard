@@ -37,11 +37,12 @@
 package health
 
 // Eligibility reasons. Phase 0 surface is small:
-//   ok                — paired warmup met (≥ ChronicLoadWarmupMinPaired
-//                       eligible Recovery rolling_3d rows inside the
-//                       current source_epoch, strictly before t+1).
-//   baseline_warmup   — fewer than the minimum eligible Recovery
-//                       observations to set a 45-day EWMA threshold.
+//
+//	ok                — paired warmup met (≥ ChronicLoadWarmupMinPaired
+//	                    eligible Recovery rolling_3d rows inside the
+//	                    current source_epoch, strictly before t+1).
+//	baseline_warmup   — fewer than the minimum eligible Recovery
+//	                    observations to set a 45-day EWMA threshold.
 const (
 	ChronicLoadEligibilityOK             = "ok"
 	ChronicLoadEligibilityBaselineWarmup = "baseline_warmup"
@@ -78,8 +79,8 @@ const ChronicLoadForwardWindowDays = 14
 // (formula_version 1) produced positive rate ~76% — the label barely
 // discriminated. The empirical cumulative distribution showed:
 //
-//   threshold ≥7 → 25.4% positive (98 positives on the test slice)
-//   threshold ≥8 → 18.9% positive (73 positives)
+//	threshold ≥7 → 25.4% positive (98 positives on the test slice)
+//	threshold ≥8 → 18.9% positive (73 positives)
 //
 // `7` lands at the top of the operational 15–30% band and keeps more
 // positives for any Phase 1 model evaluation. Revisit when the

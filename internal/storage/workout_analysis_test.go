@@ -35,10 +35,7 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	calls := 0
 	setTestNarrativeSlotGenerate(t, func(context.Context, ai.ProviderConfig, ai.GenerationRequest) (ai.GenerationResult, error) {
 		calls++
-		if calls%2 == 1 {
-			return ai.GenerationResult{Text: `{"version":"today-ai-insight-v1","locale":"en","slot":"overall","insight":{"text":"This tennis session lasted longer than the average of your previous sessions.","fact_ids":["recent_workout"],"stance":"","alternative_action":""}}`}, nil
-		}
-		return ai.GenerationResult{Text: `{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`}, nil
+		return ai.GenerationResult{Text: `{"text":"This tennis session was clearly longer than usual."}`}, nil
 	})
 	read := func() string {
 		t.Helper()
@@ -60,7 +57,7 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 			t.Fatal(err, calls)
 		}
 	}
-	if read() == "" || calls != 2 {
+	if read() == "" || calls != 1 {
 		t.Fatal("missing review or repeated generation", calls)
 	}
 	page, err := db.InsightJournal(ctx, "owner", InsightJournalQuery{Slot: "workout"})
@@ -76,15 +73,16 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	if read() != "" {
 		t.Fatal("late metrics must invalidate previous review")
 	}
-	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || read() == "" || calls != 4 {
+	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || read() == "" || calls != 2 {
 		t.Fatal("late session review", err, calls)
 	}
 	exec(`update workouts set received_at='2026-01-15 14:59+00' where external_id='private-1'`)
-	// A diagnostic outage must not lose a reviewed workout.
+	exec(`insert into workouts(external_id,name,start_time,end_time,duration_sec) values('week-before','Tennis','2025-12-29 11:00+00','2025-12-29 11:45+00',2700)`)
+	// A diagnostic outage must not lose a workout.
 	exec("ALTER TABLE ai_insight_attempts RENAME TO unavailable_attempts")
 	defer exec("ALTER TABLE unavailable_attempts RENAME TO ai_insight_attempts")
 	before := journalWriteFailures.Load()
-	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 6 {
+	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 3 {
 		t.Fatal("late import", err, calls)
 	}
 	var stored int

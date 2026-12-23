@@ -1242,11 +1242,6 @@ export interface components {
             reasoning_effort?: string;
         };
         AdminAISettingsResponse: {
-            card_model?: {
-                model: string;
-                provider: string;
-                reasoning_effort: string;
-            };
             enabled: boolean;
             max_output_tokens: number;
             profile_overrides?: {
@@ -1258,7 +1253,6 @@ export interface components {
             provider: string;
             providers: {
                 api_key_placeholder: string;
-                card_model?: string;
                 checked?: boolean;
                 configured: boolean;
                 default_model: string;

@@ -81,9 +81,9 @@ func TestResolveAwakeBounds_TZAware(t *testing.T) {
 
 func TestSplitHour(t *testing.T) {
 	cases := []struct {
-		in       float64
-		wantH    int
-		wantM    int
+		in    float64
+		wantH int
+		wantM int
 	}{
 		{0.0, 0, 0},
 		{7.5, 7, 30},

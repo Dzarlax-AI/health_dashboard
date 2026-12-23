@@ -318,33 +318,6 @@ func markChecked(out *clientapi.AdminAISettingsResponse, cfg storage.AIConfig, r
 	}
 }
 
-func cardModel(cfg storage.AIConfig) *clientapi.AICardModel {
-	if !cfg.Enabled() {
-		return nil
-	}
-	provider, model, effort, err := storage.CardModel(cfg)
-	if err != nil {
-		return nil
-	}
-	return &clientapi.AICardModel{Provider: provider, Model: model, ReasoningEffort: effort}
-}
-
-// fixedCardModels tells, per provider, which model words the card whatever is
-// chosen for that provider; other providers get no value. It asks CardModel
-// with a model ID nobody has, so the rule is not repeated here.
-func fixedCardModels(out *clientapi.AdminAISettingsResponse, cfg storage.AIConfig) {
-	const probe = "card-probe"
-	for i := range out.Providers {
-		id := out.Providers[i].ID
-		trial := cfg.Clone()
-		trial.Provider = id
-		trial.SetSettingsFor(id, storage.AIProviderSettings{APIKey: probe, Model: probe, ReasoningEffort: ai.ReasoningDefault})
-		if _, model, _, err := storage.CardModel(trial); err == nil && model != probe {
-			out.Providers[i].CardModel = model
-		}
-	}
-}
-
 // adminModelList drops obvious non-text models, but never the configured one,
 // and attaches the reasoning levels of each model.
 func adminModelList(provider, configured string, models []ai.Model) []clientapi.AIModelInfo {

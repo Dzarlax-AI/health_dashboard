@@ -397,7 +397,6 @@ export interface AIProviderSettings {
   reasoning_effort: string;
   checked?: boolean;
   reasoning_options?: string[] | null;
-  card_model?: string;
 }
 
 export interface AIProfileOverride {
@@ -411,7 +410,6 @@ export interface AdminAISettingsResponse {
   max_output_tokens: number;
   enabled: boolean;
   providers: AIProviderSettings[];
-  card_model?: { provider: string; model: string; reasoning_effort: string };
   profile_overrides?: AIProfileOverride[] | null;
   profile_overrides_unavailable?: boolean;
 }

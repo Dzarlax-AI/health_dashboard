@@ -18,21 +18,21 @@ func TestParseSleepDate(t *testing.T) {
 		wantMin int
 	}{
 		{
-			name:    "valid date with positive TZ",
-			input:   "2026-05-07 23:15:00 +0300",
-			wantY:   2026, wantM: time.May, wantD: 7,
+			name:  "valid date with positive TZ",
+			input: "2026-05-07 23:15:00 +0300",
+			wantY: 2026, wantM: time.May, wantD: 7,
 			wantH: 23, wantMin: 15,
 		},
 		{
-			name:    "valid date with negative TZ",
-			input:   "2026-01-15 06:30:00 -0500",
-			wantY:   2026, wantM: time.January, wantD: 15,
+			name:  "valid date with negative TZ",
+			input: "2026-01-15 06:30:00 -0500",
+			wantY: 2026, wantM: time.January, wantD: 15,
 			wantH: 6, wantMin: 30,
 		},
 		{
-			name:    "midnight summary (00:00:00) parses fine",
-			input:   "2026-05-07 00:00:00 +0000",
-			wantY:   2026, wantM: time.May, wantD: 7,
+			name:  "midnight summary (00:00:00) parses fine",
+			input: "2026-05-07 00:00:00 +0000",
+			wantY: 2026, wantM: time.May, wantD: 7,
 			wantH: 0, wantMin: 0,
 		},
 		{
