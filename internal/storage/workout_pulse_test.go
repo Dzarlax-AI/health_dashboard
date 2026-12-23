@@ -132,6 +132,17 @@ func TestWorkoutPulseFromWatch(t *testing.T) {
 	repair()
 	check("late", "140 - RingConn")
 
+	// A usual pulse needs three earlier workouts with one, not three workouts.
+	facts, err := db.workoutsBefore(ctx, now.Format(time.DateOnly), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range facts {
+		if w.UsualHR != nil {
+			t.Fatalf("usual pulse %v from fewer than three", *w.UsualHR)
+		}
+	}
+
 	// The card names both devices, the facts of the AI note neither.
 	first = walk("first", early, 20)
 	save(first)

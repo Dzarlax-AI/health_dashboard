@@ -43,6 +43,19 @@ type qtyDate struct {
 	Date string  `json:"date"`
 }
 
+// lenientText is an optional label: any other JSON type reads as "" instead of
+// failing the whole payload.
+type lenientText string
+
+func (t *lenientText) UnmarshalJSON(raw []byte) error {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		text = ""
+	}
+	*t = lenientText(text)
+	return nil
+}
+
 // haeWorkout matches the manual-export shape produced by Health Auto Export.
 // The Auto Export REST payload uses the same per-workout structure inside
 // `data.workouts`. We deliberately do not deserialise route, walkingAndRunningDistance,
@@ -56,7 +69,7 @@ type haeWorkout struct {
 	IsIndoor bool    `json:"isIndoor"`
 	Location string  `json:"location"`
 	// The app or device that recorded the workout (newer health-sync builds).
-	SourceName string `json:"sourceName,omitempty"`
+	SourceName lenientText `json:"sourceName,omitempty"`
 
 	AvgHeartRate       *qtyUnits `json:"avgHeartRate,omitempty"`
 	MaxHeartRate       *qtyUnits `json:"maxHeartRate,omitempty"`
@@ -239,7 +252,7 @@ func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(hea
 	if end.Before(start) {
 		return storage.Workout{}, fmt.Errorf("end %q is before start %q", hw.End, hw.Start)
 	}
-	if strings.ContainsRune(hw.ID+hw.Name+hw.Location+hw.SourceName, 0) {
+	if strings.ContainsRune(hw.ID+hw.Name+hw.Location, 0) {
 		return storage.Workout{}, fmt.Errorf("text contains a NUL character")
 	}
 	out := storage.Workout{
@@ -250,7 +263,7 @@ func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(hea
 		DurationSec: hw.Duration,
 		IsIndoor:    hw.IsIndoor,
 		Location:    hw.Location,
-		SourceName:  hw.SourceName,
+		SourceName:  string(hw.SourceName),
 	}
 	if hw.AvgHeartRate != nil {
 		v := hw.AvgHeartRate.Qty

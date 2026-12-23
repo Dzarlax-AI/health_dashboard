@@ -604,7 +604,7 @@ func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenan
 		err := func() error {
 			defer r.unlock()
 			return s.runCacheTransaction(ctx, func(unit *DB) error {
-				if err := unit.fillRecentWorkoutPulse(ctx, to); err != nil {
+				if err := fillRecentWorkoutPulse(ctx, unit.pool.(*cacheTransaction), to); err != nil {
 					return err
 				}
 				var err error

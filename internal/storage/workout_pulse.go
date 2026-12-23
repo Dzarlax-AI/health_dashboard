@@ -8,6 +8,7 @@ import (
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -34,15 +35,23 @@ func fillWorkoutPulse(ctx context.Context, q pulseExecer, scope string, args ...
 	if _, err := q.Exec(ctx, "with pulse as materialized ("+dbtmetrics.WorkoutPulseSQL(sessions, points)+
 		") update workouts t set avg_hr_bpm = p.pulse, pulse_source = p.source from "+sessions+
 		" s left join pulse p on p.id = s.id where t.id = s.id"+
+		// Checked on the row itself too: a writer that commits while this update
+		// waits for the row must not lose the pulse or the times it wrote.
+		" and (t.avg_hr_bpm is null or t.pulse_source is not null) and (t.start_time, t.end_time) = (s.start_time, s.end_time)"+
 		" and (t.avg_hr_bpm, t.pulse_source) is distinct from (p.pulse, p.source)", args...); err != nil {
 		return fmt.Errorf("fill workout pulse: %w", err)
 	}
 	return nil
 }
 
-// fillRecentWorkoutPulse repeats the fill for the last days up to today.
-func (s *DB) fillRecentWorkoutPulse(ctx context.Context, today string) error {
-	return fillWorkoutPulse(ctx, s.pool, "w.end_time >= $1::date::timestamptz", subtractDays(today, workoutPulseDays))
+// fillRecentWorkoutPulse repeats the fill for the last days up to today. It
+// takes the cache journal row first, as every writer of workouts does (an XML
+// import is another process, which cacheMu does not hold back).
+func fillRecentWorkoutPulse(ctx context.Context, tx pgx.Tx, today string) error {
+	if _, err := lockCacheMaintenanceRow(ctx, tx); err != nil {
+		return err
+	}
+	return fillWorkoutPulse(ctx, tx, "w.end_time >= $1::date::timestamptz", subtractDays(today, workoutPulseDays))
 }
 
 // addWorkoutSources adds the recording device to the cards a person sees. It
