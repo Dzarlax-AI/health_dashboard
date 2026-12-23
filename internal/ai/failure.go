@@ -18,6 +18,18 @@ var (
 	ErrSchemaEnforcement = errors.New("provider failed to enforce the response schema")
 )
 
+// errUnreadableAnswer: the provider answered with a body that holds no text.
+var errUnreadableAnswer = errors.New("unreadable provider answer")
+
+// httpStatusError keeps the status of the native Gemini path, never its body.
+type httpStatusError struct {
+	message string
+	status  int
+	badKey  bool
+}
+
+func (e *httpStatusError) Error() string { return e.message }
+
 // failureError adds reasons to an error without changing its message.
 type failureError struct {
 	message string

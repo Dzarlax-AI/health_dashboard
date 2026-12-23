@@ -1062,6 +1062,25 @@
   gap: 8px;
 }
 
+/* Long model IDs must not widen a phone screen. */
+.ai-panel,
+.ai-panel .field,
+.ai-panel .field__input,
+.ai-panel .field__select {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ai-panel p,
+.ai-panel ul {
+  margin: 0;
+}
+
+.ai-panel .btn {
+  white-space: normal;
+}
+
 .ai-service {
   border: 0;
   padding: 0;

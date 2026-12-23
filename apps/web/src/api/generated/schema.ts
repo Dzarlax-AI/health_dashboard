@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/admin/ai-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one test request with invented content to a model */
+        post: operations["checkProviderModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/ai-models": {
         parameters: {
             query?: never;
@@ -1198,22 +1215,50 @@ export interface components {
             models: {
                 display_name: string;
                 id: string;
+                reasoning_options?: string[] | null;
             }[] | null;
+        };
+        AdminAICheckRequest: {
+            api_key?: string;
+            model: string;
+            provider: string;
+            reasoning_effort?: string;
+        };
+        AdminAICheckResponse: {
+            cost_usd?: number;
+            input_tokens: number;
+            latency_ms: number;
+            ok: boolean;
+            output_tokens: number;
+            reason: string;
         };
         AdminAISettingsRequest: {
             api_key?: string;
             clear_api_key?: boolean;
+            confirm_provider_change?: boolean;
             max_output_tokens: number;
             model?: string;
             provider: string;
             reasoning_effort?: string;
         };
         AdminAISettingsResponse: {
+            card_model?: {
+                model: string;
+                provider: string;
+                reasoning_effort: string;
+            };
             enabled: boolean;
             max_output_tokens: number;
+            profile_overrides?: {
+                profile: string;
+                settings?: string[] | null;
+                unavailable?: boolean;
+            }[] | null;
+            profile_overrides_unavailable?: boolean;
             provider: string;
             providers: {
                 api_key_placeholder: string;
+                checked?: boolean;
                 configured: boolean;
                 default_model: string;
                 display_name: string;
@@ -1221,6 +1266,7 @@ export interface components {
                 model: string;
                 reasoning_effort: string;
                 reasoning_efforts: string[] | null;
+                reasoning_options?: string[] | null;
                 supports_reasoning: boolean;
             }[] | null;
         };
@@ -4754,6 +4800,59 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    checkProviderModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAICheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAICheckResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Administrator authorization is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
     listProviderModels: {
         parameters: {
             query?: never;
@@ -5865,6 +5964,15 @@ export interface operations {
             };
             /** @description Administrator authorization is required. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description JSON with error and code: ai_check_required or ai_provider_confirmation_required. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

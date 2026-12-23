@@ -20,12 +20,14 @@ async function parseJsonResponse<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     let message = response.statusText;
+    let code: string | undefined;
     try {
       const text = await response.text();
       if (text.trim()) {
         try {
-          const parsed = JSON.parse(text) as { error?: string; message?: string };
+          const parsed = JSON.parse(text) as { error?: string; message?: string; code?: string };
           message = parsed.error || parsed.message || text.trim();
+          code = parsed.code;
         } catch {
           message = text.trim();
         }
@@ -36,6 +38,7 @@ async function parseJsonResponse<T>(response: Response): Promise<T> {
     throw new ClientApiError(
       response.status,
       message || "Client API request failed",
+      code,
     );
   }
   return (await response.json()) as T;
@@ -392,6 +395,14 @@ export interface AIProviderSettings {
   configured: boolean;
   model: string;
   reasoning_effort: string;
+  checked?: boolean;
+  reasoning_options?: string[] | null;
+}
+
+export interface AIProfileOverride {
+  profile: string;
+  settings?: string[] | null;
+  unavailable?: boolean;
 }
 
 export interface AdminAISettingsResponse {
@@ -399,6 +410,9 @@ export interface AdminAISettingsResponse {
   max_output_tokens: number;
   enabled: boolean;
   providers: AIProviderSettings[];
+  card_model?: { provider: string; model: string; reasoning_effort: string };
+  profile_overrides?: AIProfileOverride[] | null;
+  profile_overrides_unavailable?: boolean;
 }
 
 export interface AdminAISettingsRequest {
@@ -408,11 +422,29 @@ export interface AdminAISettingsRequest {
   model?: string;
   reasoning_effort?: string;
   max_output_tokens: number;
+  confirm_provider_change?: boolean;
 }
 
 export interface AIModelInfo {
   id: string;
   display_name?: string;
+  reasoning_options?: string[] | null;
+}
+
+export interface AICheckRequest {
+  provider: string;
+  model: string;
+  reasoning_effort?: string;
+  api_key?: string;
+}
+
+export interface AICheckResponse {
+  ok: boolean;
+  reason: string;
+  latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd?: number;
 }
 
 export interface AIModelsResponse {
@@ -847,6 +879,19 @@ export async function listProviderModels(
     signal,
   });
   return parseJsonResponse<AIModelsResponse>(response);
+}
+
+export async function checkProviderModel(
+  body: AICheckRequest,
+  signal?: AbortSignal,
+): Promise<AICheckResponse> {
+  const response = await fetch("/api/admin/ai-check", {
+    method: "POST",
+    headers: { ...JSON_HEADERS, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  return parseJsonResponse<AICheckResponse>(response);
 }
 
 export async function getEnergySettings(

@@ -129,16 +129,15 @@ func journalStage(p Provider, c ProviderConfig, r GenerationResult, err error) J
 		MS: r.Latency.Milliseconds(), Calls: r.Attempts,
 		InputTokens: int(r.InputTokens), OutputTokens: int(r.OutputTokens), CachedTokens: int(r.CachedInputTokens),
 	}
-	if err != nil || s.Calls != 1 || r.InputTokens <= 0 || r.OutputTokens <= 0 || r.CachedInputTokens < 0 || r.CachedInputTokens > r.InputTokens || (r.TotalTokens != 0 && r.TotalTokens != r.InputTokens+r.OutputTokens) {
+	if err != nil || s.Calls != 1 || (r.TotalTokens != 0 && r.TotalTokens != r.InputTokens+r.OutputTokens) {
 		return s
 	}
-	price, ok := priceFor(s.Provider, s.Model, r.InputTokens)
+	cost, tariff, ok := estimateCost(s.Provider, s.Model, r)
 	if !ok {
 		return s
 	}
-	cost := (float64(r.InputTokens-r.CachedInputTokens)*price.input + float64(r.CachedInputTokens)*price.cached + float64(r.OutputTokens)*price.output) / 1e6
 	s.CostUSD = &cost
-	s.Tariff = price.tariff
+	s.Tariff = tariff
 	return s
 }
 
