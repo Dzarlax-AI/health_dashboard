@@ -203,9 +203,3 @@ func (cfg AIConfig) labResolve(review bool) (ai.Provider, ai.ProviderConfig, err
 	p, e := ai.LabProvider(role.Provider)
 	return p, c, e
 }
-func (cfg AIConfig) letterAuthor(c ai.ProviderConfig) ai.ProviderConfig {
-	if cfg.labActive() {
-		return c
-	}
-	return letterConfig(c)
-}

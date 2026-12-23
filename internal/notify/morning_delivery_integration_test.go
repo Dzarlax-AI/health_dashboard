@@ -36,16 +36,7 @@ func (p *controlledMorningProvider) Generate(ctx context.Context, _ ai.ProviderC
 			return ai.GenerationResult{}, ctx.Err()
 		}
 	}
-	fields := map[string]string{}
-	props := req.ResponseSchema.Schema["properties"].(map[string]any)
-	for _, name := range []string{"overview", "sleep", "activity", "recovery", "energy", "recommendation"} {
-		fields[name] = "Synthetic observed context."
-		if choices, ok := props[name].(map[string]any)["enum"].([]string); ok && len(choices) > 0 {
-			fields[name] = choices[0]
-		}
-	}
-	body, err := json.Marshal(fields)
-	return ai.GenerationResult{Text: string(body)}, err
+	return ai.GenerationResult{Text: `{"text":"There has been no night this short for weeks."}`}, nil
 }
 
 var morningDeliveryTestSequence atomic.Int32
@@ -153,6 +144,24 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 			t.Fatalf("seed night vitals: %v", err)
 		}
 	}
+	db.SetInsightClockForTest(time.Date(now.Year(), now.Month(), now.Day(), 13, 10, 0, 0, time.UTC))
+	// The facts of the day: a month of ordinary nights and a short last one.
+	for _, q := range []string{
+		`insert into grid_device_nights (date, channel, source, epoch, value, provisional, rule_version, computed_at)
+			select to_char($1::text::date - n,'YYYY-MM-DD'),'sleep','synthetic','e',case when n = 0 then 4.5 else 7.5 end,false,1,now() from generate_series(0,28) n`,
+		`insert into grid_daily_nights (date, hr_baseline, hrv_baseline, resp_points, spo2_points, wrist_points, sleep_hours, rule_version, provisional, computed_at)
+			select to_char($1::text::date - n,'YYYY-MM-DD'),'{}','{}','{}','{}','{}',7.5,1,false,now() from generate_series(0,28) n`,
+		`insert into grid_lead_device (date, role, source, reason, auto_source, candidate_days, rule_version, computed_at)
+			select to_char($1::text::date - n,'YYYY-MM-DD'),'night','synthetic','auto','synthetic',0,1,now() from generate_series(0,28) n`,
+		`insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
+			select $1,h,$1::text::date + h * interval '1 hour',100*h,60,'{}',now() from generate_series(4,13) h`,
+		`insert into grid_hourly_conclusions (date, local_hour, kind, part, reasons, night_partial, has_data, rule_version, computed_at)
+			select $1,h,'easy','day','{night_short}',false,true,1,now() from generate_series(0,23) h`,
+	} {
+		if _, err := pool.Exec(ctx, q, today); err != nil {
+			t.Fatalf("seed day facts: %v", err)
+		}
+	}
 	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil { // the night macro needs planner statistics on fresh tables
 		t.Fatal(err)
 	}
@@ -192,7 +201,7 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	db.EnsureTodayAIInsightAsyncContext(ctx, aiCfg, "en")
 	select {
 	case <-provider.entered:
-	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
 		t.Fatal("provider did not enter")
 	}
 	if _, _, _, err := db.EnsureCanonicalCheckinPrompt(ctx, today, now, CheckinPromptExpiry(now)); err != nil {
@@ -270,7 +279,8 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	if err != nil || row == nil || row.Status != storage.CheckinStatusPrompted {
 		t.Fatalf("report depended on answering check-in: %#v %v", row, err)
 	}
-	if provider.calls.Load() != 2 {
-		t.Fatalf("provider_calls=%d; want two input generations", provider.calls.Load())
+	// Two bundles, one note: its meaning is the same for both inputs.
+	if provider.calls.Load() != 1 {
+		t.Fatalf("provider_calls=%d; want one note", provider.calls.Load())
 	}
 }

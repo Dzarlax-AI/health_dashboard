@@ -66,6 +66,11 @@ func TestMorningFailureBackoffAppliesOnlyToExactEvidence(t *testing.T) {
 		return failed
 	}
 	db.EnsureTodayAIInsightContext(ctx, cfg, "en")
+	if p.calls.Load() != 0 || failedCurrent() {
+		t.Fatal("before waking there is nothing to write about, and that is no failure")
+	}
+	tellShortNight(t, db, today)
+	db.EnsureTodayAIInsightContext(ctx, cfg, "en")
 	if !failedCurrent() {
 		t.Fatal("failed evidence A missing backoff")
 	}
@@ -104,7 +109,9 @@ func TestMorningInsightWithoutVerdictSkipsProvider(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics(metric_name,hour,source,avg_val,sample_count,min_val,max_val) VALUES('step_count',$1,'synthetic',10,1,10,10)`, today+" 08"); err != nil {
 		t.Fatal(err)
 	}
-	db.morningEvidenceHook = func(e *health.MorningInsightEvidence) { e.Verdict, e.VerdictLabel, e.VerdictReason, e.Action = "", "", "", "" }
+	db.morningEvidenceHook = func(e *health.MorningInsightEvidence) {
+		e.Verdict, e.VerdictLabel, e.VerdictReason, e.Action = "", "", "", ""
+	}
 	p := &failingMorningEvidenceProvider{id: fmt.Sprintf("morning-no-verdict-test-%d", failingMorningProviderSequence.Add(1))}
 	ai.RegisterProvider(p)
 	cfg := AIConfig{Provider: p.id, Providers: map[string]AIProviderSettings{p.id: {APIKey: "synthetic-only"}}}

@@ -2,6 +2,7 @@ package dayfacts
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func name(s string) string { return "Теннис" }
 
 func TestBuildStrings(t *testing.T) {
 	m := Material{Date: "2026-06-30", Hour: 20, Decision: Decision{Kind: "usual", Part: "evening"}, Facts: []Fact{
-		{Metric: "night_hr", Value: 51, Usual: 55, DaysLowest: ptr(61), Week: ptr(54.0), WeekBefore: ptr(57.0), WeekImportance: 1, Importance: 3, Notable: true},
+		{Metric: "night_hr", Value: 51, Usual: 55, DaysLowest: ptr(61), Importance: 3, Notable: true},
 		{Metric: "sleep", Value: 9.2167, Usual: 7.5, DaysHighest: ptr(22), Importance: 2.5, Notable: true},
 		{Metric: "steps", Value: 8417, Usual: 1004, Importance: 1, Held: "day_goes_on"},
 		{Metric: "load", Value: 56, Usual: 40, Importance: 0.5},
@@ -28,10 +29,10 @@ func TestBuildStrings(t *testing.T) {
 	if !ok {
 		t.Fatal("nothing to say")
 	}
-	if !in.DayFinished && in.Time != "20:00" || in.DayFinished || in.Main.ID != "night_hr" || in.Shift != nil {
+	if !in.DayFinished && in.Time != "20:00" || in.DayFinished || in.Main.ID != "night_hr" {
 		t.Fatalf("%+v", in)
 	}
-	if in.Main.Value != "51 уд/мин" || in.Main.Place != "самое низкое за 61 день" || in.Main.Week != "54 уд/мин" || in.Main.WeekBefore != "57 уд/мин" {
+	if in.Main.Value != "51 уд/мин" || in.Main.Place != "самое низкое за 61 день" {
 		t.Errorf("main: %+v", in.Main)
 	}
 	var ids []string
@@ -85,21 +86,77 @@ func TestPlaceAndPlurals(t *testing.T) {
 	}
 }
 
-func TestBuildOrdinaryDay(t *testing.T) {
-	m := Material{Hour: 22, Decision: Decision{Kind: "usual", Part: "evening"}, Facts: []Fact{
-		{Metric: "sleep", Value: 7.5, Usual: 7.5, Week: ptr(7.0), WeekBefore: ptr(7.6667), WeekImportance: 1.2},
-		{Metric: "steps", Value: 8000, Usual: 8000, Week: ptr(9000.0), WeekBefore: ptr(7000.0), WeekImportance: 0.9},
-	}}
-	in, ok := Build(m, conclusion.Brief{Kind: "usual"}, "en", name)
-	if !ok || in.Main != nil || !in.DayFinished || in.Shift.ID != "sleep" || in.Shift.Week != "7 h" || in.Shift.WeekBefore != "7 h 40 min" {
-		t.Fatalf("%v %+v", ok, in)
+func TestBuildSilentDay(t *testing.T) {
+	night := Fact{Metric: "sleep", Value: 7.5, Usual: 7.5, Importance: 1}
+	for kind, want := range map[string]bool{"usual": false, "calm": false, "quiet": false, "bed": true} {
+		m := Material{Date: "2026-06-30", Hour: 22, Decision: Decision{Kind: kind}, Facts: []Fact{night}}
+		if _, ok := Build(m, conclusion.Brief{Kind: kind}, "en", name); ok != want {
+			t.Errorf("%s without news: %v", kind, ok)
+		}
+		m.Story = Story{Nights: map[int]float64{0: 8.5, 1: 8.5, 2: 7.5}}
+		m.Facts = []Fact{{Metric: "sleep", Value: 8.5, Usual: 7.5, Importance: 1}}
+		if in, ok := Build(m, conclusion.Brief{Kind: kind}, "en", name); !ok || !in.DayFinished || len(in.Story) == 0 {
+			t.Errorf("%s with news: %v %+v", kind, ok, in)
+		}
 	}
-	m.Facts[0].WeekImportance, m.Facts[1].WeekImportance = 0.79, 0.5
-	if _, ok := Build(m, conclusion.Brief{}, "en", name); ok {
-		t.Error("nothing to say")
-	}
-	if _, ok := Build(m, conclusion.Brief{}, "de", name); ok {
+	if _, ok := Build(Material{}, conclusion.Brief{Kind: "bed"}, "de", name); ok {
 		t.Error("unknown language")
+	}
+}
+
+func TestStory(t *testing.T) {
+	sleep := func(hours ...float64) map[int]float64 {
+		out := map[int]float64{}
+		for ago, h := range hours {
+			if h > 0 {
+				out[ago] = h
+			}
+		}
+		return out
+	}
+	tennis := []Workout{{Name: "Tennis", Minutes: 90}}
+	played := func(ago ...int) (out []PastWorkout) {
+		for _, d := range ago {
+			out = append(out, PastWorkout{Name: "Tennis", DaysAgo: d})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		m    Material
+		want []string
+	}{
+		{"nothing", Material{Story: Story{Nights: sleep(7.5, 7.5)}}, nil},
+		{"weekly", Material{Workouts: tennis, Story: Story{Workouts: played(7)}}, []string{"tennis for the second week in a row, again on Tuesday"}},
+		{"many weeks", Material{Workouts: tennis, Story: Story{Workouts: played(7, 14)}}, []string{"tennis week after week, again on Tuesday"}},
+		{"back", Material{Workouts: tennis, Story: Story{Workouts: played(30)}}, []string{"tennis: before that there was a break of 4 weeks, it came back today"}},
+		{"long after", Material{Workouts: tennis, Story: Story{Workouts: played(3, 5), Nights: sleep(0, 7.5, 9, 7.5, 9)}},
+			[]string{"tennis: after each of the last 2 times the night was long"}},
+		{"pulse", Material{Workouts: []Workout{{Name: "Tennis", HR: ptr(150.0), UsualHR: ptr(130.0)}}}, []string{"tennis: the pulse was much higher than usual"}},
+		{"second very short", Material{Story: Story{Nights: sleep(5, 7.5, 7.5, 5.5)}}, []string{"the second very short night within a week, the previous one was on Saturday"}},
+		{"streak", Material{Story: Story{Nights: sleep(6.5, 6.5, 6.5, 7.5)}}, []string{"short nights in a row: 3"}},
+		{"after short", Material{Story: Story{Nights: sleep(7.5, 6.5, 6.5, 7.5)}}, []string{"before last night there were 2 short ones in a row, this one at last is not short"}},
+		{"debt", Material{Decision: Decision{Kind: "bed"}, Story: Story{Nights: sleep(7.5, 5.5, 7.5)}}, []string{"on Monday the night was very short, and there has been no long one since"}},
+		{"advice helped", Material{Story: Story{Yesterday: "bed", Nights: sleep(7.5, 6.6, 7.5)}}, []string{"yesterday's advice was an early night, but the bedtime is not known; this night was clearly longer than the one before"}},
+		{"sport and night", Material{Story: Story{Workouts: played(1), Nights: sleep(8.5, 7.5)}}, []string{"yesterday there was tennis, and the night after it was long"}},
+		{"unfinished night", Material{NightPartial: true, Story: Story{Nights: sleep(5, 6.5, 6.5)}}, nil},
+		{"felt", Material{Answers: []Answer{{DaysAgo: 0, Answer: "great"}, {DaysAgo: 1, Answer: "meh"}}}, []string{"felt yesterday: so-so, today: great"}},
+	} {
+		c.m.Date, c.m.Facts = "2026-06-30", []Fact{{Metric: "sleep", Usual: 7.5}}
+		if got := words["en"].story(c.m, "en", func(s string) string { return s }); !slices.Equal(storyTexts(got, maxStory), c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	long := Material{Date: "2026-06-30", Facts: []Fact{{Metric: "sleep", Usual: 7.5}}, Story: Story{Nights: map[int]float64{0: 9, 20: 9.1}}}
+	for lang, want := range map[string]string{"en": "since 10 June", "ru": "с 10 июня", "sr": "od 10. juna"} {
+		if got := words[lang].story(long, lang, name); len(got) != 1 || !strings.HasSuffix(got[0].text, want) {
+			t.Errorf("%s: %q", lang, got)
+		}
+	}
+	for lang, w := range stories {
+		if strings.Contains(fmt.Sprintf("%#v", w), `""`) {
+			t.Errorf("%s: an empty phrase", lang)
+		}
 	}
 }
 

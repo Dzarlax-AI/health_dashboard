@@ -17,11 +17,11 @@ func TestDefaultChronicLoadConfig(t *testing.T) {
 
 func TestChronicLoadConfigSanitize(t *testing.T) {
 	cases := []struct {
-		name              string
-		in                ChronicLoadConfig
-		wantCorrected     bool
-		wantBreachDays    int
-		wantAcuteDensity  int
+		name             string
+		in               ChronicLoadConfig
+		wantCorrected    bool
+		wantBreachDays   int
+		wantAcuteDensity int
 	}{
 		{
 			name:             "in-range values pass through unchanged",

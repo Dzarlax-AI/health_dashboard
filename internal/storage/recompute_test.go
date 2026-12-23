@@ -195,4 +195,3 @@ func TestTenantRecompute_ContextCancelStopsRerun(t *testing.T) {
 		t.Fatalf("expected worker to exit at 1 call, got %d", got)
 	}
 }
-

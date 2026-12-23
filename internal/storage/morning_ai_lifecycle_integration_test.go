@@ -48,6 +48,7 @@ func TestMorningAsyncProviderStallKeepsCheckinPersistenceAvailable(t *testing.T)
 	if err := db.SaveSettings(map[string]string{"timezone": "UTC"}); err != nil {
 		t.Fatal(err)
 	}
+	tellShortNight(t, db, today)
 	if _, err := db.pool.Exec(context.Background(), `INSERT INTO hourly_metrics(metric_name,hour,source,avg_val,sample_count,min_val,max_val) VALUES('step_count',$1,'synthetic',10,1,10,10)`, today+" 08"); err != nil {
 		t.Fatal(err)
 	}

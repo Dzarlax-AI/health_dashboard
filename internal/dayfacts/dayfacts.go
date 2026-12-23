@@ -12,6 +12,7 @@ type Material struct {
 	Workouts []Workout
 	Answers  []Answer
 	Decision Decision
+	Story    Story
 	// Hindsight: the stored decision knows an answer given after this moment, so
 	// a replay of the moment would not be honest.
 	Hindsight bool

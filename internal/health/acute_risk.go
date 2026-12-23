@@ -29,19 +29,19 @@ type AutonomicRow struct {
 
 // Eligibility reasons for the Acute Risk writer. Two reasons in Phase 0:
 //
-//   ok                — paired warmup met (≥ AcuteRiskWarmupMinPaired
-//                       paired observations within source_epoch before
-//                       day `t+1`).
-//   baseline_warmup   — fewer than the minimum paired observations
-//                       inside the current source_epoch; baselines for
-//                       the t+1..t+3 window cannot be trusted.
+//	ok                — paired warmup met (≥ AcuteRiskWarmupMinPaired
+//	                    paired observations within source_epoch before
+//	                    day `t+1`).
+//	baseline_warmup   — fewer than the minimum paired observations
+//	                    inside the current source_epoch; baselines for
+//	                    the t+1..t+3 window cannot be trusted.
 //
 // A single combined reason covers HRV-sparse and RHR-sparse together
 // because the writer's gate is on paired availability — splitting into
 // per-channel reasons does not change the eligibility outcome.
 const (
-	AcuteRiskEligibilityOK                     = "ok"
-	AcuteRiskEligibilityBaselineWarmup         = "baseline_warmup"
+	AcuteRiskEligibilityOK             = "ok"
+	AcuteRiskEligibilityBaselineWarmup = "baseline_warmup"
 	// AcuteRiskEligibilityEventWindowDataMissing fires when any day in
 	// the t+1..t+3 window has no observable autonomic signal at all
 	// (both HRV and RHR NULL). The negative label cannot be written

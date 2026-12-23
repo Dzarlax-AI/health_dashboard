@@ -89,6 +89,8 @@ type DB struct {
 	// Tests may replace these two clocks without waiting thirty real seconds.
 	// Production instances leave both zero-valued and use wall time/default.
 	dailyInsightNowFn      func() time.Time
+	noteLocks              sync.Map // one writer per section note
+	cardChecked            sync.Map // language → the last cardCheck
 	dailyInsightDebounceFn time.Duration
 }
 

@@ -3,10 +3,10 @@ package ui
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	clientapi "health-receiver/internal/api"

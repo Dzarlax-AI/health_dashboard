@@ -105,6 +105,11 @@ func (s *DB) closeDailyInsightNarrativeCoordinatorIfIdle(key string, coordinator
 	return true
 }
 
+// SetInsightClockForTest fixes the hour that texts are written at.
+func (s *DB) SetInsightClockForTest(now time.Time) {
+	s.dailyInsightNowFn = func() time.Time { return now }
+}
+
 func (s *DB) dailyInsightNow() time.Time {
 	if s.dailyInsightNowFn != nil {
 		return s.dailyInsightNowFn()

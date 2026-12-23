@@ -35,6 +35,10 @@ var requiredAIBundleBlocks = []string{
 	"RECOMMENDATION",
 }
 
+// serverAIBundleBlocks are never empty; the others are notes, and a note may have
+// nothing to add.
+var serverAIBundleBlocks = []string{"SYNTHESIS", "RECOMMENDATION"}
+
 type aiBundleTransaction interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Commit(context.Context) error
@@ -233,7 +237,7 @@ func (s *DB) SaveAIBundle(date, lang string, blocks map[string]string, inputsHas
 }
 
 func validateAIBundle(blocks map[string]string) error {
-	for _, block := range requiredAIBundleBlocks {
+	for _, block := range serverAIBundleBlocks {
 		if strings.TrimSpace(blocks[block]) == "" {
 			return fmt.Errorf("AI bundle missing %s", block)
 		}
@@ -312,7 +316,7 @@ func (s *DB) GetAIBlocksFullStrict(date, lang string) (map[string]*AIBlock, erro
 	ctx, cancel := queryCtx()
 	defer cancel()
 	rows, err := s.pool.Query(ctx,
-		`SELECT block, text, inputs_hash, created_at FROM ai_briefing_blocks WHERE date = $1 AND lang = $2 AND block NOT LIKE 'WORKOUT:%'`,
+		`SELECT block, text, inputs_hash, created_at FROM ai_briefing_blocks WHERE date = $1 AND lang = $2 AND block NOT LIKE 'WORKOUT:%' AND block NOT LIKE 'NOTE:%'`,
 		date, lang)
 	if err != nil {
 		return nil, err

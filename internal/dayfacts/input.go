@@ -9,15 +9,15 @@ import (
 	"health-receiver/internal/conclusion"
 )
 
-// shiftWorthSaying is the week_importance from which the shift of the week is
-// news on an ordinary day.
-const shiftWorthSaying = 0.8
-
 // maxOther bounds the facts beside the main one.
 const maxOther = 4
 
 // finishedHour is the hour from which the day's totals may be judged.
 const finishedHour = 21
+
+// unusualPulse is how far, in beats, the mean pulse of a workout must be from
+// the usual one of the same sport to be worth telling.
+const unusualPulse = 15
 
 // Input is what the author of the card sees. Every number in it is a ready
 // string: the writer copies, it never formats or computes.
@@ -27,10 +27,12 @@ type Input struct {
 	DayFinished bool          `json:"day_finished"`
 	Main        *Item         `json:"main,omitempty"`
 	Other       []Item        `json:"other,omitempty"`
-	Shift       *Shift        `json:"shift,omitempty"`
+	Story       []string      `json:"story,omitempty"`
 	Workouts    []WorkoutItem `json:"workouts,omitempty"`
 	Answers     []AnswerItem  `json:"answers,omitempty"`
 	Decision    DecisionItem  `json:"decision"`
+	// Said are the cards of the last days, so that the writer does not repeat them.
+	Said []string `json:"said,omitempty"`
 
 	// Kind is the conclusion of the day, for the local checks only.
 	Kind string `json:"-"`
@@ -38,23 +40,17 @@ type Input struct {
 
 // Item is one fact. ID is the metric.
 type Item struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Value      string `json:"value"`
-	Usual      string `json:"usual"`
-	Place      string `json:"place,omitempty"`
-	Week       string `json:"week,omitempty"`
-	WeekBefore string `json:"week_before,omitempty"`
-	Note       string `json:"note,omitempty"`
-	Notable    bool   `json:"-"`
-}
-
-// Shift is the mean of the last seven days beside the seven before them.
-type Shift struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Week       string `json:"week"`
-	WeekBefore string `json:"week_before"`
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Value   string `json:"value"`
+	Usual   string `json:"usual"`
+	Place   string `json:"place,omitempty"`
+	Note    string `json:"note,omitempty"`
+	Notable bool   `json:"-"`
+	// Side is where the value stands against the usual one: -1, 0 (near it) or 1.
+	Side int `json:"-"`
+	// Off is the bare sign of the difference from the usual.
+	Off int `json:"-"`
 }
 
 type WorkoutItem struct {
@@ -115,44 +111,13 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 			}
 		}
 	}
-	if in.Main == nil {
-		var best *Fact
-		for i := range m.Facts {
-			f := &m.Facts[i]
-			if f.Week != nil && f.WeekBefore != nil && f.WeekImportance >= shiftWorthSaying &&
-				(best == nil || f.WeekImportance > best.WeekImportance) {
-				best = f
-			}
-		}
-		if best != nil {
-			week, before := l.value(best.Metric, *best.Week, lang), l.value(best.Metric, *best.WeekBefore, lang)
-			if week != before {
-				in.Shift = &Shift{ID: best.Metric, Label: l.labels[best.Metric], Week: week, WeekBefore: before}
-			}
-		}
-		if in.Shift == nil {
-			return Input{}, false
-		}
+	in.Story = storyTexts(l.story(m, lang, workoutName), maxStory)
+	// A day that asks for nothing and has no news needs no card.
+	if len(in.Story) == 0 && (b.Kind == "calm" || b.Kind == "usual" || b.Kind == "quiet") {
+		return Input{}, false
 	}
 	for _, w := range m.Workouts {
-		item := WorkoutItem{Name: workoutName(w.Name), Duration: l.duration(w.Minutes)}
-		if w.HR != nil {
-			item.HeartRate = whole(*w.HR) + " " + l.bpm
-		}
-		if w.KM != nil && *w.KM > 0 {
-			km := strconv.FormatFloat(math.Round(*w.KM*10)/10, 'f', -1, 64)
-			if lang != "en" {
-				km = strings.Replace(km, ".", ",", 1)
-			}
-			item.Distance = km + " " + l.km
-		}
-		if w.UsualMinutes != nil {
-			item.UsualMinutes = l.duration(*w.UsualMinutes)
-		}
-		if w.UsualHR != nil {
-			item.UsualHR = whole(*w.UsualHR) + " " + l.bpm
-		}
-		in.Workouts = append(in.Workouts, item)
+		in.Workouts = append(in.Workouts, l.workout(w, workoutName(w.Name), lang))
 	}
 	for _, a := range m.Answers {
 		if felt := l.felt[a.Answer]; felt != "" {
@@ -160,6 +125,27 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 		}
 	}
 	return in, true
+}
+
+func (l *languageWords) workout(w Workout, name, lang string) WorkoutItem {
+	item := WorkoutItem{Name: name, Duration: l.duration(w.Minutes)}
+	if w.HR != nil {
+		item.HeartRate = whole(*w.HR) + " " + l.bpm
+	}
+	if w.KM != nil && *w.KM > 0 {
+		km := strconv.FormatFloat(math.Round(*w.KM*10)/10, 'f', -1, 64)
+		if lang != "en" {
+			km = strings.Replace(km, ".", ",", 1)
+		}
+		item.Distance = km + " " + l.km
+	}
+	if w.UsualMinutes != nil {
+		item.UsualMinutes = l.duration(*w.UsualMinutes)
+	}
+	if w.UsualHR != nil {
+		item.UsualHR = whole(*w.UsualHR) + " " + l.bpm
+	}
+	return item
 }
 
 // Items are the facts of the input, the main one first.
@@ -176,11 +162,9 @@ func (in Input) Strings() []string {
 	out := []string{in.Time, in.Decision.Conclusion, in.Decision.Action}
 	out = append(out, in.Decision.Reasons...)
 	for _, f := range in.Items() {
-		out = append(out, f.Label, f.Value, f.Usual, f.Place, f.Week, f.WeekBefore, f.Note)
+		out = append(out, f.Label, f.Value, f.Usual, f.Place, f.Note)
 	}
-	if s := in.Shift; s != nil {
-		out = append(out, s.Label, s.Week, s.WeekBefore)
-	}
+	out = append(out, in.Story...)
 	for _, w := range in.Workouts {
 		out = append(out, w.Name, w.Duration, w.HeartRate, w.Distance, w.UsualMinutes, w.UsualHR)
 	}
@@ -210,6 +194,7 @@ type languageWords struct {
 	shortest, longest       string
 	days                    [3]string // 1, 2-4, 5+
 	steps                   [3]string
+	weeks                   [3]string
 	felt                    map[string]string
 	today, yesterday, older string // older takes the count and the word for days
 	ago                     func(int) string
@@ -226,7 +211,7 @@ func buildWords() map[string]*languageWords {
 				"load": "нагрузка к этому часу (обычное — к этому же часу)", "energy": "энергия сейчас (обычное — в этот же час)"},
 			hour: "ч", minute: "мин", bpm: "уд/мин", ms: "мс", km: "км", outOf: "из",
 			lowest: "самое низкое за", highest: "самое высокое за", shortest: "самый короткий сон за", longest: "самый долгий сон за",
-			days: [3]string{"день", "дня", "дней"}, steps: [3]string{"шаг", "шага", "шагов"},
+			days: [3]string{"день", "дня", "дней"}, steps: [3]string{"шаг", "шага", "шагов"}, weeks: [3]string{"неделю", "недели", "недель"},
 			felt:  map[string]string{"great": "отлично", "ok": "нормально", "meh": "так себе", "sick": "нездоровится"},
 			today: "сегодня", yesterday: "вчера", older: "%d %s назад",
 			notes: map[string]string{"single_sign": "только одна эта ночь, больше ничего это не подтверждает",
@@ -238,7 +223,7 @@ func buildWords() map[string]*languageWords {
 				"load": "load by this hour (usual is for the same hour)", "energy": "energy now (usual is for the same hour)"},
 			hour: "h", minute: "min", bpm: "bpm", ms: "ms", km: "km", outOf: "out of",
 			lowest: "the lowest in", highest: "the highest in", shortest: "the shortest sleep in", longest: "the longest sleep in",
-			days: [3]string{"day", "days", "days"}, steps: [3]string{"step", "steps", "steps"},
+			days: [3]string{"day", "days", "days"}, steps: [3]string{"step", "steps", "steps"}, weeks: [3]string{"week", "weeks", "weeks"},
 			felt:  map[string]string{"great": "great", "ok": "fine", "meh": "so-so", "sick": "unwell"},
 			today: "today", yesterday: "yesterday", older: "%d %s ago",
 			notes: map[string]string{"single_sign": "one night only, nothing else confirms it",
@@ -250,7 +235,7 @@ func buildWords() map[string]*languageWords {
 				"load": "opterećenje do ovog sata (uobičajeno je do istog sata)", "energy": "energija sada (uobičajeno je za isti sat)"},
 			hour: "h", minute: "min", bpm: "otk/min", ms: "ms", km: "km", outOf: "od",
 			lowest: "najniže za", highest: "najviše za", shortest: "najkraći san za", longest: "najduži san za",
-			days: [3]string{"dan", "dana", "dana"}, steps: [3]string{"korak", "koraka", "koraka"},
+			days: [3]string{"dan", "dana", "dana"}, steps: [3]string{"korak", "koraka", "koraka"}, weeks: [3]string{"nedelju", "nedelje", "nedelja"},
 			felt:  map[string]string{"great": "odlično", "ok": "dobro", "meh": "onako", "sick": "loše zdravlje"},
 			today: "danas", yesterday: "juče", older: "pre %d %s",
 			notes: map[string]string{"single_sign": "samo ova jedna noć, ništa drugo to ne potvrđuje",
@@ -336,14 +321,20 @@ func (l *languageWords) item(f Fact, lang string) Item {
 			word = l.shortest
 		}
 	}
+	switch {
+	case f.Value > f.Usual:
+		it.Off = 1
+	case f.Value < f.Usual:
+		it.Off = -1
+	}
+	switch near := 0.1 * f.Usual; {
+	case f.Value > f.Usual+near:
+		it.Side = 1
+	case f.Value < f.Usual-near:
+		it.Side = -1
+	}
 	if days != nil {
 		it.Place = fmt.Sprintf("%s %d %s", word, *days, l.days[plural(*days, lang)])
-	}
-	if f.Week != nil && f.WeekBefore != nil && f.WeekImportance >= shiftWorthSaying {
-		week, before := l.value(f.Metric, *f.Week, lang), l.value(f.Metric, *f.WeekBefore, lang)
-		if week != before {
-			it.Week, it.WeekBefore = week, before
-		}
 	}
 	return it
 }

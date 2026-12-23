@@ -37,7 +37,7 @@ func TestMorningGenerationHashRejectsChangedNightAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Model == "" || resolved.MaxOutputTokens != ai.SynthesisMaxTokens || fingerprint.PromptRevision != ai.PromptRevision {
+	if resolved.Model == "" || resolved.MaxOutputTokens != ai.SynthesisMaxTokens || fingerprint.PromptRevision != ai.NotePromptRevision {
 		t.Fatalf("defaults not applied: %#v", fingerprint)
 	}
 	briefing := &health.BriefingResponse{Date: "2026-09-30"}

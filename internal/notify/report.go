@@ -227,7 +227,7 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 			}
 		}
 	}
-	aiSnapshot := storage.MorningReportAIMetadata(cfg.AIConfig, cfg.Lang, today, briefing, sleep, aiBlocks, acceptedHashes)
+	aiSnapshot := storage.MorningReportAIMetadata(cfg.AIConfig, aiBlocks, acceptedHashes)
 	fallbackReason := ""
 	if len(aiBlocks) == 0 {
 		fallbackReason = opts.AIFallbackReason
@@ -818,11 +818,10 @@ func buildMorningSleepView(b *health.BriefingResponse, aiBlocks map[string]strin
 			final := sleepContext.Finalization == health.NightFinalFinal || sleepContext.Finalization == health.NightFinalProvisional
 			aiSleep := strings.TrimSpace(aiBlocks[ai.BlockSleep])
 			finalizedExplanation := sleepContext.Capture == health.NightCaptureComplete && sleepContext.Assessment == health.NightDurationPlausible && final
-			preliminaryExplanation := health.PreliminaryMorningSleepExplanationEligible(sleepContext, reportDate)
 			view.explanation = health.RecordedSleepAnalysisText(*sleepContext, lang)
 			if aiSleep != "" && (finalizedExplanation || (!observedUsed && health.PartialNightProseEligible(sleepContext, reportDate))) && !isGenericMorningSleepExplanation(aiSleep, lang) {
 				view.explanation = aiSleep
-				view.explanationAI = !preliminaryExplanation || health.MorningSleepProseEligible(sleepContext, reportDate)
+				view.explanationAI = true
 			}
 		} else if !observedUsed && !hasCanonicalDuration {
 			view.lines = append(view.lines, morningSleepCopy(lang, "no_current"))
@@ -974,9 +973,6 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 		if text := strings.TrimSpace(blocks[pair.block]); text != "" {
 			pair.target.explanation = text
 			pair.target.explanationAI = true
-			if sleep != nil && health.PreliminaryMorningSleepExplanationEligible(sleep, date) && (b.ReadinessServing == nil || b.ReadinessServing.Status != health.ReadinessServingFresh || b.ReadinessServing.Confidence != health.ReadinessConfidenceFinal) {
-				pair.target.explanationAI = false
-			}
 		}
 	}
 	if !mismatch && !(f.phoneKnown && f.phoneOff()) && sleep != nil && sleep.YesterdayActivity != nil {

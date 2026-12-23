@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"cmp"
 	"fmt"
 	"iter"
 	"regexp"
@@ -32,7 +33,7 @@ const wordStart = `(?i)(?:^|[^\p{L}])`
 
 // dayBanned catches medicine, invented causes and promises.
 var dayBanned = map[string]*regexp.Regexp{
-	"ru": regexp.MustCompile(wordStart + `(?:диагноз|болезн|болен(?:[^\p{L}]|$)|больна|болеешь|заболе|простуд|грипп|орви|врач|доктор|лекарств|таблетк|вирус|инфекц|симптом|температур|гормон|кортизол|аритми|апноэ|бессонниц|перетрен|из-за|из за|потому|оттого|благодаря|поэтому|так как|поскольку|вследствие|по причине|вызва[нл]|привел|привёл|приводит|гарант|завтра (?:\p{L}+ ){0,3}(?:будет|станет|вернётся|вернется|восстанов|прид[её]т))|(?:будет|станет) (?:легче|лучше)`),
+	"ru": regexp.MustCompile(wordStart + `(?:диагноз|болезн|болен(?:[^\p{L}]|$)|больна|болеешь|заболе|простуд|грипп|орви|врач|доктор|лекарств|таблетк|вирус|инфекц|симптом|температур|гормон|кортизол|аритми|апноэ|бессонниц|перетрен|из-за|из за(?:[^\p{L}]|$)|потому|оттого|благодаря|поэтому|так как|поскольку|вследствие|по причине|вызва[нл]|привел|привёл|приводит|гарант|завтра (?:\p{L}+ ){0,3}(?:будет|станет|вернётся|вернется|восстанов|прид[её]т))|(?:будет|станет) (?:легче|лучше)`),
 	"en": regexp.MustCompile(`(?i)\b(?:diagnos|illness|disease|sick|flu\b|doctor|physician|medic|medication|pills?\b|virus|infect|symptom|fever|temperature|hormon|cortisol|arrhythm|apnea|insomnia|overtrain|because|due to|thanks to|owing to|caus(?:e|ed|es|ing)\b|as a result|led to|leads to|therefore|that['’]s why|guarantee|tomorrow (?:\w+ ){0,3}(?:will|you['’]ll)|you(?:['’]ll| will) (?:feel|be|sleep|recover))`),
 	"sr": regexp.MustCompile(wordStart + `(?:dijagnoz|bolest|bolesn|razbol|prehlad|grip(?:[^\p{L}]|$)|lekar|lekov|lek(?:[^\p{L}]|$)|virus|infekc|simptom|temperatur|hormon|kortizol|aritmij|apnej|nesanic|zbog|zato|zahvaljujući|jer(?:[^\p{L}]|$)|pošto|budući da|usled|dovelo|izazva|garant|sutra (?:\p{L}+ ){0,3}(?:će|ćeš|biće)|bićeš|osećaćeš)`),
 }
@@ -87,7 +88,7 @@ var (
 
 // dayGender adds past-tense verbs that the card's facts invite.
 var dayGender = map[string]*regexp.Regexp{
-	"ru": regexp.MustCompile(wordStart + `(?:проспал|проходил|набрал|сделал|находил|гулял)(?:а|ся|ась)?(?:[^\p{L}]|$)`),
+	"ru": regexp.MustCompile(wordStart + `(?:(?:проспал|проходил|сделал|находил|гулял)(?:а|ся|ась)?|набрала?)(?:[^\p{L}]|$)`),
 }
 
 // dayRunOrders finds instructions to train that name no training.
@@ -102,7 +103,7 @@ var dayRunOrders = map[string]*regexp.Regexp{
 var daySports = daySportWords(map[string][]string{
 	"ru": {`трениров*|тренинг*|спорт*|матч*|упражнен*|зарядк*|фитнес*|кардио|мяч*|приседа*|присяд*|отжима*|подтягива*|планк*|кроссфит*|выложись|на полную|хорош* нагрузк*|в (?:спорт)?зал`,
 		`теннис*`, `падел*`, `сквош*`, `бадминтон*`, `футбол*`, `баскетбол*`, `волейбол*`, `хокке*`, `бейсбол*`, `гольф*`,
-		`бег|бега|бегу|бегом|беге|пробеж*|забег*|марафон*`, `плавани*|заплыв*|бассейн*`, `вело*`, `бокс*|кикбокс*`, `единоборств*|карате|дзюдо`,
+		`бег|бега|бегу|бегом|беге|пробеж*|забег*|марафон*`, `плавани*|заплыв*|бассейн*`, `велосипед*|велик|велика|велике|велотрен*|велопрогул*|велозаезд*`, `бокс*|кикбокс*`, `единоборств*|карате|дзюдо`,
 		`скалолаз*`, `коньк*|каток|катк*`, `лыж*|сноуборд*`, `с[её]рф*`, `греб*`, `танц*`, `степпер*`, `эллип*`},
 	"en": {`workout*|training|exercis(?:e|es|ing)|sport|sports|gym|fitness|cardio|playing|ball|squats|push-ups|pull-ups|crossfit|all out`,
 		`tennis`, `padel`, `squash`, `badminton`, `football|soccer`, `basketball`, `volleyball`, `hockey`, `baseball`, `golf`,
@@ -180,6 +181,12 @@ var (
 		[]string{`ещ[её]|снова|можно|пора|стоит|попроб*|хоч*|захоч*|давай|продолж*|добавь|нуж*|полез*|подойд*|вечером|завтра`},
 		[]string{`again|another|can|could|should|try|time for|let['’]s|more|want|why|enjoy|go|tonight|tomorrow`},
 		[]string{`još|opet|ponovo|može*|vreme|probaj|treba|hajde|prija*|dodaj|večeras|sutra`},
+	)
+	// dayOffers calls to a sport of the past again, in a line that only tells.
+	dayOffers = dayWords(
+		[]string{`подойд*|полезн*|захоч*|попроб*|давай|сходи|ещ[её] (?:немного|чуть)`},
+		[]string{`(?:is|would be|sounds) (?:_ )?(?:fine|nice|good)|would suit|more @|try|let['’]s|won['’]t hurt`},
+		[]string{`prija|još malo|probaj|hajde`},
 	)
 	// dayNotRunning is "run" that is no sport.
 	dayNotRunning = regexp.MustCompile(`(?i)\b(?:(?:run|runs|running) (?:low|out|late|down|short)|long run)\b`)
@@ -290,10 +297,13 @@ var dayHigher = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(wordStart + `(?:više|viši|viša|veće|veći|veća|duže|duži|duža|najviš|najveć|najduž|iznad)`),
 }
 
-// A comparison is read against the usual value. dayNegated leaves it open,
+// A comparison is read against the usual value. dayNegated is one that is denied,
 // dayUsually turns it round ("usually higher") unless it is dayThanUsual.
 var (
-	dayNegated   = dayWords([]string{`не`}, []string{`no|not|_n['’]t`}, []string{`ne|nije`})
+	dayNegated = dayWords(
+		[]string{`не (?:_ ){0,2}(?:ниже|меньше|короче|выше|больше|дольше|длиннее|чаще|сам(?:ый|ая|ое|ые))`},
+		[]string{`(?:no|not|_n['’]t|never) (?:_ ){0,2}(?:lower|less|fewer|shorter|higher|more|longer|below|above|the)`},
+		[]string{`(?:ne|nije|nisu) (?:_ ){0,2}(?:niž*|manj*|krać*|viš*|već*|duž*|ispod|iznad|naj*)`})
 	dayUsually   = dayWords([]string{`обычно`}, []string{`usually`}, []string{`obično`})
 	dayThanUsual = dayWords([]string{`(?:чем|как) (?:_ ){0,3}обычно`}, []string{`(?:than|as) (?:_ ){0,3}usual*`}, []string{`(?:nego|kao) (?:_ ){0,3}obično`})
 	dayReference = dayWords([]string{`чем|обычн*|привычн*|средн*`}, []string{`than|usual*|average|normal*`}, []string{`nego|od|uobičajen*|obično|prose*`})
@@ -360,8 +370,14 @@ func cleanDayCard(in dayfacts.Input, card DayCard, lang string) DayCard {
 	return card
 }
 
-// DayProblem names the first rule the card breaks, or "" for a good one.
+// DayProblem names the first rule the card breaks, or "" for a good one: first
+// what it says, then how it says it.
 func DayProblem(in dayfacts.Input, card DayCard, lang string) string {
+	return cmp.Or(factProblem(in, card, lang), voiceProblem(card, lang), adviceProblem(in, card, lang))
+}
+
+// factProblem checks the card against its input and the decision.
+func factProblem(in dayfacts.Input, card DayCard, lang string) string {
 	restricted := in.Decision.Restricted
 	switch {
 	case card.Title == "" || card.Text == "":
@@ -381,9 +397,6 @@ func DayProblem(in dayfacts.Input, card DayCard, lang string) string {
 	for _, f := range in.Items() {
 		known = append(known, f.ID)
 	}
-	if in.Shift != nil {
-		known = append(known, in.Shift.ID)
-	}
 	for _, id := range card.Facts {
 		if !slices.Contains(known, id) {
 			return "unknown fact id: " + id
@@ -394,13 +407,10 @@ func DayProblem(in dayfacts.Input, card DayCard, lang string) string {
 	if !restricted && card.Action != "" {
 		written = append(written, card.Action)
 	}
-	for _, s := range written {
-		if p := lineProblem(in, s, lang); p != "" {
+	for i, s := range written {
+		if p := lineProblem(in, s, lang, i < 2); p != "" {
 			return p
 		}
-	}
-	if p := mainProblem(in, card, written, lang); p != "" {
-		return p
 	}
 	if advice, more := conclusionAdvice[lang][in.Kind], dayAdvice[lang][in.Kind]; !restricted && advice != nil && in.Kind != "quiet" &&
 		!advice.MatchString(card.Action) && (more == nil || !more.MatchString(card.Action)) {
@@ -428,11 +438,15 @@ func sectionProblem(in dayfacts.Input, s, lang string) string {
 	if utf8.RuneCountInString(s) > dayMaxLine {
 		return "too long"
 	}
-	return lineProblem(in, s, lang)
+	return lineProblem(in, s, lang, true)
 }
 
-// lineProblem holds the rules every written line follows on its own.
-func lineProblem(in dayfacts.Input, s, lang string) string {
+// dayMinus is a negative number: no measure of the card has one.
+var dayMinus = regexp.MustCompile(`(?:^|[\s(])[-−]\d+`)
+
+// lineProblem holds the rules every written line follows on its own. told: the
+// line tells of the day and gives no advice.
+func lineProblem(in dayfacts.Input, s, lang string, told bool) string {
 	cyrillic := strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) })
 	switch {
 	case strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.So, r) || r == '!' || r == '\n' }):
@@ -448,6 +462,9 @@ func lineProblem(in dayfacts.Input, s, lang string) string {
 	}
 	if found := dayGenderWord(s, lang); found != "" {
 		return "shows the reader's gender: " + found
+	}
+	if minus := dayMinus.FindString(s); minus != "" {
+		return "a number that was not given: " + strings.TrimSpace(minus)
 	}
 	given := in.Numbers(lang)
 	for _, n := range dayfacts.Numbers(s, lang) {
@@ -469,10 +486,13 @@ func lineProblem(in dayfacts.Input, s, lang string) string {
 	if p := directionProblem(in, s, lang); p != "" {
 		return p
 	}
+	if p := claimProblem(in, s, lang); p != "" {
+		return p
+	}
 	if p := turnedProblem(s, lang); p != "" {
 		return p
 	}
-	if p := trainingProblem(in, s, lang); p != "" {
+	if p := trainingProblem(in, s, lang, told); p != "" {
 		return p
 	}
 	if problems := copylint.Check(lang, s); len(problems) > 0 {
@@ -520,12 +540,10 @@ func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 	own := []string{in.Time}
 	for _, f := range in.Items() {
 		if f.ID == named[0] {
-			own = append(own, f.Value, f.Usual, f.Place, f.Week, f.WeekBefore)
+			own = append(own, f.Value, f.Usual, f.Place)
 		}
 	}
-	if s := in.Shift; s != nil && s.ID == named[0] {
-		own = append(own, s.Week, s.WeekBefore)
-	}
+	own = append(own, in.Story...)
 	for _, w := range in.Workouts {
 		own = append(own, w.Duration, w.HeartRate, w.Distance, w.UsualMinutes, w.UsualHR)
 	}
@@ -609,9 +627,10 @@ func measureOf(in dayfacts.Input, numbers []dayfacts.Number, lang string) string
 
 func comparisonProblem(in dayfacts.Input, id, clause string, numbers []dayfacts.Number, lang string) string {
 	i := slices.IndexFunc(in.Items(), func(f dayfacts.Item) bool { return f.ID == id })
-	if i < 0 || dayNegated[lang].MatchString(clause) {
+	if i < 0 {
 		return ""
 	}
+	clause = dayNegated[lang].ReplaceAllString(clause, " ")
 	f := in.Items()[i]
 	if !hasNumber(numbers, f.Value, lang) && !hasNumber(numbers, f.Place, lang) {
 		return ""
@@ -644,40 +663,84 @@ func hasNumber(numbers []dayfacts.Number, display, lang string) bool {
 	})
 }
 
-// mainProblem requires the card to be about what the server chose.
-func mainProblem(in dayfacts.Input, card DayCard, written []string, lang string) string {
-	head := dayfacts.Numbers(card.Title+". "+card.Text, lang)
-	if in.Main != nil {
-		if !hasNumber(head, in.Main.Value, lang) {
-			return "the main fact is missing: give " + in.Main.Value + " in the title or text"
+// voiceProblem keeps the card from reading like a report.
+func voiceProblem(card DayCard, lang string) string {
+	numbers := func(t string) (n int) {
+		for _, x := range dayfacts.Numbers(t, lang) {
+			if x.Unit != dayfacts.UnitClock && x.Value != "100" {
+				n++
+			}
 		}
-		return ""
+		return n
 	}
-	all := dayfacts.Numbers(strings.Join(written, ". "), lang)
-	if !slices.ContainsFunc(all, func(n dayfacts.Number) bool { return n.Unit != dayfacts.UnitClock }) {
-		return ""
+	switch {
+	case numbers(card.Title) > 0:
+		return "no numbers in the title"
+	case numbers(card.Text) > 1:
+		return "more than one number: speak of the day, not of the values"
 	}
-	if s := in.Shift; s != nil && (hasNumber(all, s.Week, lang) || hasNumber(all, s.WeekBefore, lang)) {
-		return ""
+	if word := dayReport[lang]; word != nil {
+		if found := word.FindString(card.Title + ". " + card.Text); found != "" {
+			return "a word of a report, say it as a person would: " + strings.TrimSpace(found)
+		}
 	}
-	return "an ordinary day takes the numbers of the weekly shift or none"
+	return ""
+}
+
+// dayAdviceInText finds advice in the text: only the action says what to do.
+var dayAdviceInText = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(dayLeft + dayPattern(`ляг|лягте|лечь|ложись|полчаса|потренироваться|прогуляться|прогуляйся|пройтись|оставь|отложи|постарайся|не затягив*|(?:стоит|лучше|можно|пора|нужно|надо) (?:бы )?(?:не )?_ть(?:ся)?`) + dayRight),
+	"en": regexp.MustCompile(`(?i)\b(?:go to bed|get to bed|half an hour|(?:should|try to|you could|you can|better to|worth|time to) \w+)`),
+	"sr": regexp.MustCompile(dayLeft + dayPattern(`lezi|legni|idi na spavanje|pola sata|ostavi|odloži|probaj|pokušaj|(?:treba|bolje(?: je)?|vreme je|možeš) da _`) + dayRight),
+}
+
+// dayDrift finds an action that says more than the server decided; the word
+// must then stand in the server's own action.
+var dayDrift = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(`(?i)не добавля\p{L}* движени|(?:без|меньше) движени|спокойн\p{L}* темп|всерь[её]з|интенсивн`),
+	"en": regexp.MustCompile(`(?i)\b(?:(?:no|avoid|without|less) (?:more )?(?:movement|moving)|(?:calm|slow|gentle) pace|intens\w+)`),
+	"sr": regexp.MustCompile(`(?i)(?:bez|manje) kretanja|(?:mirn|lagan)\p{L}* temp|intenzivn`),
+}
+
+func adviceProblem(in dayfacts.Input, card DayCard, lang string) string {
+	if re := dayAdviceInText[lang]; re != nil {
+		if found := re.FindString(card.Text); found != "" {
+			return "the text gives advice, only the action does: " + strings.TrimSpace(found)
+		}
+	}
+	if re := dayDrift[lang]; re != nil && !in.Decision.Restricted {
+		if found := re.FindString(card.Text + ". " + card.Action); found != "" {
+			return "says more than the decision (" + in.Decision.Action + "): " + found
+		}
+	}
+	return ""
+}
+
+// dayReport is the language of a report or of the app, not of a person.
+var dayReport = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(dayLeft + dayPattern(`показател*|значени*|динамик*|относительно|составля*|составил*|зафиксирован*|при (?:обычн*|привычн*)|против (?:обычн*|привычн*)|к этому часу|рядов(?:ой|ая|ое)|сдвиг*|уровень|уровня|восстановлени*|запас*|заряд*|вернул* сил*|организм*|отметк*|отмечаешь|пишешь|на графике|на графиках|судя по|сходится|(?:тебе|сегодня) (?:тоже )?отлично|не отменяет|это (?:здорово|хорошо)|хороший знак|день (?:ещё )?продолжается`) + dayRight),
+	"en": regexp.MustCompile(`(?i)\b(?:indicators?|dynamics|compared (?:to|with) (?:the|your) usual|by this hour|recovery|reserves?|recharged?|your body|you (?:marked|noted|reported)|the charts?|judging by|adds up|good sign|the day (?:goes on|is still going))\b`),
+	"sr": regexp.MustCompile(dayLeft + dayPattern(`pokazatelj*|dinamik*|u odnosu na uobičajen*|do ovog sata|oporavak|oporavka|rezerv*|tvoje telo|na grafikonu|sudeći po|dobar znak|dan (?:još )?traje`) + dayRight),
 }
 
 // trainingProblem keeps the decision: no call to train unless it is allowed, then
 // only with a condition; with a restriction no talk of moving at all.
-func trainingProblem(in dayfacts.Input, s, lang string) string {
+func trainingProblem(in dayfacts.Input, s, lang string, told bool) string {
 	if in.Decision.Restricted {
 		if found := conclusionClause(conclusionMoves, s, lang); found != "" {
 			return "suggests moving beside the restricted action: " + found
 		}
 	}
 	if !in.Decision.TrainingAllowed {
-		if found := sportOffered(in, s, lang); found != "" {
+		if found := sportOffered(in, s, lang, told); found != "" {
 			return "no training or sport today unless it is put off, or finished and in workouts (\"after tennis\"): " + found
 		}
 	}
 	for _, sentence := range daySentenceEnd.Split(s, -1) {
 		found := conclusionOrder(sentence, lang)
+		if found == "" && in.Decision.TrainingAllowed {
+			found = sportOffered(in, sentence, lang, told)
+		}
 		if found == "" {
 			found = conclusionClause(dayRunOrders, sentence, lang)
 		}
@@ -710,8 +773,9 @@ func turnedProblem(s, lang string) string {
 }
 
 // sportOffered finds a sport, or with a restriction any movement, that the text
-// neither puts off nor calls finished.
-func sportOffered(in dayfacts.Input, s, lang string) string {
+// neither puts off nor calls finished. A telling line may also name the sports of
+// the day and of its story; calls to train are found apart.
+func sportOffered(in dayfacts.Input, s, lang string, told bool) string {
 	s = dayNotRunning.ReplaceAllString(s, " ")
 	words := daySports[lang]
 	if in.Decision.ActiveRestriction {
@@ -722,6 +786,10 @@ func sportOffered(in dayfacts.Input, s, lang string) string {
 		known = append(slices.Clone(known), w.Name)
 	}
 	done := strings.Join(known, ". ")
+	past := ""
+	if told && !in.Decision.ActiveRestriction {
+		past = done + ". " + strings.Join(in.Story, ". ")
+	}
 	for _, sentence := range daySentenceEnd.Split(s, -1) {
 		for _, part := range dayClauses(sentence, lang) {
 			for word, marked := range daySportMarks(dayPlays[lang][0], part) {
@@ -737,7 +805,7 @@ func sportOffered(in dayfacts.Input, s, lang string) string {
 						(dayAfter[lang].MatchString(marked) || dayDone[lang].MatchString(marked) && !dayAgain[lang].MatchString(marked))
 					putOff := dayPutsOff[lang].MatchString(marked) ||
 						dayPlanned[lang].MatchString(marked) && dayPutsOff[lang].MatchString(sentence)
-					if dayKeeps[lang].MatchString(marked) || !putOff && !finished {
+					if dayKeeps[lang].MatchString(marked) || !putOff && !finished && !(past != "" && !dayOffers[lang].MatchString(marked) && (i == 0 && len(in.Workouts) > 0 || i > 0 && re.MatchString(past))) {
 						return word
 					}
 				}

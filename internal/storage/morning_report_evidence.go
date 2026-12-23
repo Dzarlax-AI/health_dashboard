@@ -28,7 +28,7 @@ func morningGenerationConfig(cfg AIConfig) (ai.Provider, ai.ProviderConfig, ai.G
 	if limit <= 0 || limit > ai.SynthesisMaxTokens {
 		limit = ai.SynthesisMaxTokens
 	}
-	return provider, ai.ProviderConfig{APIKey: active.APIKey, Model: active.Model, ReasoningEffort: active.ReasoningEffort, MaxOutputTokens: limit}, ai.GenerationFingerprint{Provider: cfg.Provider, Model: active.Model, ReasoningEffort: active.ReasoningEffort, MaxOutputTokens: limit, PromptRevision: ai.PromptRevision}, nil
+	return provider, ai.ProviderConfig{APIKey: active.APIKey, Model: active.Model, ReasoningEffort: active.ReasoningEffort, MaxOutputTokens: limit}, ai.GenerationFingerprint{Provider: cfg.Provider, Model: active.Model, ReasoningEffort: active.ReasoningEffort, MaxOutputTokens: limit, PromptRevision: ai.NotePromptRevision}, nil
 }
 
 func (s *DB) morningInsightEvidence(ctx context.Context, briefing *health.BriefingResponse, raw *health.RawMetrics, today, lang string) (health.MorningInsightEvidence, error) {

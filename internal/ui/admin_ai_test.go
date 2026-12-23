@@ -272,7 +272,7 @@ func (a *aiAdmin) settings(t *testing.T) clientapi.AdminAISettingsResponse {
 	return out
 }
 
-func TestAdminAISettingsReportsCheckedCardModelAndOverrides(t *testing.T) {
+func TestAdminAISettingsReportsCheckedAndOverrides(t *testing.T) {
 	a := newAIAdmin(t)
 	own := map[string]map[string]string{
 		"pinned":    {"ai_provider": "gemini", "gemini_api_key": "stored-secret", "openai_model": "ignored"},
@@ -299,13 +299,6 @@ func TestAdminAISettingsReportsCheckedCardModelAndOverrides(t *testing.T) {
 	}
 	if raw, expected := mustJSON(t, got.ProfileOverrides), mustJSON(t, want); raw != expected {
 		t.Fatalf("overrides %s", raw)
-	}
-	// OpenAI's card is worded by the letter model, not the configured one.
-	wantProvider, wantModel, wantEffort, err := storage.CardModel(storage.AIConfig{Provider: "openai", Providers: map[string]storage.AIProviderSettings{
-		"openai": {APIKey: "k", Model: "gpt-6.1-terra", ReasoningEffort: "low"},
-	}})
-	if err != nil || got.CardModel == nil || *got.CardModel != (clientapi.AICardModel{Provider: wantProvider, Model: wantModel, ReasoningEffort: wantEffort}) || wantModel == "gpt-6.1-terra" {
-		t.Fatalf("card model %+v, %v", got.CardModel, err)
 	}
 	isChecked := func() bool {
 		for _, p := range a.settings(t).Providers {
@@ -466,19 +459,6 @@ func TestAdminAIFailedCheckRevokesReceipt(t *testing.T) {
 		_, kept := aiCheckReceipts(a.store.values[aiModelCheckKey])["openai"]
 		if kept != tc.kept {
 			t.Errorf("%s: receipt kept=%v, want %v", tc.name, kept, tc.kept)
-		}
-	}
-}
-
-func TestAdminAISettingsReportsFixedCardModels(t *testing.T) {
-	a := newAIAdmin(t)
-	for _, p := range a.settings(t).Providers {
-		want := ""
-		if p.ID == "openai" {
-			_, want, _, _ = storage.CardModel(storage.AIConfig{Provider: "openai", Providers: map[string]storage.AIProviderSettings{"openai": {APIKey: "k", Model: "any"}}})
-		}
-		if p.CardModel != want {
-			t.Errorf("%s: fixed card model %q, want %q", p.ID, p.CardModel, want)
 		}
 	}
 }

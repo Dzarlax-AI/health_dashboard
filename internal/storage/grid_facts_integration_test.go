@@ -341,6 +341,8 @@ func TestDayFactsAsOf(t *testing.T) {
 		t.Error("a stub of a night became a fact")
 	}
 	// Now: the running hour has no mark of sleep, the last finished one does.
+	previousNow := db.dailyInsightNowFn
+	defer func() { db.dailyInsightNowFn = previousNow }()
 	db.dailyInsightNowFn = func() time.Time { return at(9).Add(20 * time.Minute) }
 	gridExec(t, db, `update grid_hourly_composites set flags='{}' where date=$1 and local_hour=9`, factsDay)
 	if _, err := db.DayFacts(ctx, at(9).Add(20*time.Minute)); !errors.Is(err, ErrNoDayFacts) {
@@ -350,4 +352,35 @@ func TestDayFactsAsOf(t *testing.T) {
 	if _, err := db.DayFacts(ctx, at(9).Add(20*time.Minute)); !errors.Is(err, ErrNoDayFacts) {
 		t.Errorf("no recent hour: %v", err)
 	}
+}
+
+// The stored hours take waking as 07:00 until the next night is known, so a live
+// reader looks at the sleep itself and at steps after it.
+func TestAwakeAt(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	at := func(hour, minute int) time.Time { return time.Date(2026, 6, 30, hour, minute, 0, 0, time.UTC) }
+	check := func(name string, now time.Time, want bool) {
+		t.Helper()
+		if got, err := db.awakeAt(ctx, factsDay, now); err != nil || got != want {
+			t.Errorf("%s: awake %v, want %v (%v)", name, got, want, err)
+		}
+	}
+	steps := func(hour int) {
+		gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, hr_n, source_mode, ingestion, rule_version, computed_at)
+			values ($1,$2,$3,40,1,'live','live',1,now())`, factsDay, hour, at(hour, 0))
+	}
+	steps(3) // up at night
+	check("no night yet", at(9, 0), false)
+	check("no night by noon", at(12, 0), true)
+	// Asleep from 23:30 to 08:40.
+	gridExec(t, db, `with r as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select 'sleep_core', d, 'Watch', 'hr', q, 'live', 'ok', r.id from r, (values ('2026-06-29 23:30:00 +0000', 4.5), ('2026-06-30 04:00:00 +0000', 4.66667)) v(d,q)`)
+	check("asleep past seven", at(8, 0), false)
+	check("just up", at(9, 0), false)
+	check("no steps since", at(9, 30), false)
+	steps(9)
+	check("up and about", at(9, 30), true)
 }

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 
@@ -23,13 +24,7 @@ func TodayAIInsightGenerationEnabled(s *DB, cfg AIConfig) bool {
 
 // The tenant switch never opts a profile into AI or changes providers.
 func (cfg AIConfig) useLetter(lang string) bool {
-	return (cfg.lab != nil && lang == "ru") || cfg.LetterEnabled && lang == "ru" && cfg.Provider == ai.ProviderOpenAI && cfg.ReviewProvider == ""
-}
-
-func letterConfig(c ai.ProviderConfig) ai.ProviderConfig {
-	c.Model = "gpt-6-luna"
-	c.ReasoningEffort = "medium"
-	return c
+	return (cfg.lab != nil && lang == "ru") || cfg.LetterEnabled && lang == "ru" && cfg.ReviewProvider == ""
 }
 
 // AIInsightGenerationFingerprint has a new contract identity. Historical B1
@@ -42,7 +37,7 @@ func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 				history = append(history, rule.Days)
 			}
 		}
-		return labDigest([]any{"insight-lab-v1", history, cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang, cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.AIInsightReviewFingerprint()})
+		return labDigest([]any{"insight-lab-v1", history, cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang, cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.NotePromptRevision, ai.AIInsightReviewFingerprint()})
 	}
 	if !cfg.Enabled() {
 		return "disabled|ai-second-opinion|" + lang
@@ -53,7 +48,7 @@ func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 	}
 	review := "same"
 	if cfg.useLetter(lang) {
-		review += "|letter-v1|gpt-6-luna|medium"
+		review += "|letter-v1"
 	}
 	if cfg.ReviewProvider != "" {
 		_, rc, err := resolveReview(cfg)
@@ -65,7 +60,7 @@ func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 	return ai.HashForGeneration(review, ai.GenerationFingerprint{
 		Provider: cfg.Provider, Model: resolved.Model, ReasoningEffort: resolved.ReasoningEffort,
 		MaxOutputTokens: resolved.MaxOutputTokens,
-		PromptRevision:  ai.AIInsightPromptRevision + "|" + ai.AIInsightReviewFingerprint() + "|" + lang,
+		PromptRevision:  ai.AIInsightPromptRevision + "|" + ai.NotePromptRevision + "|" + ai.AIInsightReviewFingerprint() + "|" + lang,
 	})
 }
 
@@ -157,16 +152,18 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	defer cancel()
 	s.recordAIInsightAttempt(ctx, snapshot, input, providerFingerprint, "provider_started", false)
 	reason := "provider_error"
+	if input.Slot != health.DailyInsightNarrativeOverallSlot {
+		return s.saveSectionNote(ctx, generationCtx, cfg, snapshot, input, materialHash, providerFingerprint, lease)
+	}
 	s.AddRecentInsightTopics(generationCtx, &input)
 	writerInput := input
 	generate := ai.GenerateTodayInsight
-	if input.Slot == "overall" && cfg.useLetter(input.Locale) {
+	if cfg.useLetter(input.Locale) {
 		if !cfg.labActive() {
 			writerInput = s.WithPatterns(snapshot, input)
 		}
 		_ = s.PrepareInsightStory(generationCtx, &writerInput)
 		generate = ai.GenerateReviewedLetter
-		active = cfg.letterAuthor(active)
 	}
 	var baseline *labBaseline
 	if cfg.labActive() {
@@ -221,6 +218,37 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 		return nil // stale material or a lost lease cannot be rendered
 	}
 	s.recordAIInsightAttempt(ctx, snapshot, input, providerFingerprint, "ready", true)
+	return nil
+}
+
+// saveSectionNote writes and keeps the note of the sleep, recovery or energy block.
+func (s *DB) saveSectionNote(ctx, callCtx context.Context, cfg AIConfig, snapshot *health.DailyInsightSnapshot,
+	input health.AIInsightInput, materialHash, fingerprint, lease string) error {
+	callCtx, journal := s.journalContext(callCtx, snapshot.Date, input.Locale, input.Slot, "")
+	note, err := s.writeSectionNote(callCtx, cfg, input)
+	var payload []byte
+	if err == nil {
+		payload, err = json.Marshal(note)
+	}
+	saved := false
+	if err == nil {
+		saved, err = s.SaveDailyInsightNarrativeSlot(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, fingerprint, lease, payload)
+	}
+	journal.publication(saved, err)
+	if err != nil {
+		reason := "provider_error"
+		if errors.Is(err, ErrNoDayFacts) {
+			reason = "facts_pending"
+		}
+		s.recordAIInsightAttempt(ctx, snapshot, input, fingerprint, reason, false)
+		if _, failErr := s.FailDailyInsightNarrativeSlotGeneration(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, fingerprint, lease, s.dailyInsightNow()); failErr != nil {
+			return fmt.Errorf("section note: %v; record failure: %w", err, failErr)
+		}
+		return err
+	}
+	if saved {
+		s.recordAIInsightAttempt(ctx, snapshot, input, fingerprint, "ready", true)
+	}
 	return nil
 }
 

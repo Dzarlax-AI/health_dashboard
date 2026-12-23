@@ -6,11 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"health-receiver/internal/ai"
 	"health-receiver/internal/health"
 )
 
@@ -60,9 +59,6 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 	i := map[string]int{"ru": 1, "sr": 2}[lang]
 	feed := &health.WorkoutFeed{Title: [3]string{"Workouts", "Тренировки", "Treninzi"}[i], Empty: [3]string{"No completed workouts recorded for this period.", "За этот период нет записей о завершённых тренировках.", "Nema zabeleženih završenih treninga za ovaj period."}[i], Sessions: make([]health.WorkoutCard, len(sessions))}
 	for j, w := range sessions {
-		if !cfg.useLetter(lang) {
-			sessions[j].comparison = ""
-		}
 		feed.Sessions[j] = w.card
 	}
 	if len(sessions) == 0 || !TodayAIInsightGenerationEnabled(s, cfg) {
@@ -97,9 +93,6 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 			legacy := cfg
 			legacy.lab = nil
 			legacy.labSlot = ""
-			if !legacy.useLetter(lang) {
-				w.comparison = ""
-			}
 			_, old := w.cacheIdentity(lang, AIInsightGenerationFingerprint(legacy, lang))
 			payload = cache[key+old]
 		}
@@ -167,9 +160,6 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		return err
 	}
 	for _, w := range sessions {
-		if !cfg.useLetter(lang) {
-			w.comparison = ""
-		}
 		key, hash := w.cacheIdentity(lang, fp)
 		old, exists := cached[key]
 		if old == hash || (!exists && !w.recent) {
@@ -198,20 +188,18 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		if err != nil {
 			return err
 		}
-		input := w.analysisInput(lang)
 		attemptCtx, journal := s.journalContext(ctx, w.card.Date, lang, "workout", w.card.ID)
-		var result ai.AIInsightSlotResult
-		if cfg.useLetter(lang) && w.comparison != "" {
-			result, err = ai.GenerateLetter(attemptCtx, provider, cfg.letterAuthor(active), input, nil)
-		} else {
-			result, err = ai.GenerateAIInsightSlot(attemptCtx, provider, active, input)
-		}
+		text, err := s.writeWorkoutNote(attemptCtx, provider, active, w, sessions, lang)
 		if err != nil {
 			return errors.New("workout analysis unavailable")
 		}
 		candidate := health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang}
-		if a := result.Insight; a != nil && result.Review != nil && strings.TrimSpace(a.Text) != "" {
-			candidate.Insight = &health.AIInsightSection{Text: a.Text, FactIDs: a.FactIDs}
+		if text != "" {
+			candidate.Insight = &health.AIInsightSection{Text: text, FactIDs: []string{"recent_workout"}}
+			if _, err := health.ValidateAIInsightSlot(w.analysisInput(lang), candidate); err != nil {
+				log.Printf("workout note dropped: %v", err)
+				candidate.Insight = nil
+			}
 		}
 		payload, err := json.Marshal(candidate)
 		if err != nil {

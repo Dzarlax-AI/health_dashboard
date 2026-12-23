@@ -17,6 +17,7 @@ import (
 
 	"health-receiver/internal/ai"
 	"health-receiver/internal/conclusion"
+	"health-receiver/internal/dayfacts"
 	"health-receiver/internal/health"
 	"health-receiver/internal/insight"
 )
@@ -24,6 +25,12 @@ import (
 // conclusionWordingVersion marks a worded conclusion in the overall slot. The
 // retired day letter reads only its own version, so neither takes the other's text.
 const conclusionWordingVersion = "day-conclusion/1"
+
+// dayCardVersion marks a card of the day's author: Text tells, Action advises.
+const dayCardVersion = "day-card/1"
+
+// dayCardMemory is how many cards of earlier days the author sees.
+const dayCardMemory = 4
 
 // conclusionWording is the stored AI wording. An empty title means AI had its
 // attempts and the ready phrase stays.
@@ -33,6 +40,9 @@ type conclusionWording struct {
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`
 	Text       string `json:"text"`
+	Action     string `json:"action,omitempty"`
+	// Meaning is the digest of the day the card was written for.
+	Meaning string `json:"meaning,omitempty"`
 }
 
 // TodayConclusion is the conclusion published for the local day of now, or nil.
@@ -94,7 +104,7 @@ func conclusionWordingHash(f conclusion.Facts, lang string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	raw, err := json.Marshal([]any{ai.ConclusionPromptRevision, f.Date, f.Kind, lang, brief})
+	raw, err := json.Marshal([]any{conclusionWordingVersion, f.Date, f.Kind, lang, brief})
 	if err != nil {
 		return "", false
 	}
@@ -121,7 +131,7 @@ func (s *DB) readConclusionWording(ctx context.Context, f conclusion.Facts, lang
 		return conclusionWording{}, DailyInsightStateDisabled, err
 	}
 	var w conclusionWording
-	if len(raw) > 0 && json.Unmarshal(raw, &w) == nil && w.Version == conclusionWordingVersion {
+	if len(raw) > 0 && json.Unmarshal(raw, &w) == nil && (w.Version == conclusionWordingVersion || w.Version == dayCardVersion) {
 		if w.Title == "" || w.Text == "" {
 			return conclusionWording{}, DailyInsightStateDisabled, nil
 		}
@@ -172,7 +182,7 @@ func (s *DB) conclusionPhrase(ctx context.Context, lang string, local time.Time)
 		log.Printf("day conclusion: wording: %v", err)
 	}
 	if state == DailyInsightStateReady {
-		phrase.Title, phrase.Text = w.Title, w.Text
+		phrase.Title, phrase.Text = w.Title, strings.TrimSpace(w.Text+" "+w.Action)
 	}
 	return c, phrase, state
 }
@@ -279,17 +289,13 @@ func applyVerdict(b *health.BriefingResponse, v *health.InsightVerdict) {
 	}
 }
 
-// conclusionAuthor is the model that words the conclusion: the owner's lab choice,
-// else the letter model for OpenAI, else the configured one.
+// conclusionAuthor is the model that writes the main card: the owner's lab choice,
+// else the configured one.
 func conclusionAuthor(cfg AIConfig) (ai.Provider, ai.ProviderConfig, error) {
 	if cfg.labActive() {
 		return cfg.labResolve(false)
 	}
-	p, c, err := resolveInsightAuthor(cfg)
-	if err == nil && cfg.Provider == ai.ProviderOpenAI {
-		c = letterConfig(c)
-	}
-	return p, c, err
+	return resolveInsightAuthor(cfg)
 }
 
 // refreshConclusionWording asks AI to word today's conclusion, once per material.
@@ -313,10 +319,14 @@ func (s *DB) refreshConclusionWording(ctx context.Context, cfg AIConfig, lang, t
 		return true, err
 	}
 	const slot = health.DailyInsightNarrativeOverallSlot
-	fingerprint := ai.HashForGeneration("conclusion", ai.GenerationFingerprint{Provider: cfg.Provider, Model: active.Model,
-		ReasoningEffort: active.ReasoningEffort, MaxOutputTokens: ai.ConclusionMaxTokens, PromptRevision: ai.ConclusionPromptRevision + "|" + lang})
+	identity := ai.GenerationFingerprint{Provider: provider.Descriptor().ID, Model: active.Model, ReasoningEffort: active.ReasoningEffort,
+		MaxOutputTokens: ai.DayAuthorMaxTokens, PromptRevision: ai.DayAuthorPromptRevision + "|" + lang}
+	fingerprint := ai.HashForGeneration("conclusion", identity)
 	if err := s.UpsertDailyInsightNarrativeSlot(ctx, DailyInsightNarrativeSlot{Date: c.Date, Lang: lang, Slot: slot,
 		MaterialInputHash: hash, ProviderFingerprint: fingerprint}); err != nil {
+		return true, err
+	}
+	if err := s.reopenDayCard(ctx, f, lang, hash, now); err != nil {
 		return true, err
 	}
 	// The claim is the single flight: it fails while another attempt runs, waits
@@ -325,40 +335,101 @@ func (s *DB) refreshConclusionWording(ctx context.Context, cfg AIConfig, lang, t
 	if err != nil || lease == "" {
 		return true, err
 	}
-	brief, _ := conclusion.BriefFor(f, lang, s.previousConclusionWording(ctx, f, lang))
 	status := AIGenerationStatus{Pipeline: "today", Date: c.Date, Lang: lang, Slot: slot, MaterialHash: hash, ProviderFingerprint: fingerprint,
 		State: DailyInsightStateGenerating, ReasonCode: "provider_started", Trigger: trigger, LastAttemptAt: &now}
 	s.observeAIGenerationStatus(ctx, status)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), dailyInsightGenerationDeadline)
 		defer cancel()
-		if err := s.wordConclusion(ctx, provider, active, brief, f, lang, hash, fingerprint, lease, status); err != nil {
+		if err := s.wordConclusion(ctx, provider, active, f, lang, now, hash, fingerprint, lease, status); err != nil {
 			log.Printf("day conclusion: wording deferred: error_type=%T", err)
 		}
 	}()
 	return true, nil
 }
 
-func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, brief conclusion.Brief, f conclusion.Facts,
-	lang, hash, fingerprint, lease string, status AIGenerationStatus) error {
+// dayCardCheck is how often a written card is compared with its day again.
+const dayCardCheck = 30 * time.Minute
+
+// reopenDayCard asks for a new card when the day has changed under a written one:
+// a workout came, energy ran out, the night arrived. The conclusion may stay the
+// same through all that. The old card stays on the screen until the new one is
+// ready; changed numbers alone do not reopen it.
+func (s *DB) reopenDayCard(ctx context.Context, f conclusion.Facts, lang, hash string, now time.Time) error {
+	var written string
+	err := s.pool.QueryRow(ctx, `select coalesce(narrative->>'meaning','') from daily_insight_narrative_slots
+		where date=$1 and lang=$2 and slot='overall' and generation_state='ready' and narrative_input_hash=$3`, f.Date, lang, hash).Scan(&written)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	key := f.Date + "|" + lang + "|" + hash
+	if at, ok := s.cardChecked.Load(lang); ok && at.(cardCheck).key == key && now.Sub(at.(cardCheck).at) < dayCardCheck {
+		return nil
+	}
+	_, meaning, _, err := s.dayCardInput(ctx, f, lang, now)
+	if errors.Is(err, ErrNoDayFacts) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.cardChecked.Store(lang, cardCheck{key, now})
+	if meaning == written {
+		return nil
+	}
+	_, err = s.pool.Exec(ctx, `update daily_insight_narrative_slots set generation_state='cold', lease_hash=null, lease_until=null, retry_after=null, updated_at=now()
+		where date=$1 and lang=$2 and slot='overall' and generation_state='ready' and narrative_input_hash=$3`, f.Date, lang, hash)
+	return err
+}
+
+type cardCheck struct {
+	key string
+	at  time.Time
+}
+
+// dayCardInput is what the author of the card sees, and the digest of its meaning;
+// ok is false when the day has no news.
+func (s *DB) dayCardInput(ctx context.Context, f conclusion.Facts, lang string, now time.Time) (dayfacts.Input, string, bool, error) {
+	m, err := s.DayFacts(ctx, now)
+	if err != nil {
+		return dayfacts.Input{}, "", false, err
+	}
+	m.Decision = dayfacts.Decision{Kind: f.Kind, Part: f.Part, Reasons: f.Reasons, Restrictions: f.Restrictions}
+	in, ok := dayInput(m, lang)
+	if !ok {
+		return in, "none", false, nil
+	}
+	return in, labDigest(in.Meaning()), true, nil
+}
+
+func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts,
+	lang string, asked time.Time, hash, fingerprint, lease string, status AIGenerationStatus) error {
 	const slot = health.DailyInsightNarrativeOverallSlot
 	callCtx, journal := s.journalContext(ctx, f.Date, lang, slot, "")
-	phrase, err := ai.PhraseConclusion(callCtx, provider, active, brief, lang)
+	wording, err := s.writeDayCard(callCtx, provider, active, f, lang, asked)
 	now := s.dailyInsightNow()
 	status.ReasonCode = "ready"
-	if errors.Is(err, ai.ErrConclusionNotWorded) {
+	if errors.Is(err, ai.ErrDayNotWritten) {
 		// Final for this material: the ready phrase stays and no call repeats.
-		phrase, err, status.ReasonCode = conclusion.Phrase{}, nil, "rejected"
+		wording.Title, wording.Text, wording.Action = "", "", ""
+		err, status.ReasonCode = nil, "rejected"
 	}
 	if err != nil {
 		status.State, status.ReasonCode = DailyInsightStateFailed, "provider_error"
+		if errors.Is(err, ErrNoDayFacts) {
+			status.ReasonCode = "facts_pending"
+		}
 		if _, failErr := s.FailDailyInsightNarrativeSlotGeneration(ctx, f.Date, lang, slot, hash, fingerprint, lease, now); failErr != nil {
 			return fmt.Errorf("record failure: %w", failErr)
 		}
 		s.observeAIGenerationStatus(ctx, status)
 		return err
 	}
-	raw, err := json.Marshal(conclusionWording{Version: conclusionWordingVersion, Restricted: brief.Restricted, Kind: f.Kind, Title: phrase.Title, Text: phrase.Text})
+	wording.Kind = f.Kind
+	raw, err := json.Marshal(wording)
 	if err != nil {
 		return err
 	}
@@ -372,17 +443,39 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 	return nil
 }
 
-// previousConclusionWording is the last card of the same kind from an earlier
-// day, so the new one is built differently.
-func (s *DB) previousConclusionWording(ctx context.Context, f conclusion.Facts, lang string) string {
-	var title, text string
-	err := s.pool.QueryRow(ctx, `select narrative->>'title', narrative->>'text' from daily_insight_narrative_slots
-		where lang=$1 and slot='overall' and date<$2 and narrative->>'version'=$3 and narrative->>'kind'=$4 and narrative->>'title'<>'' and not (narrative ? 'restricted')
-		order by date desc limit 1`, lang, f.Date, conclusionWordingVersion, f.Kind).Scan(&title, &text)
+// writeDayCard writes the card of the day from its facts and story, for the
+// conclusion the readers show. An empty card means the day has no news: the ready
+// phrase stays.
+func (s *DB) writeDayCard(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts, lang string, now time.Time) (conclusionWording, error) {
+	w := conclusionWording{Version: dayCardVersion}
+	in, meaning, ok, err := s.dayCardInput(ctx, f, lang, now)
 	if err != nil {
-		return ""
+		return w, err
 	}
-	return title + ". " + text
+	w.Meaning = meaning
+	if !ok {
+		return w, nil
+	}
+	if in.Said, err = s.dayCardsBefore(ctx, f.Date, lang); err != nil {
+		return w, err
+	}
+	res, err := ai.WriteDay(ctx, provider, active, in, lang)
+	if err != nil {
+		return w, err
+	}
+	w.Restricted, w.Title, w.Text, w.Action = in.Decision.Restricted, res.Card.Title, res.Card.Text, res.Card.Action
+	return w, nil
+}
+
+// dayCardsBefore are the last cards of the author, the newest first.
+func (s *DB) dayCardsBefore(ctx context.Context, date, lang string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `select date || ': ' || (narrative->>'title') || '. ' || (narrative->>'text') from daily_insight_narrative_slots
+		where lang=$1 and slot='overall' and date<$2 and narrative->>'version'=$3 and narrative->>'title'<>''
+		order by date desc limit $4`, lang, date, dayCardVersion, dayCardMemory)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // normCardDays is how long a moved norm stays on Today.

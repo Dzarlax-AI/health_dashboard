@@ -271,14 +271,14 @@ func TestPassiveEfficiency_Integration_NaiveBaselinesExist(t *testing.T) {
 // the §6.1 chip's `unknown` reason wiring works end-to-end on a real
 // schema:
 //
-//   1. When a baseline returns NULL because no trailing observations
-//      exist within the current epoch, `naive_baselines.reason` is
-//      `baseline_warmup`.
-//   2. When a baseline returns NULL because the trailing window
-//      straddles a source_epoch boundary, `reason` is
-//      `baseline_source_epoch_boundary`.
-//   3. When a baseline returns a value, `reason` is NULL (joint state
-//      invariant from SaveNaiveBaseline).
+//  1. When a baseline returns NULL because no trailing observations
+//     exist within the current epoch, `naive_baselines.reason` is
+//     `baseline_warmup`.
+//  2. When a baseline returns NULL because the trailing window
+//     straddles a source_epoch boundary, `reason` is
+//     `baseline_source_epoch_boundary`.
+//  3. When a baseline returns a value, `reason` is NULL (joint state
+//     invariant from SaveNaiveBaseline).
 //
 // The chip consumes `ewma_45d` for the deployable continuous layer,
 // so the assertions key off that row specifically.

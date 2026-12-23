@@ -40,6 +40,7 @@ import (
 )
 
 const acuteRiskFormulaVersion = 1
+
 // Feature version 2: z45 uses a prior-only baseline window (chip_feature_windows_v1).
 const acuteRiskFeatureVersion = 2
 

@@ -119,15 +119,13 @@ describe("Service AI", () => {
     expect(screen.queryByText(/not been tried live/)).toBeNull();
   });
 
-  it("names the model that writes the card and the profile overrides", async () => {
+  it("names the profile overrides", async () => {
     stubFetch({
       ...initial,
-      card_model: { provider: "openai", model: "letter-model", reasoning_effort: "medium" },
       profile_overrides: [{ profile: "maria", settings: ["provider", "api_key"] }, { profile: "offline", unavailable: true }],
     });
     render(<AdminAISettingsPanel locale="en" />);
-    expect(await screen.findByText(/written by OpenAI, model letter-model/)).toBeVisible();
-    expect(screen.getByText("maria").closest("li")).toHaveTextContent("maria: provider, API key");
+    expect((await screen.findByText("maria")).closest("li")).toHaveTextContent("maria: provider, API key");
     expect(screen.getByText("offline").closest("li")).toHaveTextContent("could not be read");
   });
 
@@ -187,22 +185,6 @@ describe("Service AI", () => {
     fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(make()).toHaveFocus();
-  });
-
-  it("says when the choice does not reach the main card", async () => {
-    stubFetch({
-      ...initial,
-      providers: providers.map((p) => (p.id === "openai" ? { ...p, card_model: "letter-model" } : p)),
-      card_model: { provider: "openai", model: "letter-model", reasoning_effort: "medium" },
-    });
-    render(<AdminAISettingsPanel locale="en" />);
-    const warning = await screen.findByText(/written by OpenAI, model letter-model/);
-    expect(warning).toHaveAttribute("role", "status");
-    expect(warning).toHaveTextContent(/does not affect it yet/);
-    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "newer" } });
-    expect(warning).toHaveTextContent(/does not affect it yet/);
-    await choose("Gemini");
-    expect(screen.getByText(/written by OpenAI/)).not.toHaveTextContent(/does not affect/);
   });
 
   it("shows a server failure in the reader's language with its code", async () => {
