@@ -196,8 +196,16 @@ func TestDayFactsAsOf(t *testing.T) {
 	at := func(hour int) time.Time { return day.Add(time.Duration(hour) * time.Hour) }
 	for n := range 29 {
 		date := day.AddDate(0, 0, -n).Format(isoDate)
+		night := map[bool]float64{true: 4.5, false: 7.5}[n == 0]
+		// The day also holds a two-hour nap, and the ring counts every night longer.
 		gridExec(t, db, `insert into grid_daily_nights (date, hr_baseline, hrv_baseline, resp_points, spo2_points, wrist_points, sleep_hours, rule_version, provisional, computed_at)
-			values ($1,'{}','{}','{}','{}','{}',$2,1,false,now())`, date, map[bool]float64{true: 4.5, false: 7.5}[n == 0])
+			values ($1,'{}','{}','{}','{}','{}',$2,1,false,now())`, date, night+2)
+		gridExec(t, db, `insert into grid_device_nights (date, channel, source, epoch, value, provisional, rule_version, computed_at) values
+			($1,'sleep','Watch','e',$2,false,1,now()), ($1,'sleep','Ring','e',$2::float8+1,false,1,now()),
+			($1,'hr','Watch','e',55,false,1,now()), ($1,'hr','Ring','e',62,false,1,now())`, date, night)
+		// The ring led every night but the last one.
+		gridExec(t, db, `insert into grid_lead_device (date, role, source, reason, auto_source, candidate_days, rule_version, computed_at)
+			values ($1,'night',$2,'auto',$2,0,1,now())`, date, map[bool]string{true: "Watch", false: "Ring"}[n == 0])
 		for h := range 24 {
 			steps := 400 * h
 			if n == 0 {
@@ -209,6 +217,8 @@ func TestDayFactsAsOf(t *testing.T) {
 			}
 			gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
 				values ($1,$2,$3,$4,$5,$6,now())`, date, h, day.AddDate(0, 0, -n).Add(time.Duration(h)*time.Hour), steps, energy, flags)
+			gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, source_mode, ingestion, rule_version, computed_at)
+				values ($1,$2,$3,100,'live','live',1,now())`, date, h, day.AddDate(0, 0, -n).Add(time.Duration(h)*time.Hour))
 		}
 	}
 	for h := 4; h < 24; h++ {
@@ -281,5 +291,39 @@ func TestDayFactsAsOf(t *testing.T) {
 		if _, _, ok, err := db.DayAuthorInput(ctx, at(hour), "ru"); ok || err != nil {
 			t.Errorf("hour %d: %v %v", hour, ok, err)
 		}
+	}
+
+	// One device: the watch's own nights are the norm, though the ring led them.
+	for _, f := range late.Facts {
+		if usual := map[string]float64{"sleep": 7.5, "night_hr": 55, "steps": 400 * 17}[f.Metric]; usual != 0 && f.Usual != usual {
+			t.Errorf("usual %s: %v, want %v", f.Metric, f.Usual, usual)
+		}
+	}
+	// A late sync: the last two hours have no measurement and carry a flat sum. The
+	// day is compared with the same earlier hour of the others.
+	gridExec(t, db, `delete from grid_hourly_measured where date=$1 and local_hour in (16,17)`, factsDay)
+	for _, f := range read(18).Facts {
+		if f.Metric == "steps" && (f.Value != 1500 || f.Usual != 400*15) {
+			t.Errorf("late sync: steps %v against %v", f.Value, f.Usual)
+		}
+	}
+	gridExec(t, db, `delete from grid_hourly_measured where date=$1 and local_hour = 15`, factsDay)
+	if f := read(18); steps(f) != -1 || value(f, "energy") != -1 || value(f, "sleep") != 4.5 {
+		t.Errorf("three silent hours: %+v", f.Facts)
+	}
+	// A night under three hours is not a claim about sleep.
+	gridExec(t, db, `update grid_device_nights set value=2.5 where date=$1 and channel='sleep' and source='Watch'`, factsDay)
+	if v := value(read(18), "sleep"); v == 2.5 {
+		t.Error("a stub of a night became a fact")
+	}
+	// Now: the running hour has no mark of sleep, the last finished one does.
+	db.dailyInsightNowFn = func() time.Time { return at(9).Add(20 * time.Minute) }
+	gridExec(t, db, `update grid_hourly_composites set flags='{}' where date=$1 and local_hour=9`, factsDay)
+	if _, err := db.DayFacts(ctx, at(9).Add(20*time.Minute)); !errors.Is(err, ErrNoDayFacts) {
+		t.Errorf("live call before waking: %v", err)
+	}
+	gridExec(t, db, `delete from grid_hourly_composites where date=$1 and local_hour between 6 and 8`, factsDay)
+	if _, err := db.DayFacts(ctx, at(9).Add(20*time.Minute)); !errors.Is(err, ErrNoDayFacts) {
+		t.Errorf("no recent hour: %v", err)
 	}
 }
