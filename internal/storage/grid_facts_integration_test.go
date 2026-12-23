@@ -1,0 +1,279 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/dayfacts"
+)
+
+const factsDay = "2026-06-30"
+
+// factsCase is one asked hour: past[metric][n] is the value n days before (a
+// missing day is absent), today[metric] the value of the day.
+type factsCase struct {
+	hour    int
+	partial bool
+	today   map[string]float64
+	past    map[string]map[int]float64
+}
+
+var factsUsual = map[string]float64{"sleep": 7.5, "recovery": 70, "night_hr": 55, "night_hrv": 45, "steps": 8000, "load": 60, "energy": 60}
+
+// factsNoise alternates around the usual value.
+var factsNoise = map[string]float64{"sleep": .3, "recovery": 4, "night_hr": 1, "night_hrv": 2, "steps": 500, "load": 5, "energy": 4}
+
+func ordinaryFacts(days int) factsCase {
+	c := factsCase{hour: 20, today: map[string]float64{}, past: map[string]map[int]float64{}}
+	for m, usual := range factsUsual {
+		c.today[m] = usual
+		c.past[m] = map[int]float64{}
+		for n := 1; n <= days; n++ {
+			c.past[m][n] = usual + factsNoise[m]*float64(n%3-1)
+		}
+	}
+	return c
+}
+
+func (c factsCase) rank(t *testing.T, db *DB) map[string]dayfacts.Fact {
+	t.Helper()
+	day, _ := time.Parse(isoDate, factsDay)
+	var rows []string
+	for m, v := range c.today {
+		rows = append(rows, fmt.Sprintf("('%s','%s',%g::float8)", m, factsDay, v))
+	}
+	for m, past := range c.past {
+		for n, v := range past {
+			rows = append(rows, fmt.Sprintf("('%s','%s',%g::float8)", m, day.AddDate(0, 0, -n).Format(isoDate), v))
+		}
+	}
+	sql := dbtmetrics.DayFactsSQL(fmt.Sprintf("(select '%s' as date, %d as hour, %t as night_partial)", factsDay, c.hour, c.partial),
+		"(select * from (values "+strings.Join(rows, ",")+") v(metric, date, value))")
+	res, err := db.pool.Query(context.Background(), `select metric, value, usual, worse, days_highest, days_lowest,
+		coalesce(held,''), importance, notable from (`+sql+`) f`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Close()
+	out := map[string]dayfacts.Fact{}
+	for res.Next() {
+		var f dayfacts.Fact
+		if err := res.Scan(&f.Metric, &f.Value, &f.Usual, &f.Worse, &f.DaysHighest, &f.DaysLowest, &f.Held, &f.Importance, &f.Notable); err != nil {
+			t.Fatal(err)
+		}
+		out[f.Metric] = f
+	}
+	if err := res.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func notableFacts(facts map[string]dayfacts.Fact) []string {
+	var out []string
+	for m, f := range facts {
+		if f.Notable {
+			out = append(out, m)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestDayFactsRanking(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	run := func(change func(*factsCase)) map[string]dayfacts.Fact {
+		t.Helper()
+		c := ordinaryFacts(60)
+		change(&c)
+		return c.rank(t, db)
+	}
+	if f := run(func(*factsCase) {}); len(f) != 7 || len(notableFacts(f)) != 0 {
+		t.Errorf("ordinary day: %d rows, notable %v", len(f), notableFacts(f))
+	}
+	if f := run(func(c *factsCase) { c.today["sleep"] = 4.5 })["sleep"]; !f.Notable || !f.Worse || f.DaysLowest == nil || *f.DaysLowest != 60 {
+		t.Errorf("short night: %+v", f)
+	}
+	if f := run(func(c *factsCase) { c.today["night_hr"] = 49 })["night_hr"]; !f.Notable || f.Worse || f.DaysLowest == nil || *f.DaysLowest != 60 {
+		t.Errorf("lowest pulse: %+v", f)
+	}
+	if f := run(func(c *factsCase) { c.today["night_hrv"] = 34 }); f["night_hrv"].Held != "single_sign" || f["night_hrv"].Notable {
+		t.Errorf("one odd night: %+v", f["night_hrv"])
+	}
+	two := run(func(c *factsCase) { c.today["night_hrv"], c.today["night_hr"] = 34, 62 })
+	if two["night_hrv"].Held != "" || !two["night_hrv"].Notable || !two["night_hr"].Notable {
+		t.Errorf("two signs: %+v %+v", two["night_hrv"], two["night_hr"])
+	}
+	if f := run(func(c *factsCase) { c.partial, c.today["sleep"] = true, 3 })["sleep"]; f.Held != "night_partial" || f.Importance != 0 || f.Notable {
+		t.Errorf("partial night: %+v", f)
+	}
+	few := func(hour int) dayfacts.Fact {
+		return run(func(c *factsCase) { c.hour, c.today["steps"] = hour, 1500 })["steps"]
+	}
+	if f := few(14); f.Held != "day_goes_on" || f.Importance != 0 {
+		t.Errorf("steps at 14: %+v", f)
+	}
+	if f := few(20); f.Held != "" || !f.Notable {
+		t.Errorf("steps at 20: %+v", f)
+	}
+	half := run(func(c *factsCase) { c.today["steps"], c.today["load"] = 4000, 30 })
+	alone := run(func(c *factsCase) { c.today["steps"] = 4000 })["steps"].Importance
+	other := run(func(c *factsCase) { c.today["load"] = 30 })["load"].Importance
+	first, second := max(half["steps"].Importance, half["load"].Importance), min(half["steps"].Importance, half["load"].Importance)
+	if first != max(alone, other) || second != min(alone, other)/2 {
+		t.Errorf("steps and load: %v %v, alone %v %v", first, second, alone, other)
+	}
+	short := ordinaryFacts(13)
+	short.today["sleep"] = 3
+	if f := short.rank(t, db); len(f) != 0 {
+		t.Errorf("13 days of history: %v", f)
+	}
+	sparse := run(func(c *factsCase) {
+		c.today["night_hr"] = 49
+		for n := 29; n <= 60; n++ {
+			if n%4 != 0 {
+				delete(c.past["night_hr"], n)
+			}
+		}
+	})["night_hr"]
+	if sparse.DaysLowest != nil && *sparse.DaysLowest >= 60 {
+		t.Errorf("sparse history claims %d days", *sparse.DaysLowest)
+	}
+}
+
+// Missing days must not make an ordinary day look worse. Ordinary here: every
+// past value is within the smallest noticeable difference of the usual one and
+// today is half of it on the worse side. With a much wider history the median of
+// the remaining days can move enough to change the finding, in either direction.
+func TestDayFactsThinning(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	noticeable := map[string]float64{"sleep": .5, "recovery": 8, "night_hr": 3, "night_hrv": 6, "steps": 1500, "load": 20, "energy": 10}
+	for seed := range uint64(40) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		c := ordinaryFacts(60)
+		for m, past := range c.past {
+			for n := 1; n <= 60; n++ {
+				past[n] = factsUsual[m] + noticeable[m]*(r.Float64()-.5)
+			}
+			c.today[m] = factsUsual[m] - noticeable[m]/2
+			if m == "night_hr" {
+				c.today[m] = factsUsual[m] + noticeable[m]/2
+			}
+		}
+		if got := notableFacts(c.rank(t, db)); len(got) != 0 {
+			t.Fatalf("seed %d: the full history is not ordinary: %v", seed, got)
+		}
+		for _, past := range c.past {
+			for n := 1; n <= 60; n++ {
+				if r.IntN(3) == 0 {
+					delete(past, n)
+				}
+			}
+		}
+		for m, f := range c.rank(t, db) {
+			if f.Notable && f.Worse {
+				t.Errorf("seed %d: thinning made %s news: %+v", seed, m, f)
+			}
+		}
+	}
+}
+
+// Everything DayFacts returns is what was known at the asked moment.
+func TestDayFactsAsOf(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	day, _ := time.ParseInLocation(isoDate, factsDay, db.reportTZLocationContext(ctx))
+	at := func(hour int) time.Time { return day.Add(time.Duration(hour) * time.Hour) }
+	for n := range 29 {
+		date := day.AddDate(0, 0, -n).Format(isoDate)
+		gridExec(t, db, `insert into grid_daily_nights (date, hr_baseline, hrv_baseline, resp_points, spo2_points, wrist_points, sleep_hours, rule_version, provisional, computed_at)
+			values ($1,'{}','{}','{}','{}','{}',$2,1,false,now())`, date, map[bool]float64{true: 4.5, false: 7.5}[n == 0])
+		for h := range 24 {
+			steps := 400 * h
+			if n == 0 {
+				steps = 100 * h
+			}
+			energy, flags := 80, []string{}
+			if n == 0 && h < 12 {
+				energy, flags = 5, []string{"sleep_pending"}
+			}
+			gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, steps_so_far, energy_bank, flags, computed_at)
+				values ($1,$2,$3,$4,$5,$6,now())`, date, h, day.AddDate(0, 0, -n).Add(time.Duration(h)*time.Hour), steps, energy, flags)
+		}
+	}
+	for h := 4; h < 24; h++ {
+		kind := "room"
+		if h == 22 {
+			kind = "pause"
+		}
+		gridExec(t, db, `insert into grid_hourly_conclusions (date, local_hour, kind, part, reasons, night_partial, has_data, rule_version, computed_at)
+			values ($1,$2,$3,'day','{}',false,true,1,now())`, factsDay, h, kind)
+	}
+	gridExec(t, db, `insert into subjective_checkins (date, source, status, answer, prompted_at, answered_at, expires_at)
+		values ($1,'inbox','answered','sick',$2,$3,$4), ($5,'inbox','answered','great',$6,$6,$4)`,
+		factsDay, at(8), at(15), at(23), subtractDays(factsDay, 1), at(-16))
+	gridExec(t, db, `insert into workouts (external_id, name, start_time, end_time, duration_sec, avg_hr_bpm) values
+		('a','Tennis',$1,$2,5400,140)`, at(14), at(16))
+	gridExec(t, db, `insert into person_facts (kind, code, status, source, created_at, starts_on, ended_at) values
+		('restriction','leg','forgotten','web',$1,$3,$2), ('restriction','back','active','web',$2,$3,null)`, at(7), at(15), factsDay)
+
+	read := func(hour int) dayfacts.Material {
+		t.Helper()
+		m, err := db.DayFacts(ctx, at(hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	value := func(m dayfacts.Material, metric string) float64 {
+		for _, f := range m.Facts {
+			if f.Metric == metric {
+				return f.Value
+			}
+		}
+		return -1
+	}
+	steps := func(m dayfacts.Material) float64 { return value(m, "steps") }
+	early, late := read(12), read(18)
+	if steps(early) != 1100 || steps(late) != 1700 {
+		t.Errorf("steps: %v then %v", steps(early), steps(late))
+	}
+	if value(early, "energy") != -1 || value(late, "energy") != 80 {
+		t.Errorf("energy before waking is last evening's: %v then %v", value(early, "energy"), value(late, "energy"))
+	}
+	if !early.Hindsight || len(early.Answers) != 1 || early.Answers[0].Answer != "great" {
+		t.Errorf("answers at noon: %+v hindsight=%v", early.Answers, early.Hindsight)
+	}
+	if late.Hindsight || len(late.Answers) != 2 || late.Answers[0].Answer != "sick" {
+		t.Errorf("answers at six: %+v hindsight=%v", late.Answers, late.Hindsight)
+	}
+	gridExec(t, db, `update subjective_checkins set answer='meh' where date=$1`, factsDay)
+	if !read(12).Hindsight {
+		t.Error("a later so-so answer is hindsight too")
+	}
+	if len(early.Workouts) != 0 || len(late.Workouts) != 1 {
+		t.Errorf("workouts: %v then %v", early.Workouts, late.Workouts)
+	}
+	if !slices.Equal(early.Decision.Restrictions, []string{"leg"}) || !slices.Equal(late.Decision.Restrictions, []string{"back"}) {
+		t.Errorf("restrictions: %v then %v", early.Decision.Restrictions, late.Decision.Restrictions)
+	}
+
+	in, m, ok, err := db.DayAuthorInput(ctx, at(20), "ru")
+	if err != nil || !ok || in.Main == nil || in.Main.ID != "sleep" || m.Date != factsDay || !in.Decision.Restricted || in.Workouts[0].Name != "Теннис" {
+		t.Errorf("author input: %v %v %+v", ok, err, in)
+	}
+	for _, hour := range []int{3, 23} { // no conclusion yet; a kind with its ready phrase
+		if _, _, ok, err := db.DayAuthorInput(ctx, at(hour), "ru"); ok || err != nil {
+			t.Errorf("hour %d: %v %v", hour, ok, err)
+		}
+	}
+}

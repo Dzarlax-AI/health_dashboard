@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/conclusion"
 	"health-receiver/internal/dayfacts"
 )
 
@@ -35,8 +36,14 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if hour < dayFactsFirstHour {
 		return m, ErrNoDayFacts
 	}
+	// The running hour is known only now. For a past moment its row already holds
+	// what came later in that hour, so the last finished one is read.
+	row := hour
+	if time.Since(at) >= time.Hour {
+		row = max(hour-1, dayFactsFirstHour)
+	}
 	err := s.pool.QueryRow(ctx, `select kind, part, reasons, night_partial from grid_hourly_conclusions
-		where date = $1 and local_hour = $2 and has_data`, date, hour).
+		where date = $1 and local_hour = $2 and has_data`, date, row).
 		Scan(&m.Decision.Kind, &m.Decision.Part, &m.Decision.Reasons, &m.NightPartial)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNoDayFacts
@@ -86,14 +93,15 @@ func (s *DB) rankedFacts(ctx context.Context, date string, hour int, partial boo
 	window := "date between " + sqlTextLiteral(subtractDays(date, dayFactsWindowDays)) + " and " + sqlTextLiteral(date)
 	asked := fmt.Sprintf("(select %s as date, %d as hour, %t as night_partial)", sqlTextLiteral(date), hour, partial)
 	// A running hour is not finished, so every date is read at the last full one,
-	// at most three hours old, like the conclusion.
+	// at most three hours old, like the conclusion. Until the person wakes the
+	// bank still shows last evening (sleep_pending), which is not today's energy.
 	series := fmt.Sprintf(`(select 'sleep' as metric, date, sleep_hours::float8 as value from grid_daily_nights where %[1]s
 		union all select 'recovery', date, display_score::float8 from grid_daily_readiness where %[1]s
 		union all select 'night_hr', date, night_hr::float8 from grid_daily_readiness where %[1]s
 		union all select 'night_hrv', date, night_hrv::float8 from grid_daily_readiness where %[1]s
 		union all select * from (select distinct on (x.metric, c.date) x.metric, c.date, x.value
 			from grid_hourly_composites c cross join lateral (values
-				('steps', c.steps_so_far::float8), ('load', c.load_pct::float8), ('energy', c.energy_bank::float8)) x(metric, value)
+				('steps', c.steps_so_far::float8), ('load', c.load_pct::float8), ('energy', case when 'sleep_pending' <> all(c.flags) then c.energy_bank::float8 end)) x(metric, value)
 			where c.%[1]s and c.local_hour between %[2]d and %[3]d and x.value is not null
 			order by x.metric, c.date, c.local_hour desc) h)`, window, hour-3, hour-1)
 	rows, err := s.pool.Query(ctx, `select metric, value, usual, norm_days, worse, days_highest, days_lowest,
@@ -128,4 +136,31 @@ func (s *DB) workoutsBefore(ctx context.Context, date string, at time.Time) ([]d
 		return w, r.Scan(&w.Name, &w.Minutes, &w.HR, &w.KM, &w.UsualMinutes, &w.UsualHR)
 	})
 	return slices.Clip(list), err
+}
+
+// DayAuthorInput is what the author of the day's card sees at the moment at,
+// with the material it was built from. ok is false when there is nothing to
+// write: no conclusion yet, a conclusion that keeps its ready phrase (pause,
+// unwell, learning) or nothing that stands out.
+func (s *DB) DayAuthorInput(ctx context.Context, at time.Time, lang string) (dayfacts.Input, dayfacts.Material, bool, error) {
+	m, err := s.DayFacts(ctx, at)
+	if errors.Is(err, ErrNoDayFacts) {
+		return dayfacts.Input{}, m, false, nil
+	}
+	if err != nil {
+		return dayfacts.Input{}, m, false, err
+	}
+	brief, ok := conclusion.BriefFor(conclusion.Facts{Date: m.Date, Kind: m.Decision.Kind, Part: m.Decision.Part,
+		Reasons: m.Decision.Reasons, Restrictions: m.Decision.Restrictions}, lang, "")
+	if !ok {
+		return dayfacts.Input{}, m, false, nil
+	}
+	i := map[string]int{"ru": 1, "sr": 2}[lang]
+	in, ok := dayfacts.Build(m, brief, lang, func(name string) string {
+		if label, known := workoutLabels[name]; known {
+			return label[i]
+		}
+		return [3]string{"Workout", "Тренировка", "Trening"}[i]
+	})
+	return in, m, ok, nil
 }

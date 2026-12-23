@@ -16,7 +16,8 @@
 --  * nothing for a difference a person would not notice, for a partial night,
 --    and for a small number while the day still goes on (before low_from);
 --  * a worse night vital that no other sign of the same night confirms counts
---    for little (held = 'single_sign'): one odd night is not news;
+--    for little (held = 'single_sign'), never enough to be notable: one odd night
+--    is not news;
 --  * steps and load describe the same movement: the second one counts half.
 -- week_importance ranks the shift of the week the same way, for ordinary days.
 with params as (
@@ -76,7 +77,7 @@ with params as (
 ), scored as (
     select h.*, case when abs(h.value - h.usual) < h.min_delta or h.held in ('night_partial','day_goes_on') then 0
         else (least(abs(h.dev), 4) + case when r.days >= p.rare_days then 1.5 when r.days >= p.seldom_days then 0.75 else 0 end)
-             * case when h.held = 'single_sign' then 0.4 else 1 end end as raw,
+             * case when h.held = 'single_sign' then 0.3 else 1 end end as raw,
         case when abs(h.week - h.week_before) < h.min_delta / 2 then 0
              else 0.6 * least(abs(h.week - h.week_before) / (h.spread * sqrt(2.0/7)), 4) end as week_raw
     from held h cross join params p
