@@ -3,6 +3,9 @@ package storage
 import (
 	"math"
 	"testing"
+	"time"
+
+	"health-receiver/internal/health"
 )
 
 // The sleep of a day comes from the one device its night is read from: the night as
@@ -200,6 +203,17 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	nights, err := db.ListCompletedNightSleep(ctx, today, today)
 	if err != nil || len(nights) != 1 || nights[0].InputHash != night.InputHash || nights[0].SourceEpoch != "watch-epoch" || !nights[0].IsDefinitiveClaimEligible() {
 		t.Fatalf("listed night: %+v %v", nights, err)
+	}
+	// The phases of the night are found under the identity the readers share.
+	gridExec(t, db, `delete from metric_points where source='Watch'`)
+	gridExec(t, db, `insert into health_records(payload) values('{}')`)
+	gridExec(t, db, `insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select m, $1||' '||at||' +0000', 'Watch', 'hr', h, 'live', 'ok', (select min(id) from health_records)
+		from (values ('sleep_deep','00:00:01',1.0),('sleep_core','01:00:01',3.0),('sleep_rem','04:00:01',2.0)) v(m,at,h)`, today)
+	total, deep, core, rem := 360, 60, 180, 120
+	sleep.Episode = &health.MorningSleepEpisode{AsleepMinutes: total, DeepMinutes: &deep, CoreMinutes: &core, REMMinutes: &rem}
+	if phase, err := db.computeSleepPhase(ctx, sleep, time.UTC); err != nil || phase == nil || phase.ID == "" {
+		t.Fatalf("sleep phases of the night: %+v %v", phase, err)
 	}
 	// Under a minute apart on the same device: the screen's hours, the sent identity.
 	gridExec(t, db, `update grid_sleep_days set source='Ring', night_hours=9.002 where date=$1`, today)

@@ -166,7 +166,7 @@ func (s *DB) computeSleepPhase(ctx context.Context, night health.MorningReportSl
 	if err != nil {
 		return nil, err
 	}
-	err = s.pool.QueryRow(ctx, dbtmetrics.InsightSleepStagesSQL, night.Date, night.InputHash, string(episode), subtractDays(night.Date, 30), loc.String(), metrics, starts, hours).Scan(&out.ID, &out.Statement, &out.Gap)
+	err = s.pool.QueryRow(ctx, dbtmetrics.InsightSleepStagesSQL(leadNightsSQL("$4::text", "$1::text")), night.Date, night.InputHash, string(episode), subtractDays(night.Date, 30), loc.String(), metrics, starts, hours).Scan(&out.ID, &out.Statement, &out.Gap)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
