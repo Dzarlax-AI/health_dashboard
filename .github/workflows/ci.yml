@@ -50,6 +50,7 @@ jobs:
       web_tests: ${{ steps.classify.outputs.web_tests }}
       web_visual: ${{ steps.classify.outputs.web_visual }}
       insight_light: ${{ steps.classify.outputs.insight_light }}
+      insight_db: ${{ steps.classify.outputs.insight_db }}
       storage_shards: ${{ steps.classify.outputs.storage_shards }}
       main_suites: ${{ steps.classify.outputs.main_suites }}
       tree: ${{ steps.classify.outputs.tree }}
@@ -114,7 +115,9 @@ jobs:
   # Insight light (insight_light=true, scripts/insight-light-paths.sh): every
   # Go path is insight wording, prompts, presentation or screens. The pull
   # request runs the insight DB lane instead of the four DB lanes and the
-  # storage shards. main runs build, the DB lanes and the shards before it
+  # storage shards. A change that reaches the storage tests only through files
+  # of AI texts (insight_db=true) runs that lane in place of the shards and
+  # keeps the four DB lanes. main runs build, the DB lanes and the shards before it
   # publishes whenever its release diff may hold a light change
   # (light_present: a light path, or an unknown diff base), so a light change
   # still passes every suite once, even released together with others. It skips
@@ -328,13 +331,14 @@ jobs:
         if: ${{ matrix.lane == 'flows' }}
         run: make test-db-energy
 
-  # Pull requests whose Go paths are all insight light: the DB tests such a
-  # change can reach (make test-db-insight-light), in place of the four DB
-  # lanes and the storage shards. main reruns those before it publishes.
+  # The DB tests an insight or AI text change can reach (make
+  # test-db-insight-light): in place of the four DB lanes and the storage
+  # shards when every Go path is insight light, in place of the shards alone
+  # when other files change too. main reruns those before it publishes.
   insight-db-tests:
     name: Insight DB Tests
     needs: [classify-image-changes]
-    if: ${{ github.event_name == 'pull_request' && needs.classify-image-changes.outputs.insight_light == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.classify-image-changes.outputs.insight_db == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -1235,6 +1239,7 @@ jobs:
           GO_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.go_tests }}
           WEB_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.web_tests }}
           INSIGHT_LIGHT: ${{ needs.classify-image-changes.outputs.insight_light }}
+          INSIGHT_DB: ${{ needs.classify-image-changes.outputs.insight_db }}
           MAIN_SUITES: ${{ needs.classify-image-changes.outputs.main_suites }}
           STORAGE_SHARDS_REQUIRED: ${{ needs.classify-image-changes.outputs.storage_shards }}
           INSIGHT_DB_RESULT: ${{ needs.insight-db-tests.result }}
@@ -1287,7 +1292,11 @@ jobs:
             else
               expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
               expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$STORAGE_SHARDS_REQUIRED")"
-              expect insight-db-tests "$INSIGHT_DB_RESULT" skipped
+              if test "$EVENT_NAME" = pull_request && test "$INSIGHT_DB" = true; then
+                expect insight-db-tests "$INSIGHT_DB_RESULT" success
+              else
+                expect insight-db-tests "$INSIGHT_DB_RESULT" skipped
+              fi
             fi
             expect web "$WEB_RESULT" "$(required "$WEB_TESTS_REQUIRED")"
             expect worker-tests "$DBT_WORKER_TESTS_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
