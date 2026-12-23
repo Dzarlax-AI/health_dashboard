@@ -403,6 +403,9 @@
                 "api_key_placeholder": {
                   "type": "string"
                 },
+                "card_model": {
+                  "type": "string"
+                },
                 "checked": {
                   "type": "boolean"
                 },

@@ -12,7 +12,11 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	sdk "github.com/Dzarlax-AI/go-ai"
 
 	"health-receiver/internal/accessauth"
 	"health-receiver/internal/ai"
@@ -22,14 +26,26 @@ import (
 )
 
 type fakeAIStore struct {
+	mu     sync.Mutex
 	values map[string]string
 	err    error
+	// afterLoad runs once, between the next load and its caller.
+	afterLoad func()
 }
 
 func (s *fakeAIStore) LoadAllGlobalSettings(context.Context) (map[string]string, error) {
-	return maps.Clone(s.values), s.err
+	s.mu.Lock()
+	out, err, hook := maps.Clone(s.values), s.err, s.afterLoad
+	s.afterLoad = nil
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return out, err
 }
 func (s *fakeAIStore) SaveGlobalSettings(_ context.Context, kv map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	maps.Copy(s.values, kv)
 	return nil
 }
@@ -37,13 +53,13 @@ func (s *fakeAIStore) SaveGlobalSettings(_ context.Context, kv map[string]string
 type fakeAIProvider struct {
 	ai.Provider // the real descriptor
 	answer      *string
-	err         error
+	err         *error
 	keys        *[]string
 }
 
 func (p fakeAIProvider) Generate(_ context.Context, c ai.ProviderConfig, _ ai.GenerationRequest) (ai.GenerationResult, error) {
 	*p.keys = append(*p.keys, c.APIKey)
-	return ai.GenerationResult{Text: *p.answer, InputTokens: 10, OutputTokens: 5}, p.err
+	return ai.GenerationResult{Text: *p.answer, InputTokens: 10, OutputTokens: 5}, *p.err
 }
 func (p fakeAIProvider) ListModels(context.Context, string) ([]ai.Model, error) {
 	return []ai.Model{{ID: "gpt-6-luna"}, {ID: "tts-1"}, {ID: "gpt-image-configured"}}, nil
@@ -53,6 +69,7 @@ type aiAdmin struct {
 	h      *Handler
 	store  *fakeAIStore
 	answer string
+	fail   error
 	keys   []string
 }
 
@@ -68,7 +85,7 @@ func newAIAdmin(t *testing.T) *aiAdmin {
 		if err != nil {
 			return nil, err
 		}
-		return fakeAIProvider{Provider: real, answer: &a.answer, keys: &a.keys}, nil
+		return fakeAIProvider{Provider: real, answer: &a.answer, err: &a.fail, keys: &a.keys}, nil
 	}
 	return a
 }
@@ -200,7 +217,7 @@ func TestAdminAIProviderChangeNeedsCheckAndConfirmation(t *testing.T) {
 		t.Fatalf("confirmed: %d", status)
 	}
 	// Clearing a key may not be used to switch company silently.
-	if status, code := a.save(t, adminAISettingsRequest{Provider: "openai", Model: "gpt-6-luna", ClearAPIKey: true, MaxOutputTokens: 5000}); status != http.StatusConflict || code != aiProviderConfirmationCode {
+	if status, code := a.save(t, adminAISettingsRequest{Provider: "openai", Model: "gpt-6-luna", ClearAPIKey: true, MaxOutputTokens: 5000, ConfirmProviderChange: true}); status != http.StatusConflict || code != aiCheckRequiredCode {
 		t.Fatalf("clear and switch: %d %s", status, code)
 	}
 }
@@ -337,6 +354,12 @@ func TestAdminAIModelsKeepsConfiguredModel(t *testing.T) {
 	}
 }
 
+func sdkStatus(status int) error {
+	err := sdk.NewError("openai", "http", nil)
+	err.StatusCode = status
+	return err
+}
+
 type unusedAccessVerifier struct{}
 
 func (unusedAccessVerifier) Verify(context.Context, string) (*accessauth.Identity, error) {
@@ -357,5 +380,105 @@ func TestAdminAICheckDeniesNonAdmin(t *testing.T) {
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden || len(a.keys) != 0 {
 		t.Fatalf("status %d", w.Code)
+	}
+}
+
+// An unchanged save that read the settings before a confirmed switch must not
+// write the old company back after it.
+func TestAdminAISaveIsSerialised(t *testing.T) {
+	a := newAIAdmin(t)
+	a.check(t, clientapi.AdminAICheckRequest{Provider: "xai", Model: "grok-test", APIKey: "typed-secret"})
+	loaded, switched := make(chan struct{}), make(chan struct{})
+	a.store.afterLoad = func() {
+		close(loaded)
+		select {
+		case <-switched:
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	post := func(req adminAISettingsRequest) {
+		raw, _ := json.Marshal(req)
+		a.h.adminAISettings(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw)))
+	}
+	stale := make(chan struct{})
+	go func() {
+		defer close(stale)
+		post(activeSave())
+	}()
+	<-loaded
+	go func() {
+		defer close(switched)
+		post(adminAISettingsRequest{Provider: "xai", Model: "grok-test", APIKey: "typed-secret", ReasoningEffort: "default", MaxOutputTokens: 5000, ConfirmProviderChange: true})
+	}()
+	<-stale
+	<-switched
+	if got := a.store.values["ai_provider"]; got != "xai" {
+		t.Fatalf("active provider %q: the stale save undid the switch", got)
+	}
+}
+
+func TestAdminAIClearingKeyKeepsTheGate(t *testing.T) {
+	for name, change := range map[string]func(*adminAISettingsRequest){
+		"model":  func(r *adminAISettingsRequest) { r.Model = "gpt-6.2-sol" },
+		"effort": func(r *adminAISettingsRequest) { r.ReasoningEffort = "high" },
+		"switch": func(r *adminAISettingsRequest) {
+			r.Provider, r.Model, r.ReasoningEffort, r.ConfirmProviderChange = "xai", "grok-test", "default", true
+		},
+	} {
+		a := newAIAdmin(t)
+		req := activeSave()
+		req.ClearAPIKey = true
+		change(&req)
+		if status, code := a.save(t, req); status != http.StatusConflict || code != aiCheckRequiredCode {
+			t.Errorf("%s: %d %s", name, status, code)
+		}
+		if a.store.values["openai_api_key"] != "stored-secret" || a.store.values["ai_provider"] != "openai" {
+			t.Errorf("%s: a refused save wrote settings", name)
+		}
+	}
+}
+
+func TestAdminAIFailedCheckRevokesReceipt(t *testing.T) {
+	choice := clientapi.AdminAICheckRequest{Provider: "openai", Model: "gpt-6.1-terra", ReasoningEffort: "low"}
+	for _, tc := range []struct {
+		name, answer string
+		err          error
+		other        string
+		kept         bool
+	}{
+		{name: "bad answer", answer: "nonsense", kept: false},
+		{name: "refused", err: ai.ErrRefused, kept: false},
+		{name: "timeout", err: context.DeadlineExceeded, kept: true},
+		{name: "unavailable", err: errors.New("down"), kept: true},
+		{name: "rate limited", err: sdkStatus(429), kept: true},
+		{name: "other model", answer: "nonsense", other: "gpt-6-luna", kept: true},
+	} {
+		a := newAIAdmin(t)
+		a.check(t, choice)
+		a.answer, a.fail = tc.answer, tc.err
+		second := choice
+		if tc.other != "" {
+			second.Model = tc.other
+		}
+		if a.check(t, second).OK {
+			t.Fatalf("%s: passed", tc.name)
+		}
+		_, kept := aiCheckReceipts(a.store.values[aiModelCheckKey])["openai"]
+		if kept != tc.kept {
+			t.Errorf("%s: receipt kept=%v, want %v", tc.name, kept, tc.kept)
+		}
+	}
+}
+
+func TestAdminAISettingsReportsFixedCardModels(t *testing.T) {
+	a := newAIAdmin(t)
+	for _, p := range a.settings(t).Providers {
+		want := ""
+		if p.ID == "openai" {
+			_, want, _, _ = storage.CardModel(storage.AIConfig{Provider: "openai", Providers: map[string]storage.AIProviderSettings{"openai": {APIKey: "k", Model: "any"}}})
+		}
+		if p.CardModel != want {
+			t.Errorf("%s: fixed card model %q, want %q", p.ID, p.CardModel, want)
+		}
 	}
 }

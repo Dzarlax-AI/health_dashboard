@@ -48,6 +48,9 @@ const OVERRIDES: Record<string, PageMessageKey> = {
   reasoning_effort: "adminAiSetReasoning",
 };
 
+// These failures say nothing about the choice, and the server keeps its receipt.
+const PASSING_FAILURES = new Set(["timeout", "rate_limited", "unavailable"]);
+
 const effortLabel = (locale: Locale, effort: string) =>
   EFFORTS[effort] ? tp(locale, EFFORTS[effort]) : effort;
 
@@ -82,8 +85,10 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   const [search, setSearch] = useState("");
   const [loadingModels, setLoadingModels] = useState(false);
   const [checking, setChecking] = useState(false);
-  // The result of checking exactly what the form shows; any edit drops it.
+  // The latest check of exactly what the form shows, and whether that choice
+  // has passed one; any edit drops both.
   const [check, setCheck] = useState<AICheckResponse | null>(null);
+  const [passed, setPassed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -91,11 +96,14 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   const pendingModels = useRef<AbortController | null>(null);
   const pendingCheck = useRef<AbortController | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
 
   const resetCheck = useCallback(() => {
     pendingCheck.current?.abort();
     setChecking(false);
     setCheck(null);
+    setPassed(false);
     setConfirming(false);
   }, []);
   const resetModels = useCallback(() => {
@@ -120,10 +128,13 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
     [resetCheck, resetModels],
   );
 
+  // Server messages are English and technical: show our text and the code.
   const failure = useCallback(
-    (error: unknown): Notice => ({
+    (error: unknown, key: PageMessageKey = "adminAiServerError"): Notice => ({
       tone: "danger",
-      text: error instanceof Error ? error.message : tp(locale, "errorGeneric"),
+      text: error instanceof ClientApiError
+        ? tp(locale, key, { code: error.code ?? error.status })
+        : tp(locale, "errorGeneric"),
     }),
     [locale],
   );
@@ -156,6 +167,10 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     if (confirming) confirmRef.current?.focus();
+    else if (returnFocus.current) {
+      returnFocus.current = false;
+      submitRef.current?.focus();
+    }
   }, [confirming]);
 
   const current = settings?.providers.find((p) => p.id === providerId);
@@ -165,7 +180,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
       <section className="panel" aria-labelledby="admin-ai-heading">
         <h2 className="panel__title" id="admin-ai-heading">{tp(locale, "adminAiTitle")}</h2>
         {notice ? (
-          <div className={`notice notice--${notice.tone}`}>{notice.text}</div>
+          <div className="notice notice--danger" role="alert">{notice.text}</div>
         ) : (
           <p className="subpage__muted">{tp(locale, "loading")}</p>
         )}
@@ -179,11 +194,12 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   const switching = current.id !== settings.provider;
   const unchanged =
     !switching && !apiKey.trim() && model.trim() === savedModel(current) && reasoning === savedEffort(current);
-  const checked = check ? check.ok : Boolean(current.checked) && !apiKey.trim() &&
-    model.trim() === savedModel(current) && reasoning === savedEffort(current);
+  const savedChoice = !apiKey.trim() && model.trim() === savedModel(current) && reasoning === savedEffort(current);
+  const checked = passed || (savedChoice && Boolean(current.checked));
   const hasKey = !clearApiKey && (current.configured || Boolean(apiKey.trim()));
-  // Saving the active choice (token limit) and removing a key need no check.
-  const keepsChoice = unchanged || (clearApiKey && !switching);
+  // Saving the active choice (token limit), with or without removing its key,
+  // needs no check.
+  const keepsChoice = unchanged;
   const canSave = !saving && !checking && Boolean(model.trim()) && (keepsChoice || (checked && hasKey));
   const efforts = effortsFor(current, models, model.trim());
   const effortChoices = reasoning && !efforts.includes(reasoning) ? [reasoning, ...efforts] : efforts;
@@ -194,6 +210,11 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   const card = settings.card_model;
   const cardDiffers = card && active && (card.provider !== active.id ||
     card.model !== savedModel(active) || card.reasoning_effort !== savedEffort(active));
+  // The server says this provider's card ignores the choice made for it.
+  const choiceUnused = card && card.provider === current.id && current.card_model === card.model &&
+    (model.trim() !== card.model || reasoning !== card.reasoning_effort);
+  const why: PageMessageKey = !model.trim() ? "adminAiNeedModel"
+    : clearApiKey ? "adminAiClearOnly" : "adminAiNeedCheck";
   const overrides = settings.profile_overrides ?? [];
 
   const chooseModel = (next: string, list: AIModelInfo[] = models) => {
@@ -218,16 +239,27 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
       if (!res.models?.length) setNotice({ tone: "danger", text: tp(locale, "adminAiEmpty") });
       setModels(res.models ?? []);
     } catch (error: unknown) {
-      if (!controller.signal.aborted) setNotice(failure(error));
+      if (!controller.signal.aborted) setNotice(failure(error, "adminAiModelsError"));
     } finally {
       if (!controller.signal.aborted) setLoadingModels(false);
     }
   };
 
+  // Follows the server's receipts: a pass replaces the provider's one, a real
+  // failure removes it when it was for this very choice.
+  const markSaved = (checkedNow: boolean) => {
+    setSettings({
+      ...settings,
+      providers: settings.providers.map((p) => (p.id === current.id ? { ...p, checked: checkedNow } : p)),
+    });
+  };
+
   const handleCheck = async () => {
-    resetCheck();
+    pendingCheck.current?.abort();
     const controller = new AbortController();
     pendingCheck.current = controller;
+    setCheck(null);
+    setConfirming(false);
     setChecking(true);
     setNotice(null);
     try {
@@ -239,15 +271,12 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
       }, controller.signal);
       if (controller.signal.aborted) return;
       setCheck(res);
-      // The server keeps one receipt per provider: the saved one is now either
-      // this check or gone.
-      const savedChoice = !apiKey.trim() && model.trim() === savedModel(current) && reasoning === savedEffort(current);
-      if (res.ok || savedChoice) {
-        setSettings({
-          ...settings,
-          providers: settings.providers.map((p) =>
-            p.id === current.id ? { ...p, checked: res.ok && savedChoice } : p),
-        });
+      if (res.ok) {
+        setPassed(true);
+        markSaved(savedChoice);
+      } else if (!PASSING_FAILURES.has(res.reason)) {
+        setPassed(false);
+        if (savedChoice) markSaved(false);
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) setNotice(failure(error));
@@ -273,25 +302,44 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
         model: model.trim(),
         reasoning_effort: current.supports_reasoning ? reasoning : "",
         max_output_tokens: Number(maxTokens) || 5000,
-        confirm_provider_change: switching || undefined,
+        // A stale tab may not know that this is a change of company.
+        confirm_provider_change: confirmed || undefined,
       });
       setNotice({ tone: "good", text: tp(locale, "saved") });
       await loadSettings();
     } catch (error: unknown) {
       const code = error instanceof ClientApiError ? error.code : undefined;
-      // Another tab may have changed the settings since this one read them.
-      if (code === "ai_provider_confirmation_required") setConfirming(true);
-      else if (code === "ai_check_required") {
-        setCheck(null);
-        setSettings({
-          ...settings,
-          providers: settings.providers.map((p) => (p.id === current.id ? { ...p, checked: false } : p)),
-        });
-        setNotice({ tone: "danger", text: tp(locale, "adminAiNeedCheck") });
-      } else setNotice(failure(error));
+      if (code !== "ai_provider_confirmation_required" && code !== "ai_check_required") {
+        setNotice(failure(error));
+        return;
+      }
+      // The settings changed since this page read them: show the real active
+      // provider and keep what the form says.
+      try {
+        const data = await getAISettings();
+        if (code === "ai_provider_confirmation_required") {
+          setSettings(data);
+          setConfirming(true);
+        } else {
+          setPassed(false);
+          setCheck(null);
+          setSettings({
+            ...data,
+            providers: data.providers.map((p) => (p.id === current.id ? { ...p, checked: false } : p)),
+          });
+          setNotice({ tone: "danger", text: tp(locale, "adminAiNeedCheck") });
+        }
+      } catch (reloadError: unknown) {
+        setNotice(failure(reloadError));
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const cancelConfirm = () => {
+    returnFocus.current = true;
+    setConfirming(false);
   };
 
   const handleSubmit = (event: FormEvent) => {
@@ -302,13 +350,10 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   return (
     <section className="panel ai-panel" aria-labelledby="admin-ai-heading">
       <h2 className="panel__title" id="admin-ai-heading">{tp(locale, "adminAiTitle")}</h2>
-      {cardDiffers ? (
-        <p className="notice notice--warn">
-          {tp(locale, "adminAiCardNow", {
-            company: nameOf(card.provider),
-            model: card.model,
-            effort: effortLabel(locale, card.reasoning_effort),
-          })}
+      {card && (cardDiffers || choiceUnused) ? (
+        <p className="notice notice--warn" role="status">
+          {tp(locale, "adminAiCardNow", { company: nameOf(card.provider), model: card.model })}
+          {choiceUnused ? ` ${tp(locale, "adminAiCardUnaffected")}` : ""}
         </p>
       ) : null}
       <form className="field-grid" onSubmit={handleSubmit}>
@@ -330,7 +375,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
         </fieldset>
 
         {current.id === "xai" && !checked ? (
-          <p className="notice notice--warn">{tp(locale, "adminAiGrok")}</p>
+          <p className="notice notice--warn" role="status">{tp(locale, "adminAiGrok")}</p>
         ) : null}
 
         <div className="field">
@@ -462,6 +507,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
             {tp(locale, checking ? "adminAiChecking" : "adminAiCheck")}
           </button>
           <button
+            ref={submitRef}
             type="submit"
             className="btn btn--primary"
             disabled={!canSave || confirming}
@@ -472,13 +518,14 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
         </div>
         {!canSave && !saving ? (
           <p className="subpage__muted" id="cfg-ai-why">
-            {tp(locale, model.trim() ? "adminAiNeedCheck" : "adminAiNeedModel")}
+            {tp(locale, why)}
           </p>
         ) : null}
 
         {confirming ? (
           <div className="notice notice--warn field" role="alertdialog" tabIndex={-1} ref={confirmRef}
-            aria-labelledby="cfg-ai-confirm">
+            aria-labelledby="cfg-ai-confirm"
+            onKeyDown={(event) => { if (event.key === "Escape") cancelConfirm(); }}>
             <p id="cfg-ai-confirm">
               {tp(locale, "adminAiConfirm", { company })}
               {current.id === "openrouter" ? ` ${tp(locale, "adminAiConfirmOpenRouter")}` : ""}
@@ -487,13 +534,17 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
               <button type="button" className="btn btn--primary" disabled={!canSave} onClick={() => void save(true)}>
                 {tp(locale, "adminAiConfirmYes", { company })}
               </button>
-              <button type="button" className="btn" onClick={() => setConfirming(false)}>
+              <button type="button" className="btn" onClick={cancelConfirm}>
                 {tp(locale, "adminAiConfirmNo")}
               </button>
             </div>
           </div>
         ) : null}
-        {notice ? <div className={`notice notice--${notice.tone}`}>{notice.text}</div> : null}
+        {notice ? (
+          <div className={`notice notice--${notice.tone}`} role={notice.tone === "danger" ? "alert" : "status"}>
+            {notice.text}
+          </div>
+        ) : null}
       </form>
 
       {settings.profile_overrides_unavailable ? (

@@ -122,9 +122,10 @@ func savedAIChoice(cfg storage.AIConfig, provider string) (model, effort string)
 }
 
 // gateAIChange refuses to activate an unchecked choice, or to send every
-// profile's data to another company without a confirmation. Saves that leave
-// the active provider, model, effort and key alone always pass, as does
-// clearing a key. It returns an empty code to let the save through.
+// profile's data to another company without a confirmation. Saves that leave the active
+// provider, model, effort and key alone always pass, as does clearing the key
+// while provider, model and effort stay. It returns an empty code to let the
+// save through.
 func gateAIChange(current storage.AIConfig, clean map[string]string, body adminAISettingsRequest, receipts string) (code, message string) {
 	provider := clean["ai_provider"]
 	model, effort := clean[provider+"_model"], clean[provider+"_reasoning_effort"]
@@ -135,12 +136,15 @@ func gateAIChange(current storage.AIConfig, clean map[string]string, body adminA
 	}
 	savedModel, savedEffort := savedAIChoice(current, provider)
 	switching := provider != current.Provider
-	changed := switching || model != savedModel || effort != savedEffort || key != storedKey
-	if changed && !body.ClearAPIKey && !aiCheckReceipts(receipts)[provider].matches(provider, model, effort, key) {
+	choiceChanged := switching || model != savedModel || effort != savedEffort
+	changed := choiceChanged || key != storedKey
+	// Without a key nothing is sent; a new choice still has to be checked.
+	clearingOnly := body.ClearAPIKey && !choiceChanged
+	if changed && !clearingOnly && !aiCheckReceipts(receipts)[provider].matches(provider, model, effort, key) {
 		return aiCheckRequiredCode, "Check this provider, model, reasoning level and key before making it active."
 	}
 	if switching && !body.ConfirmProviderChange {
-		return aiProviderConfirmationCode, "Confirm the change of company: the data of all profiles will be sent to the new provider."
+		return aiProviderConfirmationCode, "Confirm the change of company: the data of all profiles without their own provider will be sent to the new one."
 	}
 	return "", ""
 }
@@ -159,6 +163,30 @@ func (h *Handler) globalSettings() globalSettingsStore {
 		return nil
 	}
 	return h.reg
+}
+
+// saveAISettings gates and writes one change under the settings mutex, so that
+// no other save can move the active choice between the two. It answers the
+// request itself and returns false when nothing was written.
+func (h *Handler) saveAISettings(w http.ResponseWriter, r *http.Request, schema string, store globalSettingsStore,
+	clean map[string]string, body adminAISettingsRequest) bool {
+	h.aiSettingsMu.Lock()
+	defer h.aiSettingsMu.Unlock()
+	current, globals, err := h.loadAIDefaults(r.Context(), schema)
+	if err != nil {
+		log.Printf("adminAISettings: %v", err)
+		http.Error(w, "settings unavailable", http.StatusInternalServerError)
+		return false
+	}
+	if code, message := gateAIChange(current, clean, body, globals[aiModelCheckKey]); code != "" {
+		writeAIConflict(w, code, message)
+		return false
+	}
+	if err := store.SaveGlobalSettings(r.Context(), clean); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	return true
 }
 
 // loadAIDefaults reads global settings strictly: a failed read must not look
@@ -235,32 +263,45 @@ func (h *Handler) adminAICheck(w http.ResponseWriter, r *http.Request) {
 		answer(ai.CheckResult{Reason: ai.CheckNoKey})
 		return
 	}
+	// The provider call runs outside the mutex: it may take a minute.
 	result := ai.CheckModel(r.Context(), provider, ai.ProviderConfig{APIKey: key, Model: model, ReasoningEffort: effort})
 	log.Printf("adminAICheck: provider=%s reason=%s latency=%s", descriptor.ID, result.Reason, result.Latency.Round(time.Millisecond))
-	if result.Reason == ai.CheckOK {
-		receipt := aiCheckReceipt{Model: model, Effort: effort, CheckedAt: time.Now().UTC(), KeyFingerprint: aiKeyFingerprint(descriptor.ID, key)}
-		if err := h.saveAICheckReceipt(r.Context(), descriptor.ID, receipt); err != nil {
-			log.Printf("adminAICheck: save receipt: %v", err)
-			http.Error(w, "could not save the check result", http.StatusInternalServerError)
-			return
-		}
+	if err := h.recordAICheck(r.Context(), descriptor.ID, model, effort, key, result.Reason); err != nil {
+		log.Printf("adminAICheck: save receipt: %v", err)
+		http.Error(w, "could not save the check result", http.StatusInternalServerError)
+		return
 	}
 	answer(result)
 }
 
-func (h *Handler) saveAICheckReceipt(ctx context.Context, provider string, receipt aiCheckReceipt) error {
+// recordAICheck keeps the receipts true to the latest answer: a success stores
+// one, and a failure removes the receipt of the same model, effort and key. A
+// timeout, a rate limit or an unavailable provider says nothing about the
+// choice, so the receipt stays. The Admin UI follows the same rule.
+func (h *Handler) recordAICheck(ctx context.Context, provider, model, effort, key, reason string) error {
+	switch reason {
+	case ai.CheckTimeout, ai.CheckRateLimited, ai.CheckUnavailable:
+		return nil
+	}
 	store := h.globalSettings()
 	if store == nil {
 		return errors.New("registry unavailable")
 	}
-	h.aiReceiptMu.Lock()
-	defer h.aiReceiptMu.Unlock()
+	h.aiSettingsMu.Lock()
+	defer h.aiSettingsMu.Unlock()
 	globals, err := store.LoadAllGlobalSettings(ctx)
 	if err != nil {
 		return err
 	}
 	receipts := aiCheckReceipts(globals[aiModelCheckKey])
-	receipts[provider] = receipt
+	switch {
+	case reason == ai.CheckOK:
+		receipts[provider] = aiCheckReceipt{Model: model, Effort: effort, CheckedAt: time.Now().UTC(), KeyFingerprint: aiKeyFingerprint(provider, key)}
+	case receipts[provider].matches(provider, model, effort, key):
+		delete(receipts, provider)
+	default:
+		return nil
+	}
 	raw, err := json.Marshal(receipts)
 	if err != nil {
 		return err
@@ -286,6 +327,22 @@ func cardModel(cfg storage.AIConfig) *clientapi.AICardModel {
 		return nil
 	}
 	return &clientapi.AICardModel{Provider: provider, Model: model, ReasoningEffort: effort}
+}
+
+// fixedCardModels tells, per provider, which model words the card whatever is
+// chosen for that provider; other providers get no value. It asks CardModel
+// with a model ID nobody has, so the rule is not repeated here.
+func fixedCardModels(out *clientapi.AdminAISettingsResponse, cfg storage.AIConfig) {
+	const probe = "card-probe"
+	for i := range out.Providers {
+		id := out.Providers[i].ID
+		trial := cfg.Clone()
+		trial.Provider = id
+		trial.SetSettingsFor(id, storage.AIProviderSettings{APIKey: probe, Model: probe, ReasoningEffort: ai.ReasoningDefault})
+		if _, model, _, err := storage.CardModel(trial); err == nil && model != probe {
+			out.Providers[i].CardModel = model
+		}
+	}
 }
 
 // adminModelList drops obvious non-text models, but never the configured one,

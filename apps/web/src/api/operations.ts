@@ -397,6 +397,7 @@ export interface AIProviderSettings {
   reasoning_effort: string;
   checked?: boolean;
   reasoning_options?: string[] | null;
+  card_model?: string;
 }
 
 export interface AIProfileOverride {

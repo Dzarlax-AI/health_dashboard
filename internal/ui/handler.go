@@ -63,11 +63,12 @@ type Handler struct {
 	ensureBriefingAI func(db *storage.DB, cfg storage.AIConfig, lang string) bool
 
 	// Test seams of the AI settings; nil means the registry and the real
-	// providers. aiReceiptMu serialises the read-merge-write of check receipts.
-	aiStore     globalSettingsStore
-	aiProvider  func(id string) (ai.Provider, error)
-	aiProfiles  func(ctx context.Context) ([]aiProfile, error)
-	aiReceiptMu sync.Mutex
+	// providers. aiSettingsMu serialises every read-then-write of the global AI
+	// settings and check receipts; one receiver process serves them.
+	aiStore      globalSettingsStore
+	aiProvider   func(id string) (ai.Provider, error)
+	aiProfiles   func(ctx context.Context) ([]aiProfile, error)
+	aiSettingsMu sync.Mutex
 }
 
 func New(mgr *tenants.Manager, reg *registry.Registry, trustFwdAuth bool) *Handler {
@@ -2795,18 +2796,7 @@ func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		current, globals, err := h.loadAIDefaults(r.Context(), schema)
-		if err != nil {
-			log.Printf("adminAISettings: %v", err)
-			http.Error(w, "settings unavailable", http.StatusInternalServerError)
-			return
-		}
-		if code, message := gateAIChange(current, clean, body, globals[aiModelCheckKey]); code != "" {
-			writeAIConflict(w, code, message)
-			return
-		}
-		if err := store.SaveGlobalSettings(r.Context(), clean); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if !h.saveAISettings(w, r, schema, store, clean, body) {
 			return
 		}
 		// A provider/model/prompt policy change invalidates generation inputs
@@ -2836,6 +2826,7 @@ func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 	out := adminAISettingsPayload(aiCfg)
 	markChecked(&out, aiCfg, globals[aiModelCheckKey])
 	out.CardModel = cardModel(aiCfg)
+	fixedCardModels(&out, aiCfg)
 	out.ProfileOverrides, out.ProfileOverridesUnavailable = h.profileAIOverrides(r.Context(), aiCfg.Provider)
 	jsonResponse(w, out)
 }

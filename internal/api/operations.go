@@ -134,6 +134,8 @@ type AIProviderSettings struct {
 	// The saved key, model and effort passed a check.
 	Checked          bool     `json:"checked,omitempty"`
 	ReasoningOptions []string `json:"reasoning_options,omitempty"`
+	// Set when the main card is worded by this model whatever is chosen here.
+	CardModel string `json:"card_model,omitempty"`
 }
 
 type AdminAISettingsResponse struct {

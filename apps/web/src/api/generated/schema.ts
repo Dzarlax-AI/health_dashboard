@@ -1258,6 +1258,7 @@ export interface components {
             provider: string;
             providers: {
                 api_key_placeholder: string;
+                card_model?: string;
                 checked?: boolean;
                 configured: boolean;
                 default_model: string;
