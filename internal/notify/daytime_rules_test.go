@@ -35,8 +35,9 @@ func TestDaytimeRuleCatalogIsCompleteAndPlain(t *testing.T) {
 
 func TestDaytimeRuleEnabledDefaultsOnWithoutDB(t *testing.T) {
 	for _, rule := range DaytimeRules {
-		// Every daytime rule ships on (illness_signal since 2026-12-17).
-		if !rule.Default || !DaytimeRuleEnabled(nil, rule) {
+		// Every daytime rule ships on (illness_signal since 2026-12-17) except the
+		// single oxygen readings, which each person asks for.
+		if want := rule.ID != oxygenDropSingleRule; rule.Default != want || DaytimeRuleEnabled(nil, rule) != want {
 			t.Fatalf("%s default is wrong", rule.ID)
 		}
 	}
@@ -88,8 +89,8 @@ func TestDaytimeVerdictChangeToggleSuppressesGuidanceCard(t *testing.T) {
 func TestDaytimeMissingKeyKeepsRulesOnAndSleepToggleIsIndependent(t *testing.T) {
 	sc := newDaytimeScenario(t)
 	for _, rule := range DaytimeRules {
-		if rule.ID != "illness_signal" && !DaytimeRuleEnabled(sc.db, rule) {
-			t.Fatalf("%s must be on when the key is missing", rule.ID)
+		if DaytimeRuleEnabled(sc.db, rule) != rule.Default {
+			t.Fatalf("%s must follow its default when the key is missing", rule.ID)
 		}
 	}
 	// Switching off the sleep analysis rule must not silence the guidance rule.

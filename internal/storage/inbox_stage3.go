@@ -274,7 +274,7 @@ func (s *DB) PublishProactiveToInbox(
 		dedup AS (
 			SELECT dkey, MIN(published_at) AS published_at
 			  FROM unified
-			 WHERE dkey <> $3
+			 WHERE dkey <> $3 AND dkey NOT LIKE 'proactive:oxygen_drop:%'
 			 GROUP BY dkey
 		)
 		SELECT count(*) FILTER (WHERE published_at >= $1 AND published_at < $2),
@@ -283,7 +283,8 @@ func (s *DB) PublishProactiveToInbox(
 	if err != nil {
 		return uuid.Nil, false, err
 	}
-	if count >= 2 || (latest != nil && now.Sub(*latest) < time.Hour) {
+	// A drop of blood oxygen is told at once: it neither waits for the budget nor uses it.
+	if urgent := strings.HasPrefix(deliveryKey, "proactive:"+OxygenDropNudge+":"); !urgent && (count >= 2 || (latest != nil && now.Sub(*latest) < time.Hour)) {
 		return uuid.Nil, false, nil
 	}
 

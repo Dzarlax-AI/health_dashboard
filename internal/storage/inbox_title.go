@@ -61,6 +61,15 @@ func ReportInboxTitle(kind, fallbackReason, lang string) string {
 				return card.Title
 			}
 			return kind
+		case OxygenDropNudge:
+			switch lang {
+			case "ru":
+				return "Низкий кислород"
+			case "sr":
+				return "Nizak kiseonik"
+			default:
+				return "Low blood oxygen"
+			}
 		case "illness_signal":
 			switch lang {
 			case "ru":

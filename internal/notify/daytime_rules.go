@@ -57,6 +57,27 @@ var DaytimeRules = []DaytimeRule{
 		},
 	},
 	{
+		ID:           oxygenDropHeldRule,
+		InternalRule: oxygenDropHeldRule,
+		Default:      true,
+		Text: map[string]DaytimeRuleLangText{
+			"en": {"Low blood oxygen", "When two readings in a row are under 92%. Comes at any time of day."},
+			"ru": {"Низкий кислород", "Когда два замера подряд ниже 92 %. Приходит в любое время суток."},
+			"sr": {"Nizak kiseonik", "Kada su dva merenja zaredom ispod 92%. Stiže u bilo koje doba dana."},
+		},
+	},
+	{
+		ID:           oxygenDropSingleRule,
+		InternalRule: oxygenDropSingleRule,
+		// Off: on some wrists a sensor error reads under 90 % every few days.
+		Default: false,
+		Text: map[string]DaytimeRuleLangText{
+			"en": {"Every very low oxygen reading", "When even one reading is under 90%. It is often a sensor error."},
+			"ru": {"Каждый очень низкий замер кислорода", "Когда хотя бы один замер ниже 90 %. Часто это ошибка датчика."},
+			"sr": {"Svako veoma nisko merenje kiseonika", "Kada je makar jedno merenje ispod 90%. Često je to greška senzora."},
+		},
+	},
+	{
 		ID:           storage.NormGrowthNudge,
 		InternalRule: storage.NormGrowthNudge,
 		Default:      true,

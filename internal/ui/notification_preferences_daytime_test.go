@@ -35,17 +35,17 @@ func TestNotificationPreferencesDaytimeRules(t *testing.T) {
 
 	// Default language is the tenant report_lang (en); ?lang=ru localizes.
 	en := getPrefs(t, "/api/notifications/preferences", h, with)
-	if len(en.DaytimeRules) != 4 || en.DaytimeRules[0].Title != "Sleep analysis update" {
+	if len(en.DaytimeRules) != 6 || en.DaytimeRules[0].Title != "Sleep analysis update" {
 		t.Fatalf("unexpected en rules: %+v", en.DaytimeRules)
 	}
 	ru := getPrefs(t, "/api/notifications/preferences?lang=ru", h, with)
-	want := []string{"sleep_analysis_update", "verdict_change", "illness_signal", "norm_growth"}
-	titles := []string{"Обновление анализа сна", "Смена рекомендации на день", "Признаки, что нужен отдых", "Норма активности"}
+	want := []string{"sleep_analysis_update", "verdict_change", "illness_signal", "oxygen_drop_held", "oxygen_drop_single", "norm_growth"}
+	titles := []string{"Обновление анализа сна", "Смена рекомендации на день", "Признаки, что нужен отдых", "Низкий кислород", "Каждый очень низкий замер кислорода", "Норма активности"}
 	if len(ru.DaytimeRules) != len(want) {
 		t.Fatalf("rules: %+v", ru.DaytimeRules)
 	}
 	for i, rule := range ru.DaytimeRules {
-		if rule.ID != want[i] || rule.Title != titles[i] || rule.Description == "" || !rule.Enabled {
+		if rule.ID != want[i] || rule.Title != titles[i] || rule.Description == "" || rule.Enabled != (rule.ID != "oxygen_drop_single") {
 			t.Fatalf("rule %d: %+v", i, rule)
 		}
 	}

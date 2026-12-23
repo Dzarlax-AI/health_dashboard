@@ -490,6 +490,7 @@ type IllnessEvidenceInput struct {
 	RespiratoryRate      *MetricEvidenceInput
 	SpO2Average          *MetricEvidenceInput
 	SpO2LowCluster       *SpO2ClusterEvidence
+	SpO2LowLevel         *string // low readings against the usual share; nil: the fixed counts
 	RHR                  *MetricEvidenceInput
 	HRV                  *MetricEvidenceInput
 	SleepDisruption      *MetricEvidenceInput
