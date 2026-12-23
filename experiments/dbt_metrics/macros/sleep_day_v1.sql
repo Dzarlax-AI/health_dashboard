@@ -1,5 +1,5 @@
 {% macro sleep_day_v1(picks, nights, points, first, last, tz) %}
--- The sleep of one calendar day, rule 1 (plan 2026-12-22-lead-device-and-norms.md,
+-- The sleep of one calendar day, rule 2 (plan 2026-12-22-lead-device-and-norms.md,
 -- PR 4b): the night and the naps of the one device the night is read from, by that
 -- device's own stages. One row per date first..last that has such a night; a date
 -- without a row keeps the total the phone sent.
@@ -11,6 +11,8 @@
 --    a broken night never becomes a nap of the day before.
 --  * Every moment counts once: awake beats every stage, then deep, rem, core and
 --    unspecified. The stages of a row add up to its total.
+--  * A stage the night did not have is 0 when the device recorded intervals of it on
+--    one of the 30 dates before (rule 2); otherwise it is NULL: the device may not tell it.
 --  * awake is the time awake between falling asleep and getting up, naps included;
 --    NULL when the device told no stage apart, because then it is not known.
 -- picks: date, source, value of the picked nights read by stages; nights: the sleep
@@ -88,8 +90,23 @@ with pick as materialized (
     ) h
 )
 select date, source, night_hours, nap_hours, night_hours + nap_hours as total_hours,
-       nullif(deep, 0) as deep_hours, nullif(rem, 0) as rem_hours, nullif(core, 0) as core_hours,
+       case when deep > 0 or told.deep_told then deep end as deep_hours,
+       case when rem > 0 or told.rem_told then rem end as rem_hours,
+       case when core > 0 or told.core_told then core end as core_hours,
        case when night_hours + nap_hours - deep - rem - core > 0.001 then night_hours + nap_hours - deep - rem - core end as unspecified_hours,
        case when quality = 'staged' or awake > 0 then awake end as awake_hours, provisional
 from part
+cross join lateral (
+    -- Read only for a staged night without one of the stages.
+    select coalesce(bool_or(q.metric_name = 'sleep_deep'), false) as deep_told,
+           coalesce(bool_or(q.metric_name = 'sleep_rem'), false) as rem_told,
+           coalesce(bool_or(q.metric_name = 'sleep_core'), false) as core_told
+    from {{ points }} q
+    where part.quality = 'staged' and least(part.deep, part.rem, part.core) = 0
+      and q.source = part.source and q.metric_name in ('sleep_deep', 'sleep_rem', 'sleep_core')
+      and q.quality = 'ok' and q.qty > 0 and q.qty < 24
+      and lower(q.units) in ('h', 'hr', 'hrs', 'hour', 'hours')
+      and not (coalesce(q.origin, 'live') <> 'apple_health_xml' and substring(q.date, 12, 8) = '00:00:00')
+      and substring(q.date, 1, 10) between to_char(part.date::date - 30, 'YYYY-MM-DD') and to_char(part.date::date - 1, 'YYYY-MM-DD')
+) told
 {% endmacro %}

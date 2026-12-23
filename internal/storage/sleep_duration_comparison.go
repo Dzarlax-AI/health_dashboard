@@ -93,14 +93,17 @@ func (s *DB) SleepDurationComparisonContext(ctx context.Context, wakeDate string
 	return &fact, nil
 }
 
+// The usual duration is computed by the rule of the sleep_duration_reference_v1 view
+// over the nights of the leading device; the view itself reads the sent totals.
 var sleepComparisonQuery = `
+	with ` + leadNightReferenceSQL("$1::text", "$1::text") + `
 	select status,duration_minutes,reference_minutes,delta_minutes,
 	       n.source,n.source_epoch,n.algorithm_version,n.input_hash,
 	       coalesce(n.diagnostics->>'preferred_sleep_source',''),coalesce(n.diagnostics->>'source_selection_reason',''),
 	       n.capture_completeness,n.duration_assessment,n.finalization_state,n.claim_eligibility,n.observed_at,
 	       r.window_start,r.window_end_exclusive,r.rule_version,r.eligible_nights,r.history_version
-	  from completed_night_sleep n
-	  join sleep_duration_reference_v1 r using (wake_date,source,source_epoch,algorithm_version)
+	  from lead_nights n
+	  join lead_reference r using (wake_date,source,source_epoch,algorithm_version)
 	` + dbtmetrics.SleepDurationComparisonFieldsSQL() + `
 	 where n.wake_date=$1`
 

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
@@ -126,8 +127,9 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 		}
 	}
 
-	// A temporary model failure degrades only the comparison. Verify the
-	// migrator can restore it and the runtime rejects a drifted definition.
+	// The comparison does not read the view, so losing it changes nothing for the
+	// reader. Verify the migrator can restore it and the runtime rejects a
+	// drifted definition.
 	if _, err := db.pool.Exec(ctx, "ALTER VIEW sleep_duration_reference_v1 RENAME TO broken_sleep_duration_reference"); err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +141,14 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if unavailable := db.GetSleepDurationComparison(ctx, wake); unavailable.Status != health.SleepComparisonUnavailable || unavailable.DeltaMinutes != nil {
-		t.Fatalf("missing view: %+v", unavailable)
+	if fact := db.GetSleepDurationComparison(ctx, wake); fact.Status == health.SleepComparisonUnavailable {
+		t.Fatalf("missing view: %+v", fact)
+	}
+	// A failed read degrades only the comparison.
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if unavailable := db.GetSleepDurationComparison(stopped, wake); unavailable.Status != health.SleepComparisonUnavailable || unavailable.DeltaMinutes != nil {
+		t.Fatalf("failed read: %+v", unavailable)
 	}
 	if err := db.VerifySchemaContractContext(ctx); err == nil {
 		t.Fatal("schema contract accepted a missing view")

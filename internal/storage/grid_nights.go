@@ -215,8 +215,7 @@ func (s *DB) gridNightsStale(ctx context.Context, from, to string) (bool, error)
 		return late, err
 	}
 	rows, err := s.pool.Query(ctx, `select n.wake_date, n.input_hash, n.source, n.capture_completeness, n.duration_hours, g.episode_key
-		from completed_night_sleep n left join grid_daily_nights g on g.date = n.wake_date
-		where n.wake_date between $1 and $2`, max(from, subtractDays(s.TodayContext(ctx), gridSettledDays)), to)
+		from `+leadNightsSQL("$1::text", "$2::text")+` n left join grid_daily_nights g on g.date = n.wake_date`, max(from, subtractDays(s.TodayContext(ctx), gridSettledDays)), to)
 	if err != nil {
 		return false, err
 	}

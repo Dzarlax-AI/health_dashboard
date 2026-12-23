@@ -11,7 +11,7 @@ import (
 
 // Keep the original reader's bounded history, including its single-day insight slice.
 var morningReportNightSQL = `with nights as materialized (
-    select * from completed_night_sleep where wake_date between $1 and $2
+    select * from ` + leadNightsSQL("$1::text", "$2::text") + ` x
 ), latest as (select * from nights order by wake_date desc limit 1),
 reference as (` + dbtmetrics.SleepDurationReferenceSQL("nights") + `)
 select l.wake_date,l.duration_hours,l.source,l.capture_completeness,l.duration_assessment,
