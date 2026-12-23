@@ -265,7 +265,7 @@ func NightDevicePickSQL(nights, leads, first, last string) string {
 var sleepDayMacro string
 
 // SleepDaySQL renders the sleep of each date first..last by the stages of the one
-// device its night is read from (sleep_day_v1, rule 1). first, last and tz are SQL text.
+// device its night is read from (sleep_day_v1, rule 2). first, last and tz are SQL text.
 func SleepDaySQL(picks, nights, points, first, last, tz string) string {
 	return strings.NewReplacer("{{ picks }}", picks, "{{ nights }}", nights, "{{ points }}", points,
 		"{{ first }}", first, "{{ last }}", last, "{{ tz }}", tz, "{{ step_instant('p.date') }}", StepInstantSQL("p.date")).

@@ -21,8 +21,9 @@ import (
 // tells the night from the naps.
 const deviceNightsRuleVersion = 5
 
-// sleepDaysRuleVersion identifies grid_sleep_days (sleep_day_v1).
-const sleepDaysRuleVersion = 1
+// sleepDaysRuleVersion identifies grid_sleep_days (sleep_day_v1). Version 2 writes 0
+// for a stage a night did not have when its device records that stage.
+const sleepDaysRuleVersion = 2
 
 // leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
 const leadDeviceRuleVersion = 1

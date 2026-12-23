@@ -314,9 +314,10 @@ func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Tim
 // status of the main-night duration pilot, preferring a comparable night when a
 // wake date has several sources.
 var insightSleepNightsSQL = `
+	with ` + leadNightReferenceSQL("$1::text", "$2::text") + `
 	select n.wake_date, status, duration_minutes, n.source, n.source_epoch, n.algorithm_version, n.finalization_state
-	  from completed_night_sleep n
-	  join sleep_duration_reference_v1 r using (wake_date,source,source_epoch,algorithm_version)
+	  from lead_nights n
+	  join lead_reference r using (wake_date,source,source_epoch,algorithm_version)
 	` + dbtmetrics.SleepDurationComparisonFieldsSQL() + `
 	 where n.wake_date between $1 and $2
 	 order by n.wake_date, (status = 'available') desc, duration_minutes desc nulls last`

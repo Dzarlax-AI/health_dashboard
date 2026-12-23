@@ -420,6 +420,8 @@ type completedNightSleepQueryer interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
+// ListCompletedNightSleep lists the nights as the readers name them: the night of the
+// leading device where the sleep days have it (leadNightsSQL).
 func (s *DB) ListCompletedNightSleep(ctx context.Context, fromDate, throughDate string) ([]health.CompletedNightSleep, error) {
 	return listCompletedNightSleep(ctx, s.pool, fromDate, throughDate)
 }
@@ -430,8 +432,7 @@ func listCompletedNightSleep(ctx context.Context, queryer completedNightSleepQue
 		       duration_assessment,finalization_state,claim_eligibility,
 		       COALESCE(coverage_generation,''),covered_interval_start,covered_interval_end,
 		       observed_at,finalized_at,algorithm_version
-		  FROM completed_night_sleep
-		 WHERE wake_date >= $1 AND wake_date <= $2
+		  FROM `+leadNightsSQL("$1::text", "$2::text")+` n
 		 ORDER BY wake_date`, fromDate, throughDate)
 	if err != nil {
 		return nil, err

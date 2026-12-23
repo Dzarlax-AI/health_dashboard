@@ -135,7 +135,7 @@ func (s *DB) readStoredSleepPhase(ctx context.Context, night health.MorningRepor
 func (s *DB) computeSleepPhase(ctx context.Context, night health.MorningReportSleep, loc *time.Location) (*storedSleepPhase, error) {
 	out := &storedSleepPhase{Episode: night.Episode}
 	rows, err := s.pool.Query(ctx, `select m.metric_name,m.date,m.qty from metric_points m
- join completed_night_sleep n on n.wake_date=$1 and m.source=n.source and n.input_hash=$2
+ join ` + leadNightsSQL("$1::text", "$1::text") + ` n on n.wake_date=$1 and m.source=n.source and n.input_hash=$2
  where substring(m.date,1,10) between $3 and $1 and m.quality='ok' and m.qty>0
  and m.metric_name in ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')`, night.Date, night.InputHash, subtractDays(night.Date, 32))
 	if err != nil {
