@@ -41,6 +41,9 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 		if err := apnspush.ProcessTenantDeliveries(ctx, db, apnsSender, defaults, time.Now(), 20); err != nil {
 			log.Printf("apns: process deliveries: %v", err)
 		}
+		if err := apnspush.WakeSilentApp(ctx, db, apnsSender, defaults, time.Now()); err != nil {
+			log.Printf("apns: sync wake: %v", err)
+		}
 		cfg := db.GetNotifyConfig(defaults)
 		ncfg := buildNotifyCfg(db, cfg)
 		now := time.Now().In(reportTimezone(ncfg))
