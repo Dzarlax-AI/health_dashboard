@@ -15,7 +15,8 @@ import { InsightLab } from "./InsightLab";
 import { AdminInsightJournal } from "./AdminInsightJournal";
 import { journalLabel } from "./journalLabels";
 import { AdminEnergyTab } from "./AdminEnergyTab";
-import { AdminAISettingsPanel, AdminUsersPanel } from "./AdminGlobalTabs";
+import { AdminAISettingsPanel } from "./AdminAIPanel";
+import { AdminUsersPanel } from "./AdminGlobalTabs";
 import { AdminReadinessTab } from "./AdminReadinessTab";
 
 type PageStatus =

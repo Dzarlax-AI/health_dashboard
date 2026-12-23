@@ -53,9 +53,12 @@ export interface MetricDataOptions {
 export class ClientApiError extends Error {
   readonly status: number;
   readonly retryable: boolean;
+  /** Machine-readable reason, when the server sends one. */
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
+    this.code = code;
     this.name = "ClientApiError";
     this.status = status;
     this.retryable = status >= 500;

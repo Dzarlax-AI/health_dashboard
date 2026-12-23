@@ -61,6 +61,14 @@ type Handler struct {
 	// ensureBriefingAI starts the AI narrative of an empty briefing; tests
 	// replace it to observe the decision.
 	ensureBriefingAI func(db *storage.DB, cfg storage.AIConfig, lang string) bool
+
+	// Test seams of the AI settings; nil means the registry and the real
+	// providers. aiSettingsMu serialises every read-then-write of the global AI
+	// settings and check receipts; one receiver process serves them.
+	aiStore      globalSettingsStore
+	aiProvider   func(id string) (ai.Provider, error)
+	aiProfiles   func(ctx context.Context) ([]aiProfile, error)
+	aiSettingsMu sync.Mutex
 }
 
 func New(mgr *tenants.Manager, reg *registry.Registry, trustFwdAuth bool) *Handler {
@@ -215,6 +223,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/today-insights/config", h.adminGuard(h.adminTodayInsightsConfig))
 	mux.HandleFunc("/api/admin/today-insights/b1-quality-gate", h.adminGuard(h.adminTodayInsightsB1QualityGate))
 	mux.HandleFunc("/api/admin/ai-models", h.adminGuard(h.adminAIModels))
+	mux.HandleFunc("/api/admin/ai-check", h.adminGuard(h.adminAICheck))
 	mux.HandleFunc("/api/admin/energy-settings", h.adminGuard(h.adminEnergySettings))
 	mux.HandleFunc("/api/admin/stress-observability", h.adminGuard(h.adminStressObservability))
 	mux.HandleFunc("/api/admin/stress-validation", h.adminGuard(h.adminStressValidation))
@@ -2701,32 +2710,16 @@ func buildAdminAISettingsUpdate(body adminAISettingsRequest) (map[string]string,
 		return nil, err
 	}
 	descriptor := provider.Descriptor()
-	body.Model = strings.TrimSpace(body.Model)
-	if body.Model == "" {
-		body.Model = descriptor.DefaultModel
-	}
-	if body.Model == "" {
-		return nil, fmt.Errorf("model is required")
-	}
-	if !ai.ValidModelID(body.Provider, body.Model) {
-		return nil, fmt.Errorf("invalid model ID")
-	}
-	if body.Provider == ai.ProviderAnthropic && !ai.ValidClaudeModel(body.Model) {
-		return nil, fmt.Errorf("invalid Claude model")
+	body.Model, err = normalizeAIModel(descriptor, body.Model)
+	if err != nil {
+		return nil, err
 	}
 	if body.MaxOutputTokens < 200 || body.MaxOutputTokens > 128000 {
 		return nil, fmt.Errorf("max_output_tokens must be in [200, 128000]")
 	}
-	body.ReasoningEffort = strings.TrimSpace(body.ReasoningEffort)
-	if descriptor.SupportsReasoning {
-		if body.ReasoningEffort == "" {
-			body.ReasoningEffort = descriptor.DefaultReasoning
-		}
-		if !ai.ValidReasoningEffortForProviderModel(body.Provider, body.Model, body.ReasoningEffort) {
-			return nil, fmt.Errorf("invalid reasoning_effort")
-		}
-	} else {
-		body.ReasoningEffort = ""
+	body.ReasoningEffort, err = normalizeAIEffort(descriptor, body.Model, body.ReasoningEffort)
+	if err != nil {
+		return nil, err
 	}
 	clean := map[string]string{
 		"ai_provider":                       body.Provider,
@@ -2764,6 +2757,7 @@ func adminAISettingsPayload(aiCfg storage.AIConfig) clientapi.AdminAISettingsRes
 			Configured:        settings.APIKey != "",
 			Model:             model,
 			ReasoningEffort:   reasoning,
+			ReasoningOptions:  ai.ReasoningOptions(descriptor.ID, model),
 		})
 	}
 	return clientapi.AdminAISettingsResponse{
@@ -2787,7 +2781,8 @@ func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 	schema := h.tenantSchema(r)
 
 	if r.Method == http.MethodPost {
-		if h.reg == nil {
+		store := h.globalSettings()
+		if store == nil {
 			http.Error(w, "registry unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -2801,8 +2796,7 @@ func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := h.reg.SaveGlobalSettings(r.Context(), clean); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if !h.saveAISettings(w, r, schema, store, clean, body) {
 			return
 		}
 		// A provider/model/prompt policy change invalidates generation inputs
@@ -2823,8 +2817,18 @@ func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 	// admin has — making the form look like the save didn't take. The
 	// settings page exists to manage the global default; tenant overrides
 	// are deliberately invisible here.
-	aiCfg := h.mgr.AIDefaultsFor(r.Context(), schema)
-	jsonResponse(w, adminAISettingsPayload(aiCfg))
+	aiCfg, globals, err := h.loadAIDefaults(r.Context(), schema)
+	if err != nil {
+		log.Printf("adminAISettings: %v", err)
+		http.Error(w, "settings unavailable", http.StatusInternalServerError)
+		return
+	}
+	out := adminAISettingsPayload(aiCfg)
+	markChecked(&out, aiCfg, globals[aiModelCheckKey])
+	out.CardModel = cardModel(aiCfg)
+	fixedCardModels(&out, aiCfg)
+	out.ProfileOverrides, out.ProfileOverridesUnavailable = h.profileAIOverrides(r.Context(), aiCfg.Provider)
+	jsonResponse(w, out)
 }
 
 // adminEnergySettings handles GET/POST /api/admin/energy-settings —
@@ -3196,14 +3200,19 @@ func (h *Handler) adminAIModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	schema := h.tenantSchema(r)
-	aiCfg := h.mgr.AIDefaultsFor(r.Context(), schema)
+	aiCfg, _, err := h.loadAIDefaults(r.Context(), schema)
+	if err != nil {
+		log.Printf("adminAIModels: %v", err)
+		http.Error(w, "settings unavailable", http.StatusInternalServerError)
+		return
+	}
 	var body clientapi.AIModelsRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
 	body.Provider = strings.TrimSpace(body.Provider)
-	provider, err := ai.GetProvider(body.Provider)
+	provider, err := h.providerFor(body.Provider)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -3222,7 +3231,8 @@ func (h *Handler) adminAIModels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "provider model discovery failed", http.StatusBadGateway)
 		return
 	}
-	jsonResponse(w, clientapi.AIModelsResponse{Models: models})
+	configured := aiCfg.SettingsFor(body.Provider).Model
+	jsonResponse(w, clientapi.AIModelsResponse{Models: adminModelList(body.Provider, configured, models)})
 }
 
 func (h *Handler) adminGaps(w http.ResponseWriter, r *http.Request) {

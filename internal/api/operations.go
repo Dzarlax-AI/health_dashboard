@@ -30,6 +30,40 @@ type AdminAISettingsRequest struct {
 	Model           string `json:"model,omitempty"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	MaxOutputTokens int    `json:"max_output_tokens"`
+	// Required when provider differs from the active one.
+	ConfirmProviderChange bool `json:"confirm_provider_change,omitempty"`
+}
+
+type AdminAICheckRequest struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	APIKey          string `json:"api_key,omitempty"`
+}
+
+type AdminAICheckResponse struct {
+	OK bool `json:"ok"`
+	// One of ok, no_key, invalid_model, unauthorized, not_found, rate_limited,
+	// refused, truncated, schema, unavailable, timeout, bad_answer.
+	Reason       string   `json:"reason"`
+	LatencyMS    int64    `json:"latency_ms"`
+	InputTokens  int64    `json:"input_tokens"`
+	OutputTokens int64    `json:"output_tokens"`
+	CostUSD      *float64 `json:"cost_usd,omitempty"`
+}
+
+type AICardModel struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
+}
+
+// AIProfileOverride names a profile's own AI settings, never their values.
+type AIProfileOverride struct {
+	Profile string `json:"profile"`
+	// provider, model, api_key, reasoning_effort
+	Settings    []string `json:"settings,omitempty"`
+	Unavailable bool     `json:"unavailable,omitempty"`
 }
 
 type TodayInsightsB1QualityGateRequest struct {
@@ -78,7 +112,13 @@ type AIModelsRequest struct {
 }
 
 type AIModelsResponse struct {
-	Models []ai.Model `json:"models"`
+	Models []AIModelInfo `json:"models"`
+}
+
+type AIModelInfo struct {
+	ID               string   `json:"id"`
+	DisplayName      string   `json:"display_name"`
+	ReasoningOptions []string `json:"reasoning_options,omitempty"`
 }
 
 type AIProviderSettings struct {
@@ -91,6 +131,11 @@ type AIProviderSettings struct {
 	Configured        bool     `json:"configured"`
 	Model             string   `json:"model"`
 	ReasoningEffort   string   `json:"reasoning_effort"`
+	// The saved key, model and effort passed a check.
+	Checked          bool     `json:"checked,omitempty"`
+	ReasoningOptions []string `json:"reasoning_options,omitempty"`
+	// Set when the main card is worded by this model whatever is chosen here.
+	CardModel string `json:"card_model,omitempty"`
 }
 
 type AdminAISettingsResponse struct {
@@ -98,6 +143,11 @@ type AdminAISettingsResponse struct {
 	MaxOutputTokens int                  `json:"max_output_tokens"`
 	Enabled         bool                 `json:"enabled"`
 	Providers       []AIProviderSettings `json:"providers"`
+	// The model that words the main card for profiles without overrides.
+	CardModel        *AICardModel        `json:"card_model,omitempty"`
+	ProfileOverrides []AIProfileOverride `json:"profile_overrides,omitempty"`
+	// Set when the list of profiles could not be read at all.
+	ProfileOverridesUnavailable bool `json:"profile_overrides_unavailable,omitempty"`
 }
 
 type AdminEnergySettingsResponse struct {

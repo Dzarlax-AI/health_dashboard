@@ -532,6 +532,17 @@ func (m *Manager) NotifyDefaultsFor(schema string) storage.NotifyConfig {
 // `ctx` is propagated into the registry lookup so request-scoped cancel
 // / deadline shut down the DB query along with the HTTP request.
 func (m *Manager) AIDefaultsFor(ctx context.Context, schema string) storage.AIConfig {
+	var global map[string]string
+	if m.reg != nil {
+		global = m.reg.GetAllGlobalSettings(ctx)
+	}
+	return m.AIDefaultsWith(schema, global)
+}
+
+// AIDefaultsWith layers already loaded global settings on top of the env
+// defaults, for callers that must not mistake a failed read for no settings.
+// A nil map leaves the env defaults untouched.
+func (m *Manager) AIDefaultsWith(schema string, g map[string]string) storage.AIConfig {
 	m.mu.RLock()
 	base := storage.AIConfig{}
 	if cb := m.callbacksForLocked(schema); cb != nil {
@@ -540,14 +551,13 @@ func (m *Manager) AIDefaultsFor(ctx context.Context, schema string) storage.AICo
 	m.mu.RUnlock()
 	base = base.Clone()
 
-	if m.reg == nil {
+	if g == nil {
 		return base
 	}
 	// Comma-ok presence check (not !=""): a row written by the admin with
 	// an empty value should clear the env default, otherwise the precedence
 	// `tenant.settings -> global -> env` is broken (an explicit blank in
 	// global would silently fall through to env).
-	g := m.reg.GetAllGlobalSettings(ctx)
 	if v, ok := g["ai_provider"]; ok {
 		base.Provider = v
 	}

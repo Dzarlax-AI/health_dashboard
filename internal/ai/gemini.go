@@ -214,7 +214,9 @@ func generateWithPrompt(ctx context.Context, apiKey, model string, maxTokens int
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return baseResult, fmt.Errorf("gemini error (status %d)", resp.StatusCode)
+		// Gemini reports a wrong key as 400; keep only that fact from the body.
+		return baseResult, &httpStatusError{message: fmt.Sprintf("gemini error (status %d)", resp.StatusCode),
+			status: resp.StatusCode, badKey: bytes.Contains(respBody, []byte("API_KEY_INVALID"))}
 	}
 
 	var result struct {
@@ -248,14 +250,14 @@ func generateWithPrompt(ctx context.Context, apiKey, model string, maxTokens int
 	}
 
 	if len(result.Candidates) == 0 {
-		return baseResult, fmt.Errorf("unexpected gemini response format")
+		return baseResult, newFailure("unexpected gemini response format", errUnreadableAnswer)
 	}
 	baseResult.FinishReason = result.Candidates[0].FinishReason
 	if baseResult.FinishReason != "" && baseResult.FinishReason != "STOP" {
 		return baseResult, geminiFinishFailure(baseResult.FinishReason)
 	}
 	if len(result.Candidates[0].Content.Parts) == 0 {
-		return baseResult, fmt.Errorf("unexpected gemini response format")
+		return baseResult, newFailure("unexpected gemini response format", errUnreadableAnswer)
 	}
 	var textParts []string
 	for _, part := range result.Candidates[0].Content.Parts {
@@ -264,7 +266,7 @@ func generateWithPrompt(ctx context.Context, apiKey, model string, maxTokens int
 		}
 	}
 	if len(textParts) == 0 {
-		return baseResult, fmt.Errorf("unexpected gemini response format")
+		return baseResult, newFailure("unexpected gemini response format", errUnreadableAnswer)
 	}
 	baseResult.Text = strings.Join(textParts, "")
 	return baseResult, nil

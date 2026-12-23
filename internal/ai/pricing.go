@@ -34,3 +34,16 @@ func priceFor(provider, model string, inputTokens int64) (modelPrice, bool) {
 	}
 	return price, true
 }
+
+// estimateCost prices one request from its usage.
+func estimateCost(provider, model string, r GenerationResult) (cost float64, tariff string, ok bool) {
+	if r.InputTokens <= 0 || r.OutputTokens <= 0 || r.CachedInputTokens < 0 || r.CachedInputTokens > r.InputTokens {
+		return 0, "", false
+	}
+	price, ok := priceFor(provider, model, r.InputTokens)
+	if !ok {
+		return 0, "", false
+	}
+	cost = (float64(r.InputTokens-r.CachedInputTokens)*price.input + float64(r.CachedInputTokens)*price.cached + float64(r.OutputTokens)*price.output) / 1e6
+	return cost, price.tariff, true
+}
