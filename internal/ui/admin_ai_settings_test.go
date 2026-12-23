@@ -149,3 +149,33 @@ func TestServiceProviderCatalogAndClaudeSettings(t *testing.T) {
 		t.Fatal("wrong model accepted")
 	}
 }
+
+func TestAdminAISettingsProvidersWithoutDefaultModel(t *testing.T) {
+	for _, id := range []string{ai.ProviderXAI, ai.ProviderDeepSeek, ai.ProviderOpenRouter} {
+		req := adminAISettingsRequest{Provider: id, MaxOutputTokens: 5000}
+		if _, err := buildAdminAISettingsUpdate(req); err == nil {
+			t.Fatalf("%s saved without a model", id)
+		}
+		req.Model = "some-model"
+		if id == ai.ProviderOpenRouter {
+			req.Model = "vendor/model:free"
+		}
+		update, err := buildAdminAISettingsUpdate(req)
+		if err != nil || update[id+"_reasoning_effort"] != ai.ReasoningDefault {
+			t.Fatal(update, err)
+		}
+		req.Model = "bad model"
+		if _, err := buildAdminAISettingsUpdate(req); err == nil {
+			t.Fatalf("%s accepted a bad model ID", id)
+		}
+		cfg := storage.AIConfig{Provider: id}
+		cfg.SetSettingsFor(id, storage.AIProviderSettings{APIKey: "synthetic-secret"})
+		if adminAISettingsPayload(cfg).Enabled {
+			t.Fatalf("%s enabled without a model", id)
+		}
+		cfg.SetSettingsFor(id, storage.AIProviderSettings{APIKey: "synthetic-secret", Model: "m"})
+		if !cfg.Enabled() {
+			t.Fatalf("%s disabled with a model", id)
+		}
+	}
+}

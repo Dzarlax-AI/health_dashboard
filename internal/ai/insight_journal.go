@@ -132,24 +132,13 @@ func journalStage(p Provider, c ProviderConfig, r GenerationResult, err error) J
 	if err != nil || s.Calls != 1 || r.InputTokens <= 0 || r.OutputTokens <= 0 || r.CachedInputTokens < 0 || r.CachedInputTokens > r.InputTokens || (r.TotalTokens != 0 && r.TotalTokens != r.InputTokens+r.OutputTokens) {
 		return s
 	}
-	// Snapshot of the experimental cmd/internal/insightprobe rates, USD
-	// per million input, cached input and output tokens. Not a billing receipt.
-	var input, cached, output float64
-	switch {
-	case s.Provider == ProviderOpenAI && s.Model == "gpt-6-luna":
-		input, cached, output = .10, .01, .50
-	case s.Provider == ProviderOpenAI && s.Model == "gpt-6.1-terra":
-		input, cached, output = 1, .05, 5
-	case s.Provider == ProviderOpenAI && s.Model == "gpt-6.2-sol":
-		input, cached, output = 2, .10, 10
-	case s.Provider == ProviderGemini && s.Model == "gemini-4-hydrogen":
-		input, cached, output = 1.5, .075, 7.5
-	default:
+	price, ok := priceFor(s.Provider, s.Model, r.InputTokens)
+	if !ok {
 		return s
 	}
-	cost := (float64(r.InputTokens-r.CachedInputTokens)*input + float64(r.CachedInputTokens)*cached + float64(r.OutputTokens)*output) / 1e6
+	cost := (float64(r.InputTokens-r.CachedInputTokens)*price.input + float64(r.CachedInputTokens)*price.cached + float64(r.OutputTokens)*price.output) / 1e6
 	s.CostUSD = &cost
-	s.Tariff = "insightprobe-2026-12-15"
+	s.Tariff = price.tariff
 	return s
 }
 

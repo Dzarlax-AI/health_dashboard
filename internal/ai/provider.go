@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -11,6 +12,10 @@ import (
 const (
 	ProviderGemini = "gemini"
 	ProviderOpenAI = "openai"
+	// Providers without a default model: an installation names one itself.
+	ProviderXAI        = "xai"
+	ProviderDeepSeek   = "deepseek"
+	ProviderOpenRouter = "openrouter"
 
 	DefaultMaxOutputTokens = 5000
 	PromptRevision         = "health-briefing-v15-qualitative-note"
@@ -52,16 +57,25 @@ func ValidReasoningEffortForProvider(descriptor ProviderDescriptor, value string
 
 // ValidReasoningEffortForProviderModel applies the model-sensitive Gemini 3
 // matrix at the single boundary where an editable model and reasoning value
-// become a provider request. Other providers retain their descriptor list.
+// become a provider request. Other providers accept their descriptor list and
+// the levels catalogued for the model. Every provider accepts
+// ReasoningDefault, which sends no reasoning field.
 func ValidReasoningEffortForProviderModel(providerID, model, value string) bool {
 	provider, err := GetProvider(providerID)
 	if err != nil {
 		return false
 	}
+	if value == ReasoningDefault {
+		return true
+	}
 	if providerID == ProviderGemini && isGemini3Model(model) {
 		return ValidGeminiThinkingLevel(model, value)
 	}
-	return ValidReasoningEffortForProvider(provider.Descriptor(), value)
+	if ValidReasoningEffortForProvider(provider.Descriptor(), value) {
+		return true
+	}
+	// Gemini's native path cannot send more than its descriptor list.
+	return providerID != ProviderGemini && slices.Contains(catalogEfforts(providerID, model), value)
 }
 
 // ProviderConfig is the active provider's resolved configuration. Adapters

@@ -499,9 +499,19 @@ func (c AIConfig) ActiveSettings() AIProviderSettings {
 	return c.SettingsFor(c.Provider)
 }
 
-// Enabled returns true when the active provider has an API key.
+// Enabled returns true when the active provider has an API key, and a model
+// if the provider has no default one.
 func (c AIConfig) Enabled() bool {
-	return c.Provider != "" && c.ActiveSettings().APIKey != ""
+	active := c.ActiveSettings()
+	if c.Provider == "" || active.APIKey == "" {
+		return false
+	}
+	if strings.TrimSpace(active.Model) == "" {
+		if provider, err := ai.GetProvider(c.Provider); err == nil && provider.Descriptor().DefaultModel == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func cloneAIConfig(in AIConfig) AIConfig {

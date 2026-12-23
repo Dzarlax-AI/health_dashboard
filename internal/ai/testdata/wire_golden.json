@@ -1,0 +1,410 @@
+{
+ "anthropic_default/none": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":5000,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}"
+ },
+ "anthropic_default/object": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":5000,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"output_config\":{\"format\":{\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"type\":\"json_schema\"}},\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}"
+ },
+ "anthropic_medium/none": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":5000,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-sonnet-5-6\",\"output_config\":{\"effort\":\"medium\"},\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}"
+ },
+ "anthropic_medium/object": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":5000,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-sonnet-5-6\",\"output_config\":{\"effort\":\"medium\",\"format\":{\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"type\":\"json_schema\"}},\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}"
+ },
+ "anthropic_none/none": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":5000,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"thinking\":{\"type\":\"disabled\"}}"
+ },
+ "anthropic_none/object": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":5000,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"output_config\":{\"format\":{\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"type\":\"json_schema\"}},\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"thinking\":{\"type\":\"disabled\"}}"
+ },
+ "anthropic_xhigh/none": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":900,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-test\",\"output_config\":{\"effort\":\"xhigh\"},\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}"
+ },
+ "anthropic_xhigh/object": {
+  "url": "https://api.anthropic.com/v1/messages",
+  "headers": {
+   "Anthropic-Version": [
+    "2026-10-21"
+   ],
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"max_tokens\":900,\"messages\":[{\"content\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"role\":\"user\"}],\"model\":\"claude-test\",\"output_config\":{\"effort\":\"xhigh\",\"format\":{\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"type\":\"json_schema\"}},\"system\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}"
+ },
+ "gemini_native_25/none": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use the evaluation date from the supplied health data; never infer it from server time.\\n\\nApple Health data (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000},\"model\":\"gemini-2.5-flash\",\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write the entire response in Serbian. All numbers and text must be in Serbian.\"}]}}"
+ },
+ "gemini_native_25/object": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use the evaluation date from the supplied health data; never infer it from server time.\\n\\nApple Health data (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"responseJsonSchema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"version\",\"items\",\"note\"],\"type\":\"object\"},\"responseMimeType\":\"application/json\"},\"model\":\"gemini-2.5-flash\",\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write the entire response in Serbian. All numbers and text must be in Serbian.\"}]}}"
+ },
+ "gemini_native_3/none": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use the evaluation date from the supplied health data; never infer it from server time.\\n\\nApple Health data (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}},\"model\":\"gemini-3-flash-preview\",\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write the entire response in Serbian. All numbers and text must be in Serbian.\"}]}}"
+ },
+ "gemini_native_3/object": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use the evaluation date from the supplied health data; never infer it from server time.\\n\\nApple Health data (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"responseJsonSchema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"version\",\"items\",\"note\"],\"type\":\"object\"},\"responseMimeType\":\"application/json\",\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}},\"model\":\"gemini-3-flash-preview\",\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write the entire response in Serbian. All numbers and text must be in Serbian.\"}]}}"
+ },
+ "gemini_native_4/none": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use the evaluation date from the supplied health data; never infer it from server time.\\n\\nApple Health data (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000},\"model\":\"gemini-4-hydrogen\",\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write the entire response in Serbian. All numbers and text must be in Serbian.\"}]}}"
+ },
+ "gemini_native_4/object": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use the evaluation date from the supplied health data; never infer it from server time.\\n\\nApple Health data (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"responseJsonSchema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"version\",\"items\",\"note\"],\"type\":\"object\"},\"responseMimeType\":\"application/json\"},\"model\":\"gemini-4-hydrogen\",\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write the entire response in Serbian. All numbers and text must be in Serbian.\"}]}}"
+ },
+ "gemini_shared_default/none": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000},\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}]}}"
+ },
+ "gemini_shared_default/object": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"responseJsonSchema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"version\",\"items\",\"note\"],\"type\":\"object\"},\"responseMimeType\":\"application/json\"},\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}]}}"
+ },
+ "gemini_shared_medium/none": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"thinkingConfig\":{\"thinkingLevel\":\"MEDIUM\"}},\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}]}}"
+ },
+ "gemini_shared_medium/object": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"responseJsonSchema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"version\",\"items\",\"note\"],\"type\":\"object\"},\"responseMimeType\":\"application/json\",\"thinkingConfig\":{\"thinkingLevel\":\"MEDIUM\"}},\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}]}}"
+ },
+ "gemini_shared_none/none": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"thinkingConfig\":{\"thinkingBudget\":0}},\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}]}}"
+ },
+ "gemini_shared_none/object": {
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  "headers": {
+   "Content-Type": [
+    "application/json"
+   ],
+   "X-Goog-Api-Key": [
+    "synthetic-key"
+   ]
+  },
+  "body": "{\"contents\":[{\"parts\":[{\"text\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":5000,\"responseJsonSchema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"version\",\"items\",\"note\"],\"type\":\"object\"},\"responseMimeType\":\"application/json\",\"thinkingConfig\":{\"thinkingBudget\":0}},\"systemInstruction\":{\"parts\":[{\"text\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\"}]}}"
+ },
+ "openai_gpt6_default/none": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":700,\"model\":\"gpt-6-luna\",\"reasoning\":{\"effort\":\"medium\"},\"store\":false}"
+ },
+ "openai_gpt6_default/object": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":700,\"model\":\"gpt-6-luna\",\"reasoning\":{\"effort\":\"medium\"},\"store\":false,\"text\":{\"format\":{\"name\":\"wire_v1\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"strict\":true,\"type\":\"json_schema\"}}}"
+ },
+ "openai_gpt6_max/none": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-6-luna\",\"reasoning\":{\"effort\":\"max\"},\"store\":false}"
+ },
+ "openai_gpt6_max/object": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-6-luna\",\"reasoning\":{\"effort\":\"max\"},\"store\":false,\"text\":{\"format\":{\"name\":\"wire_v1\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"strict\":true,\"type\":\"json_schema\"}}}"
+ },
+ "openai_luna_default/none": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-5.6-luna\",\"reasoning\":{\"effort\":\"none\"},\"store\":false,\"text\":{\"verbosity\":\"low\"}}"
+ },
+ "openai_luna_default/object": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-5.6-luna\",\"reasoning\":{\"effort\":\"none\"},\"store\":false,\"text\":{\"format\":{\"name\":\"wire_v1\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"strict\":true,\"type\":\"json_schema\"},\"verbosity\":\"low\"}}"
+ },
+ "openai_o_high/none": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"o4-mini\",\"reasoning\":{\"effort\":\"high\"},\"store\":false}"
+ },
+ "openai_o_high/object": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"o4-mini\",\"reasoning\":{\"effort\":\"high\"},\"store\":false,\"text\":{\"format\":{\"name\":\"wire_v1\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"strict\":true,\"type\":\"json_schema\"}}}"
+ },
+ "openai_plain/none": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-4.1\",\"store\":false}"
+ },
+ "openai_plain/object": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-4.1\",\"store\":false,\"text\":{\"format\":{\"name\":\"wire_v1\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"strict\":true,\"type\":\"json_schema\"}}}"
+ },
+ "openai_sol_xhigh/none": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-6.2-sol\",\"reasoning\":{\"effort\":\"xhigh\"},\"store\":false}"
+ },
+ "openai_sol_xhigh/object": {
+  "url": "https://api.openai.com/v1/responses",
+  "headers": {
+   "Authorization": [
+    "Bearer synthetic-key"
+   ],
+   "Content-Type": [
+    "application/json"
+   ]
+  },
+  "body": "{\"input\":\"Use only dates present in the supplied data; never infer a date from server time.\\n\\nHealth context (JSON):\\n\\n{\\\"date\\\":\\\"2026-01-02\\\",\\\"steps\\\":1200}\",\"instructions\":\"system \\u003cprompt\\u003e \\u0026 rules\\n\\nRESPONSE LANGUAGE: Write natural-language prose in Serbian. Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.\",\"max_output_tokens\":5000,\"model\":\"gpt-6.2-sol\",\"reasoning\":{\"effort\":\"xhigh\"},\"store\":false,\"text\":{\"format\":{\"name\":\"wire_v1\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"items\":{\"items\":{\"anyOf\":[{\"description\":\"d\",\"type\":\"string\"},{\"type\":\"null\"}]},\"type\":\"array\"},\"note\":{\"additionalProperties\":false,\"properties\":{\"text\":{\"description\":\"d\",\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"},\"version\":{\"enum\":[\"v1\"],\"type\":\"string\"}},\"required\":[\"items\",\"note\",\"version\"],\"type\":\"object\"},\"strict\":true,\"type\":\"json_schema\"}}}"
+ }
+}

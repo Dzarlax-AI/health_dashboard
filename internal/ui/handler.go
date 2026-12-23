@@ -2705,6 +2705,12 @@ func buildAdminAISettingsUpdate(body adminAISettingsRequest) (map[string]string,
 	if body.Model == "" {
 		body.Model = descriptor.DefaultModel
 	}
+	if body.Model == "" {
+		return nil, fmt.Errorf("model is required")
+	}
+	if !ai.ValidModelID(body.Provider, body.Model) {
+		return nil, fmt.Errorf("invalid model ID")
+	}
 	if body.Provider == ai.ProviderAnthropic && !ai.ValidClaudeModel(body.Model) {
 		return nil, fmt.Errorf("invalid Claude model")
 	}
