@@ -3373,6 +3373,7 @@ export interface components {
                             label: string;
                         };
                         as_of?: string;
+                        fraction?: number;
                         icon?: string;
                         id: string;
                         navigation?: {
@@ -3408,6 +3409,7 @@ export interface components {
                         state_text?: string;
                         title: string;
                         tone?: string;
+                        value_short_text?: string;
                         value_text: string;
                     }[];
                 };
@@ -3840,6 +3842,7 @@ export interface components {
                             label: string;
                         };
                         as_of?: string;
+                        fraction?: number;
                         icon?: string;
                         id: string;
                         navigation?: {
@@ -3875,6 +3878,7 @@ export interface components {
                         state_text?: string;
                         title: string;
                         tone?: string;
+                        value_short_text?: string;
                         value_text: string;
                     }[];
                 };

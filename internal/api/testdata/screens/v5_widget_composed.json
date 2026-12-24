@@ -87,6 +87,106 @@
       }
     },
     {
+      "id": "widget.tiles",
+      "type": "tile_grid",
+      "as_of": "2026-12-11",
+      "tile_grid": {
+        "tiles": [
+          {
+            "id": "load",
+            "title": "Нагрузка",
+            "value_text": "110%",
+            "fraction": 1,
+            "state_text": "больше обычного",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Нагрузка",
+              "screen": "energy"
+            }
+          },
+          {
+            "id": "resting_hr",
+            "title": "Пульс во сне",
+            "value_text": "61 уд/мин",
+            "value_short_text": "61",
+            "icon": "heart",
+            "state_text": "выше обычного",
+            "tone": "warning",
+            "range": {
+              "low": 50,
+              "high": 56,
+              "value": 61
+            },
+            "range_text": "Обычно 50–56 уд/мин",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Пульс во сне",
+              "metric": "resting_heart_rate",
+              "monitor": {
+                "key": "resting_hr",
+                "title": "Пульс во сне",
+                "value_text": "61 уд/мин",
+                "state_text": "выше обычного",
+                "range_text": "Обычно 50–56 уд/мин",
+                "as_of": "2026-12-11",
+                "band": {
+                  "low": 50,
+                  "high": 56
+                }
+              }
+            }
+          },
+          {
+            "id": "hrv",
+            "title": "ВСР во сне",
+            "value_text": "48 мс",
+            "value_short_text": "48",
+            "icon": "waveform",
+            "state_text": "данные за 10 декабря",
+            "tone": "neutral",
+            "as_of": "2026-12-10",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "ВСР во сне",
+              "metric": "heart_rate_variability",
+              "monitor": {
+                "key": "hrv",
+                "title": "ВСР во сне",
+                "value_text": "48 мс",
+                "state_text": "данные за 10 декабря",
+                "as_of": "2026-12-10"
+              }
+            }
+          },
+          {
+            "id": "spo2",
+            "title": "SpO₂",
+            "value_text": "97 %",
+            "value_short_text": "97%",
+            "icon": "drop",
+            "state_text": "как обычно",
+            "tone": "neutral",
+            "note": "за ночь",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "SpO₂",
+              "metric": "blood_oxygen_saturation",
+              "monitor": {
+                "key": "spo2",
+                "title": "SpO₂",
+                "value_text": "97 %",
+                "state_text": "как обычно",
+                "as_of": "2026-12-11"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "id": "widget.verdict",
       "type": "callout",
       "as_of": "2026-12-11",

@@ -9062,6 +9062,9 @@
                           "as_of": {
                             "type": "string"
                           },
+                          "fraction": {
+                            "type": "number"
+                          },
                           "icon": {
                             "type": "string"
                           },
@@ -9178,6 +9181,9 @@
                             "type": "string"
                           },
                           "tone": {
+                            "type": "string"
+                          },
+                          "value_short_text": {
                             "type": "string"
                           },
                           "value_text": {
@@ -10791,6 +10797,9 @@
                         "as_of": {
                           "type": "string"
                         },
+                        "fraction": {
+                          "type": "number"
+                        },
                         "icon": {
                           "type": "string"
                         },
@@ -10907,6 +10916,9 @@
                           "type": "string"
                         },
                         "tone": {
+                          "type": "string"
+                        },
+                        "value_short_text": {
                           "type": "string"
                         },
                         "value_text": {
