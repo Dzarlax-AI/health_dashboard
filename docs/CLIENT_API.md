@@ -410,6 +410,12 @@ the widget among the five; the values beside it are the first others in this
 order. A value of another day has its date in `caption`, a missing value is a
 dash without `fraction`. The block `widget.verdict` (`callout`) is the conclusion
 of the day, absent when there is none.
+The block `widget.tiles` (`tile_grid`) is for the watch: `load`, the load of the
+day with an arc in `fraction`, then the `resting_hr`, `hrv` and `spo2` tiles of
+the Today monitor, unchanged. A tile the monitor does not have is absent.
+`value_short_text` is the value without its unit for a watch face. These values
+stay out of the `ring_row` blocks because the released phone widget lists every
+value of those.
 The client shows these texts as they are and computes nothing.
 
 `/api/screens/{key}` and `ScreenView` are in the protected baseline

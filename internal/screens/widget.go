@@ -3,6 +3,8 @@ package screens
 import (
 	"cmp"
 	"math"
+	"slices"
+	"strings"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	api "health-receiver/internal/api"
@@ -60,6 +62,8 @@ func BuildWidget(in TodayInput, activity WidgetActivity) api.ScreenView {
 		}
 	}
 
+	load := view.Hero.RingRow.Items[1]
+	tiles := widgetTiles(in, view)
 	view.Key, view.Labels, view.RefreshAfterSeconds = api.ScreenKeyWidget, nil, 0
 	view.Hero = &api.ScreenBlock{ID: "widget.hero", Type: api.ScreenBlockRingRow, AsOf: date, RingRow: &api.ScreenRingRow{Items: []api.ScreenRingItem{energy, recovery, sleep}}}
 	trends := newTexts(catalog, api.ScreenKeyTrends, tx.lang)
@@ -82,9 +86,44 @@ func BuildWidget(in TodayInput, activity WidgetActivity) api.ScreenView {
 			return formatDuration(int(math.Round(v)), tx.lang)
 		}),
 	}}}}
+	title = trends.text("metric_load")
+	tiles = append([]api.ScreenTile{{ID: "load", Title: title, ValueText: load.ValueText, Fraction: load.Fraction, AsOf: load.AsOf,
+		StateText: cmp.Or(caption(load.AsOf, false), load.Caption), Navigation: todayDestination("energy", "", title)}}, tiles...)
+	view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "widget.tiles", Type: api.ScreenBlockTileGrid, AsOf: date, TileGrid: &api.ScreenTileGrid{Tiles: tiles}})
 	// Without a verdict the widget shows the values alone.
 	if v := in.Insights.Verdict; v != nil && v.Title != "" {
 		view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "widget.verdict", Type: api.ScreenBlockCallout, AsOf: date, Callout: &api.ScreenCallout{Title: v.Title, Body: v.Reason, Tone: "neutral"}})
 	}
 	return view
+}
+
+// widgetTiles are the pulse, HRV and SpO2 tiles of the health monitor of
+// Today, unchanged. They go into a tile_grid, not into the ring rows: the
+// released phone widget lists every ring_row value and skips other blocks.
+func widgetTiles(in TodayInput, today api.ScreenView) (out []api.ScreenTile) {
+	units := map[string]string{}
+	for _, m := range in.Insights.Monitor {
+		units[m.Key] = m.Unit
+	}
+	for _, b := range today.Blocks {
+		if b.ID != "today.monitor" || b.TileGrid == nil {
+			continue
+		}
+		for _, key := range []string{"resting_hr", "hrv", "spo2"} {
+			i := slices.IndexFunc(b.TileGrid.Tiles, func(t api.ScreenTile) bool { return t.ID == key })
+			if i < 0 {
+				continue
+			}
+			tile := b.TileGrid.Tiles[i]
+			short := strings.TrimSpace(strings.TrimSuffix(tile.ValueText, units[key]))
+			if units[key] == "%" && short != tile.ValueText {
+				short += "%"
+			}
+			if short != tile.ValueText {
+				tile.ValueShortText = short
+			}
+			out = append(out, tile)
+		}
+	}
+	return out
 }

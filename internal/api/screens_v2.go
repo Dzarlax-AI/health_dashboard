@@ -177,9 +177,14 @@ type ScreenTile struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	ValueText string `json:"value_text"`
-	Icon      string `json:"icon,omitempty"`
-	StateText string `json:"state_text,omitempty"`
-	Tone      string `json:"tone,omitempty"`
+	// ValueShortText is ValueText without its unit (a percent sign stays), for a
+	// place as small as a watch face. Screen readers always get ValueText.
+	ValueShortText string `json:"value_short_text,omitempty"`
+	// Fraction in [0, 1] fills an arc; absent means no arc.
+	Fraction  *float64 `json:"fraction,omitempty"`
+	Icon      string   `json:"icon,omitempty"`
+	StateText string   `json:"state_text,omitempty"`
+	Tone      string   `json:"tone,omitempty"`
 	// Range is the tile geometry: where Value sits between Low and High.
 	Range      *ScreenTileRange  `json:"range,omitempty"`
 	RangeText  string            `json:"range_text,omitempty"`
@@ -450,6 +455,9 @@ func (b ScreenBlock) validateV2() error {
 			ids[tile.ID] = true
 			if r := tile.Range; r != nil && (!finite(r.Low) || !finite(r.High) || !finite(r.Value) || r.Low > r.High) {
 				return fmt.Errorf("tile %q range needs finite low <= high and a value", tile.ID)
+			}
+			if !validFraction(tile.Fraction) {
+				return fmt.Errorf("tile %q fraction outside [0, 1]", tile.ID)
 			}
 			if tile.AsOf != "" && !isDate(tile.AsOf) {
 				return errors.New("tile as_of must be YYYY-MM-DD")
