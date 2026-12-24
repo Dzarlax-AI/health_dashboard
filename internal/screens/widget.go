@@ -70,10 +70,14 @@ func BuildWidget(in TodayInput, activity WidgetActivity) api.ScreenView {
 		}
 		return item
 	}
+	steps := sum("steps", "step_count", trends.text("metric_steps"), activity.Steps, func(v float64) string {
+		return groupThousands(formatNumber(math.Round(v), 0, tx.lang), tx.lang)
+	})
+	if activity.Steps != nil {
+		steps.ValueShortText = shortThousands(math.Round(activity.Steps.Value), tx.lang)
+	}
 	view.Blocks = []api.ScreenBlock{{ID: "widget.activity", Type: api.ScreenBlockRingRow, AsOf: date, RingRow: &api.ScreenRingRow{Items: []api.ScreenRingItem{
-		sum("steps", "step_count", trends.text("metric_steps"), activity.Steps, func(v float64) string {
-			return groupThousands(formatNumber(math.Round(v), 0, tx.lang), tx.lang)
-		}),
+		steps,
 		sum("exercise", "apple_exercise_time", trends.text("metric_exercise"), activity.ExerciseMinutes, func(v float64) string {
 			return formatDuration(int(math.Round(v)), tx.lang)
 		}),

@@ -72,6 +72,10 @@ type ScreenRingItem struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	ValueText string `json:"value_text"`
+	// ValueShortText replaces ValueText only where that cannot be read in full,
+	// such as a round widget: "12k" for 12,900 steps. Absent means ValueText
+	// is short enough. Screen readers always get ValueText.
+	ValueShortText string `json:"value_short_text,omitempty"`
 	// Fraction in [0, 1] fills the arc; absent means no arc.
 	Fraction   *float64          `json:"fraction,omitempty"`
 	Caption    string            `json:"caption,omitempty"`

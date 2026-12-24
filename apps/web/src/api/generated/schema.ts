@@ -3345,6 +3345,7 @@ export interface components {
                         };
                         title: string;
                         tone?: string;
+                        value_short_text?: string;
                         value_text: string;
                     }[];
                 };
@@ -3811,6 +3812,7 @@ export interface components {
                         };
                         title: string;
                         tone?: string;
+                        value_short_text?: string;
                         value_text: string;
                     }[];
                 };

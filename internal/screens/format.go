@@ -104,6 +104,19 @@ var unitLabels = map[string][3]string{ // en, ru, sr
 
 var unitDecimals = map[string]int{"bpm": 0, "ms": 0, "kcal": 0, "steps": 0, "km": 1, "celsius": 1}
 
+// shortThousands is a count from 10 000 up in whole thousands, "" below that.
+// It rounds down: a widget must not show steps that were not walked yet.
+func shortThousands(v float64, lang string) string {
+	if v < 10000 {
+		return ""
+	}
+	suffix := "k"
+	if lang == "ru" {
+		suffix = "к"
+	}
+	return formatNumber(math.Floor(v/1000), 0, lang) + suffix
+}
+
 // groupThousands inserts the thousands separator of the language into the
 // integer part: "8,432" (en), "8 432" with a no-break space (ru), "8.432" (sr).
 func groupThousands(s, lang string) string {

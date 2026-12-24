@@ -8948,6 +8948,9 @@
                           "tone": {
                             "type": "string"
                           },
+                          "value_short_text": {
+                            "type": "string"
+                          },
                           "value_text": {
                             "type": "string"
                           }
@@ -10672,6 +10675,9 @@
                           "type": "string"
                         },
                         "tone": {
+                          "type": "string"
+                        },
+                        "value_short_text": {
                           "type": "string"
                         },
                         "value_text": {
