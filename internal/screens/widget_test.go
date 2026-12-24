@@ -66,3 +66,27 @@ func TestWidgetKeepsTheDateOfAnOlderRecovery(t *testing.T) {
 		t.Fatalf("older recovery %+v", r)
 	}
 }
+
+func TestWidgetShortStepsFromTenThousand(t *testing.T) {
+	for _, tc := range []struct {
+		steps             float64
+		lang, full, short string
+	}{
+		{9999, "ru", groupThousands("9999", "ru"), ""},
+		{10000, "ru", groupThousands("10000", "ru"), "10к"},
+		{12900, "ru", groupThousands("12900", "ru"), "12к"},
+		{12900, "en", "12,900", "12k"},
+		{12900, "sr", "12.900", "12k"},
+		{100500, "en", "100,500", "100k"},
+	} {
+		in := widgetInput("2026-12-11")
+		in.Lang = tc.lang
+		view := BuildWidget(in, WidgetActivity{Steps: &health.DatedValue{Value: tc.steps, Date: "2026-12-11"}})
+		if err := view.ValidateCatalog(5); err != nil {
+			t.Fatal(err)
+		}
+		if s := view.Blocks[0].RingRow.Items[0]; s.ValueText != tc.full || s.ValueShortText != tc.short {
+			t.Errorf("%s %v: %q, short %q", tc.lang, tc.steps, s.ValueText, s.ValueShortText)
+		}
+	}
+}
