@@ -20,8 +20,7 @@ import (
 // blocker 1).
 //
 // The window is anchored on `WakeTimeForDate(date, loc)` (which already
-// applies the longest-asleep-segment-within-±6h-of-midnight rule from
-// §0 blocker 2). When the wake-time resolver returns imputed/ok=false
+// applies the main-sleep rule from §0 blocker 2). When the wake-time resolver returns imputed/ok=false
 // (no main sleep found — pulled all-nighter, watch off, etc.), this
 // function falls back to a fixed 03:00–06:00 window of `date` and
 // returns imputed=true.

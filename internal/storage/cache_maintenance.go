@@ -107,6 +107,19 @@ type cacheMaintenanceVersions struct {
 	// they differ from the set frozen at grid rule 16.
 	GridLayers   gridLayerRuleSet
 	DeviceNights string
+	// WakeWindow is the rule of a date's wake and onset (wakeWindowRuleVersion).
+	// Rule 1 adds no text to the identity.
+	WakeWindow int
+}
+
+// wakeWindowChangeText is what a changed wake window rule adds to the
+// identity and to the phases that read it: baseline and sustained. The grid
+// follows sustained.
+func wakeWindowChangeText(v cacheMaintenanceVersions) string {
+	if v.WakeWindow <= 1 {
+		return ""
+	}
+	return fmt.Sprintf("\nwake_window=%d", v.WakeWindow)
 }
 
 // cacheMaintenanceVersionsHook lets a test bump one version without editing a
@@ -128,6 +141,7 @@ func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
 
 		GridLayers:   currentGridLayerRules(),
 		DeviceNights: currentDeviceNightRules(),
+		WakeWindow:   wakeWindowRuleVersion,
 	}
 	if cacheMaintenanceVersionsHook != nil {
 		cacheMaintenanceVersionsHook(&v)
@@ -145,7 +159,7 @@ func (v cacheMaintenanceVersions) identity() string {
 		v.Passive[0], v.Passive[1],
 		v.Acute[0], v.Acute[1],
 		v.Chronic[0], v.Chronic[1], v.Grid)
-	parts += deviceNightsChangeText(v) + gridLayersIdentityText(v)
+	parts += deviceNightsChangeText(v) + gridLayersIdentityText(v) + wakeWindowChangeText(v)
 	sum := sha256.Sum256([]byte(parts))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }

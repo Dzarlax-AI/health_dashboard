@@ -637,7 +637,7 @@ func (s *DB) buildDailyDerivedColumns(force bool) {
 	// v2.2 baseline_hr_overnight backfill. Runs AFTER the sleep block so
 	// `WakeTimeForDate` sees the freshest per-segment data. Per-date Go
 	// helper rather than a single SQL because the window resolution
-	// (longest asleep segment ±6h from midnight, last 3h) doesn't fit
+	// (the main sleep of the date, last 3h) doesn't fit
 	// cleanly into SQL without recursive CTEs. The buildBaselineHROvernightAll
 	// helper logs+continues on individual-date errors — one bad night
 	// shouldn't fail a months-long backfill.

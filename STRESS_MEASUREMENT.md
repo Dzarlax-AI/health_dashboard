@@ -28,14 +28,16 @@ methodology read isn't blocked on chasing them from other files:
    specific date d**. Algorithm — NOT "first asleep segment after
    noon" (breaks on siestas, night-shift, jet-lag):
    1. Pick the **longest continuous asleep segment** whose midpoint
-      falls within ±6 hours of local midnight for date d. This is
-      "the main sleep for night-ending-on-d".
+      falls within ±6 hours of local midnight for date d, or up to
+      12 hours after it when the segment lasts 3 hours or more (a late
+      night: asleep 03:00→09:30). This is "the main sleep for
+      night-ending-on-d".
    2. `wake_time[d]` = end of that segment.
    3. `sleep_onset[d]` = start of the next continuous asleep
-      segment whose midpoint falls within ±6 hours of local
-      midnight for date d+1.
+      segment found by the same rule for date d+1.
    4. If either is missing (no main sleep found in the window —
-      pulled all-nighter, watch off, etc.), fall back to default
+      pulled all-nighter, watch off, etc.), or the onset is 24 hours or
+      more after the wake (a night was not recorded), fall back to default
       `07:00–22:00` AND emit `imputed_awake_window` flag.
 
    This handles: late nights (asleep 02:00→10:00 → wake 10:00), shift
@@ -592,9 +594,10 @@ Decoupled from ENERGY_BANK cutover work — can ship independently.
    Awake window derives from `sleep_analysis` segments for the
    specific date d using the §0 blocker 2 rule: pick the **longest
    continuous asleep segment** whose midpoint falls within ±6 hours
-   of local midnight for date d, set `wake_time[d]` to its end;
+   of local midnight for date d (up to +12 hours for a segment of 3 hours
+   or more), set `wake_time[d]` to its end;
    `sleep_onset[d]` is the start of the next qualifying segment
-   (midpoint within ±6h of midnight for d+1). Fallback to
+   (the same rule for d+1). Fallback to
    `07:00–22:00` only when sleep data is `imputed_sleep` or stale,
    AND emit `imputed_awake_window` flag. Existing
    `internal/storage/typical_wake.go::GetTypicalWakeTime(days)` returns

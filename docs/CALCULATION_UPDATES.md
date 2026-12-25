@@ -2,6 +2,16 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-25 · A late night is a night for the awake window (wake window rule 2)
+
+**Rule.** `WakeTimeForDateContext` and `WakeTimesForDatesContext` looked for the main sleep only with its midpoint within 6 hours of local midnight. A sleep from 03:00 to 09:30 was no night, and both days next to it got the stand-in 07:00 / 22:00. Now the midpoint may be up to 12 hours after midnight (`pickNight`) when the sleep lasts 3 hours or more, the shortest night that makes a claim elsewhere (`dayFactsMinNight`). A shorter morning sleep stands in for no night, and the longest sleep still wins. A day whose next onset comes 24 hours or more after the wake keeps the stand-in window: a night between them was not recorded. `awakeAt` keeps its own window.
+
+**Reads it.** `baseline_hr_overnight`, `sustained_hr_load` with the stress flags, the day stress, the Energy of a profile with the stress drain on, the day's verdict and the typical bedtime behind the evening report hour.
+
+**Data.** Days with the stand-in window, of the last 90: 20 → 0 for the owner, 80 → 22 for the second profile. The two profiles whose nights are missing from the data do not change.
+
+**Versions and recompute.** `wakeWindowRuleVersion` 1 → 2 is in the identity and in the `baseline` and `sustained` components: the first start recomputes the whole history of the phases `baseline`, `sustained`, `derived` and `grid`. The schema contract does not change, and workers are not redeployed. A rollback to the previous image recomputes the same phases back.
+
 ## 2026-12-23 · The report uses the same night as the Sleep screen; a stage that did not occur is zero
 
 **Night.** `leadNightsSQL` (`internal/storage/lead_nights.go`) returns `completed_night_sleep` with the device and hours from `grid_sleep_days`. It is read by the morning report, the comparison with usual duration, the messages of the day, the series of nights for conclusions and the night episode. A `grid_sleep_days` row computed before the night arrived is not used. The input hash changes only if the device changed or the hours differ by a minute or more. The writing of nights and the device nights themselves read the source table. The view `sleep_duration_reference_v1` stays in the schema contract, but the comparison applies the same rule to these nights.
