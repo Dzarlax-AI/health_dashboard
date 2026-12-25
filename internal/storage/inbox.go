@@ -30,10 +30,11 @@ const (
 
 	CheckinSourceInbox = "inbox"
 
-	CheckinChannelIOSApp   = "ios_app"
-	CheckinChannelIOSPush  = "ios_push"
-	CheckinChannelWeb      = "web"
-	CheckinChannelTelegram = "telegram"
+	CheckinChannelIOSApp    = "ios_app"
+	CheckinChannelIOSPush   = "ios_push"
+	CheckinChannelIOSWidget = "ios_widget"
+	CheckinChannelWeb       = "web"
+	CheckinChannelTelegram  = "telegram"
 
 	CheckinAnswerStatusSaved           = "saved"
 	CheckinAnswerStatusAlreadyAnswered = "already_answered"
@@ -235,7 +236,7 @@ func CheckinInboxLogicalKey(localDate string) string {
 
 func ValidateCheckinChannel(channel string) error {
 	switch channel {
-	case CheckinChannelIOSApp, CheckinChannelIOSPush, CheckinChannelWeb, CheckinChannelTelegram:
+	case CheckinChannelIOSApp, CheckinChannelIOSPush, CheckinChannelIOSWidget, CheckinChannelWeb, CheckinChannelTelegram:
 		return nil
 	default:
 		return fmt.Errorf("invalid check-in channel %q", channel)
@@ -244,7 +245,7 @@ func ValidateCheckinChannel(channel string) error {
 
 func ValidateClientCheckinChannel(channel string) error {
 	switch channel {
-	case CheckinChannelIOSApp, CheckinChannelIOSPush, CheckinChannelWeb:
+	case CheckinChannelIOSApp, CheckinChannelIOSPush, CheckinChannelIOSWidget, CheckinChannelWeb:
 		return nil
 	default:
 		return fmt.Errorf("invalid client check-in channel %q", channel)

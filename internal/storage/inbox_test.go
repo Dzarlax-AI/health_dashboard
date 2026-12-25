@@ -21,7 +21,7 @@ func TestNormalizeReportPlainText(t *testing.T) {
 }
 
 func TestValidateCheckinChannels(t *testing.T) {
-	for _, ch := range []string{CheckinChannelIOSApp, CheckinChannelWeb} {
+	for _, ch := range []string{CheckinChannelIOSApp, CheckinChannelIOSPush, CheckinChannelIOSWidget, CheckinChannelWeb} {
 		if err := ValidateClientCheckinChannel(ch); err != nil {
 			t.Fatalf("client channel %q rejected: %v", ch, err)
 		}
