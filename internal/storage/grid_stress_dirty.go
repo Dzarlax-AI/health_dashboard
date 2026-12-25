@@ -4,12 +4,16 @@ import (
 	"context"
 	"log"
 	"sort"
+	"strings"
 	"time"
 )
 
 // Dirty dates of the day-stress layer (grid rule 3). The awake window of date
 // D can run past midnight into D+1, so a workout or a step or heart-rate
-// sample early on D+1 can change D's day stress. Such an input marks D too.
+// sample early on D+1 can change D's day stress. Such an input marks D too, and
+// so does a sleep on D+1: its start is the onset of D, the end of that window.
+// The phases before the grid need no mark: a repair runs them from weeks before
+// the oldest dirty date.
 
 // gridPreviousAwakeDates returns, for every instant, local(instant)-1 when the
 // instant lies before the end of the last hour slot of that day's awake window
@@ -94,25 +98,67 @@ func gridStressSlotEnd(end time.Time) time.Time {
 	return t
 }
 
+// sleepOnsetEndHour is the local hour from which a sleep belongs to the next
+// midnight (its midpoint is within midnightWindow before it), not to the last.
+const sleepOnsetEndHour = 18
+
+// isSleepSegmentMetric reports the metrics the awake window is read from
+// (fetchAsleepSegmentsContext).
+func isSleepSegmentMetric(metric string) bool {
+	switch metric {
+	case "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified":
+		return true
+	}
+	return false
+}
+
+// sleepSegmentMetricsSQL lists the metrics of isSleepSegmentMetric.
+const sleepSegmentMetricsSQL = `('sleep_deep','sleep_rem','sleep_core','sleep_unspecified')`
+
+// daysBefore returns the day before each date: the days whose onset the sleep
+// of these dates can set.
+func daysBefore(dates []string) []string {
+	out := make([]string, len(dates))
+	for i, d := range dates {
+		out[i] = subtractDays(d, 1)
+	}
+	return out
+}
+
 // gridPointSpillDates applies gridPreviousAwakeDates to the step and heart-rate
-// points of an ingest batch. It runs before the ingest transaction and never
+// points of an ingest batch and adds the day before of its sleep segments,
+// whatever their value: a zero removes one. It runs before the ingest transaction and never
 // fails the ingest.
 func (s *DB) gridPointSpillDates(points []MetricPoint) []string {
-	var instants []time.Time
+	var instants, asleep []time.Time
 	for _, p := range points {
-		if p.MetricName != "step_count" && p.MetricName != "heart_rate" {
+		segment := isSleepSegmentMetric(p.MetricName) && !strings.Contains(p.Date, " 00:00:00")
+		if !segment && p.MetricName != "step_count" && p.MetricName != "heart_rate" {
 			continue
 		}
-		if at, err := parseMetricDate(p.Date); err == nil {
+		at, err := parseMetricDate(p.Date)
+		if err != nil {
+			continue
+		}
+		if segment {
+			asleep = append(asleep, at)
+		} else {
 			instants = append(instants, at)
 		}
 	}
-	if len(instants) == 0 {
+	if len(instants) == 0 && len(asleep) == 0 {
 		return nil
 	}
 	ctx, cancel := queryCtx()
 	defer cancel()
-	return s.gridPreviousAwakeDates(ctx, instants, s.reportTZLocationContext(ctx))
+	loc := s.reportTZLocationContext(ctx)
+	var ended []string
+	for _, at := range asleep {
+		if local := at.In(loc); local.Hour() < sleepOnsetEndHour {
+			ended = append(ended, local.Format(isoDate))
+		}
+	}
+	return uniqueStepDates(append(daysBefore(ended), s.gridPreviousAwakeDates(ctx, instants, loc)...))
 }
 
 // gridWorkoutDates are the local dates a workout reaches in the day stress:

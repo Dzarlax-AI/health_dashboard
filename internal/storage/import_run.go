@@ -375,7 +375,11 @@ func (s *ImportSession) commitPromote() (ImportCounters, error) {
 	if err != nil {
 		return s.failCommit(tx, fmt.Errorf("lock imported cache dates: %w", err))
 	}
-	var stepDays []string
+	var stepDays, sleepDays []string
+	if err = tx.QueryRow(ctx, `select array(select distinct local_date from import_run_coverage
+		where import_run_id=$1 and metric_name in `+sleepSegmentMetricsSQL+`)`, s.runID).Scan(&sleepDays); err != nil {
+		return s.failCommit(tx, err)
+	}
 	if err = tx.QueryRow(ctx, `select array(select distinct local_date from import_run_coverage
 		where import_run_id=$1 and metric_name in `+storedStepsSQL+`)`, s.runID).Scan(&stepDays); err != nil {
 		return s.failCommit(tx, err)
@@ -396,7 +400,7 @@ func (s *ImportSession) commitPromote() (ImportCounters, error) {
 	if err = refreshStepAliasDates(ctx, tx, aliases); err != nil {
 		return s.failCommit(tx, err)
 	}
-	coverageDates = append(coverageDates, aliases...)
+	coverageDates = append(append(coverageDates, aliases...), daysBefore(sleepDays)...)
 	if err := s.db.recordCacheDirtyWithHRVRepairsTx(ctx, tx, cacheState, coverageDates, repairs.hrvDates, repairs.withdrawals...); err != nil {
 		return s.failCommit(tx, fmt.Errorf("mark imported cache dates dirty: %w", err))
 	}

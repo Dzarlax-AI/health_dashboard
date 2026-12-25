@@ -13,6 +13,7 @@ func (s *DB) BulkInsertPoints(description string, points []MetricPoint) (int, er
 	if len(points) == 0 {
 		return 0, nil
 	}
+	spill := s.gridPointSpillDates(points)
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
@@ -58,7 +59,7 @@ func (s *DB) BulkInsertPoints(description string, points []MetricPoint) (int, er
 	if err != nil {
 		return 0, err
 	}
-	if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, append(cacheDatesFromPoints(points), aliases...), nil); err != nil {
+	if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, append(append(cacheDatesFromPoints(points), aliases...), spill...), nil); err != nil {
 		return 0, err
 	}
 	if err = refreshStepAliasDates(ctx, tx, aliases); err != nil {

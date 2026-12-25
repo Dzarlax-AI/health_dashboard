@@ -193,6 +193,42 @@ func TestWakeFromSegmentsLateNight(t *testing.T) {
 	}
 }
 
+// On the days the clocks change, noon and "a day later" are read off the clock.
+func TestWakeFromSegmentsClockChange(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Belgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(month time.Month, d1, h1, m1, d2, h2, m2 int) rawSleepSegment {
+		return rawSleepSegment{Start: time.Date(2026, month, d1, h1, m1, 0, 0, loc),
+			End: time.Date(2026, month, d2, h2, m2, 0, 0, loc), Source: "Watch"}
+	}
+	mar, oct := time.March, time.October
+	for _, c := range []struct {
+		name        string
+		day         time.Time
+		runs        []rawSleepSegment
+		wake, onset float64
+		imputed     bool
+	}{
+		{"spring: 23 h 15 min awake pass the clock time of the wake", time.Date(2026, mar, 28, 0, 0, 0, 0, loc),
+			[]rawSleepSegment{run(mar, 27, 23, 0, 28, 7, 0), run(mar, 29, 7, 15, 29, 11, 15)}, 7, 22, true},
+		{"spring: awake just under a day by the clock", time.Date(2026, mar, 28, 0, 0, 0, 0, loc),
+			[]rawSleepSegment{run(mar, 27, 23, 0, 28, 7, 0), run(mar, 29, 6, 45, 29, 11, 0)}, 7, 6.75, false},
+		{"autumn: 24 h 30 min awake end before the clock time of the wake", time.Date(2026, oct, 24, 0, 0, 0, 0, loc),
+			[]rawSleepSegment{run(oct, 23, 23, 0, 24, 7, 0), run(oct, 25, 6, 30, 25, 11, 0)}, 7, 6.5, false},
+		{"spring: midpoint 12:30 is past noon", time.Date(2026, mar, 29, 0, 0, 0, 0, loc),
+			[]rawSleepSegment{run(mar, 29, 10, 30, 29, 14, 30), run(mar, 30, 0, 30, 30, 8, 0)}, 7, 22, true},
+		{"autumn: midpoint 11:30 is before noon", time.Date(2026, oct, 25, 0, 0, 0, 0, loc),
+			[]rawSleepSegment{run(oct, 25, 9, 30, 25, 13, 30), run(oct, 26, 0, 30, 26, 8, 0)}, 13.5, 0.5, false},
+	} {
+		wake, onset, imputed := wakeFromSegments(nil, c.runs, "", c.day, loc)
+		if wake != c.wake || onset != c.onset || imputed != c.imputed {
+			t.Errorf("%s: %v %v imputed=%v, want %v %v imputed=%v", c.name, wake, onset, imputed, c.wake, c.onset, c.imputed)
+		}
+	}
+}
+
 func TestMergeSegments_BridgesShortAwake(t *testing.T) {
 	loc := time.UTC
 	base := time.Date(2026, 5, 13, 1, 0, 0, 0, loc)

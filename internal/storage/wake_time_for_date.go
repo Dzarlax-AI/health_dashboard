@@ -24,7 +24,7 @@ import (
 //     mid-night arousal does not split the main sleep).
 //  4. For wake_time: find the merged run whose MIDPOINT falls within ±6h
 //     of the local midnight that starts date d, or, for a run of at least
-//     lateNightMin, up to lateNightWindow after it: a sleep from 03:00 to
+//     lateNightMin, up to local noon: a sleep from 03:00 to
 //     09:30 is the night too. If multiple qualify, pick the longest;
 //     tie-break by later-ending end (matches spec "equally-long sleeps
 //     split around midnight → pick the one whose end is later").
@@ -32,8 +32,8 @@ import (
 //  5. For sleep_onset: same algorithm anchored to local midnight ending
 //     date d+1 (i.e. the start of the *next* night). onset = start of
 //     that run.
-//  6. If either is missing, or the onset comes 24 h or more after the wake
-//     (a night between them was not recorded) → fallback BOTH to default
+//  6. If either is missing, or by the clock the onset comes 24 h or more after
+//     the wake (a night between them was not recorded) → fallback BOTH to default
 //     07:00 / 22:00 and set imputed=true. ok=false only on hard DB error or unparseable
 //     date input.
 //
@@ -92,7 +92,10 @@ func wakeFromSegments(kinds sourceKinds, raws []rawSleepSegment, preferred strin
 	night := sleepPicker(kinds, raws, preferred, pickNight)
 	wake, wakeOK := night(d)                    // 00:00 local of date d (start of d)
 	onset, onsetOK := night(d.AddDate(0, 0, 1)) // 00:00 local of d+1
-	if !wakeOK || !onsetOK || onset.Start.Sub(wake.End) >= 24*time.Hour {
+	// By the clock, because the pair of hours is all the callers get: on the day
+	// of a clock change resolveAwakeBounds would put an onset after 23 h 15 min
+	// awake on the date of the wake.
+	if !wakeOK || !onsetOK || wallClock(onset.Start, loc).Sub(wallClock(wake.End, loc)) >= 24*time.Hour {
 		// imputed_awake_window flag path. Both fields fall back together
 		// so downstream consumers don't mix real + fake on the same day.
 		return 7.0, 22.0, true
@@ -287,20 +290,17 @@ const mergeTolerance = 30 * time.Minute
 // night ending/starting at that midnight. See spec §0 blocker 2.
 const midnightWindow = 6 * time.Hour
 
-// A late night has its midpoint between midnightWindow and lateNightWindow
-// after midnight. It must last lateNightMin, the shortest night that makes a
+// A late night has its midpoint between midnightWindow after midnight and
+// local noon. It must last lateNightMin, the shortest night that makes a
 // claim (dayFactsMinNight), so a morning nap does not stand in for a night
 // that was not recorded.
-const (
-	lateNightWindow = 12 * time.Hour
-	lateNightMin    = dayFactsMinNight * time.Hour
-)
+const lateNightMin = dayFactsMinNight * time.Hour
 
 // wakeWindowRuleVersion is the version of the rule that finds the wake and
 // onset of a date. The stored overnight heart rate, sustained load and day
 // stress read it, so a change recomputes them from the baseline phase on.
 //
-// v2: late nights (lateNightWindow) and no awake window of 24 h or more.
+// v2: late nights (lateNightMin) and no awake window of 24 h or more.
 const wakeWindowRuleVersion = 2
 
 // rawSleepSegment is one row from metric_points — a single sleep-stage
@@ -320,7 +320,7 @@ func (s *DB) fetchAsleepSegmentsContext(ctx context.Context, winStart, winEnd ti
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, qty, source
 		  FROM metric_points
-		 WHERE metric_name IN ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified')
+		 WHERE metric_name IN `+sleepSegmentMetricsSQL+`
 		   AND qty > 0
 		   AND quality = 'ok'
 		   AND SUBSTRING(date, 12, 8) != '00:00:00'
@@ -479,10 +479,11 @@ func pickMainSleep(segs []sleepSegment, refMidnight time.Time) (sleepSegment, bo
 
 // pickNight is pickMainSleep that also takes a late night.
 func pickNight(segs []sleepSegment, midnight time.Time) (sleepSegment, bool) {
+	noon := time.Date(midnight.Year(), midnight.Month(), midnight.Day(), 12, 0, 0, 0, midnight.Location())
 	return longestRun(segs, func(sg sleepSegment) bool {
 		diff := sg.Midpoint().Sub(midnight)
 		if diff > midnightWindow {
-			return diff <= lateNightWindow && sg.Duration() >= lateNightMin
+			return !sg.Midpoint().After(noon) && sg.Duration() >= lateNightMin
 		}
 		return diff >= -midnightWindow
 	})
@@ -509,6 +510,13 @@ func longestRun(segs []sleepSegment, qualifies func(sleepSegment) bool) (sleepSe
 		}
 	}
 	return best, found
+}
+
+// wallClock is what a local clock shows at t, as a UTC time: differences of
+// two such times ignore a clock change between them.
+func wallClock(t time.Time, loc *time.Location) time.Time {
+	t = t.In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 }
 
 // hourOfDay returns the local time-of-day as a fractional hour (e.g.

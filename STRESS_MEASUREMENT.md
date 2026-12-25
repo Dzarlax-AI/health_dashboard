@@ -29,14 +29,14 @@ methodology read isn't blocked on chasing them from other files:
    noon" (breaks on siestas, night-shift, jet-lag):
    1. Pick the **longest continuous asleep segment** whose midpoint
       falls within ±6 hours of local midnight for date d, or up to
-      12 hours after it when the segment lasts 3 hours or more (a late
+      local noon when the segment lasts 3 hours or more (a late
       night: asleep 03:00→09:30). This is "the main sleep for
       night-ending-on-d".
    2. `wake_time[d]` = end of that segment.
    3. `sleep_onset[d]` = start of the next continuous asleep
       segment found by the same rule for date d+1.
    4. If either is missing (no main sleep found in the window —
-      pulled all-nighter, watch off, etc.), or the onset is 24 hours or
+      pulled all-nighter, watch off, etc.), or by the clock the onset is 24 hours or
       more after the wake (a night was not recorded), fall back to default
       `07:00–22:00` AND emit `imputed_awake_window` flag.
 
@@ -594,7 +594,7 @@ Decoupled from ENERGY_BANK cutover work — can ship independently.
    Awake window derives from `sleep_analysis` segments for the
    specific date d using the §0 blocker 2 rule: pick the **longest
    continuous asleep segment** whose midpoint falls within ±6 hours
-   of local midnight for date d (up to +12 hours for a segment of 3 hours
+   of local midnight for date d (up to local noon for a segment of 3 hours
    or more), set `wake_time[d]` to its end;
    `sleep_onset[d]` is the start of the next qualifying segment
    (the same rule for d+1). Fallback to

@@ -4,11 +4,13 @@ Go schedules live processing and owns its transactions. The local migration embe
 
 ## 2026-12-25 · A late night is a night for the awake window (wake window rule 2)
 
-**Rule.** `WakeTimeForDateContext` and `WakeTimesForDatesContext` looked for the main sleep only with its midpoint within 6 hours of local midnight. A sleep from 03:00 to 09:30 was no night, and both days next to it got the stand-in 07:00 / 22:00. Now the midpoint may be up to 12 hours after midnight (`pickNight`) when the sleep lasts 3 hours or more, the shortest night that makes a claim elsewhere (`dayFactsMinNight`). A shorter morning sleep stands in for no night, and the longest sleep still wins. A day whose next onset comes 24 hours or more after the wake keeps the stand-in window: a night between them was not recorded. `awakeAt` keeps its own window.
+**Rule.** `WakeTimeForDateContext` and `WakeTimesForDatesContext` looked for the main sleep only with its midpoint within 6 hours of local midnight. A sleep from 03:00 to 09:30 was no night, and both days next to it got the stand-in 07:00 / 22:00. Now the midpoint may be up to local noon (`pickNight`) when the sleep lasts 3 hours or more, the shortest night that makes a claim elsewhere (`dayFactsMinNight`). A shorter morning sleep stands in for no night, and the longest sleep still wins. A day whose next onset comes 24 hours or more after the wake by the clock (also over a clock change) keeps the stand-in window: a night between them was not recorded. `awakeAt` keeps its own window.
 
 **Reads it.** `baseline_hr_overnight`, `sustained_hr_load` with the stress flags, the day stress, the Energy of a profile with the stress drain on, the day's verdict and the typical bedtime behind the evening report hour.
 
 **Data.** Days with the stand-in window, of the last 90: 20 → 0 for the owner, 80 → 22 for the second profile. The two profiles whose nights are missing from the data do not change.
+
+**Late data.** A sleep of D+1 is the onset of D, so adding, correcting or removing its segments marks D dirty too, on every path that writes them. Before, only D+1 was marked, and the stored day stress of D kept the old window until a step or heart-rate sample of the early morning marked it.
 
 **Versions and recompute.** `wakeWindowRuleVersion` 1 → 2 is in the identity and in the `baseline` and `sustained` components: the first start recomputes the whole history of the phases `baseline`, `sustained`, `derived` and `grid`. The schema contract does not change, and workers are not redeployed. A rollback to the previous image recomputes the same phases back.
 
