@@ -320,7 +320,7 @@ scripts/deploy-tenant-schema-gate.sh \
   --service health-receiver \
   --primary-schema health \
   --audit-env &lt;deploy-dir&gt;/secure/audit.env \
-  --network infra \
+  --network &lt;db-network&gt; \
   --readiness-timeout 120</code></pre>
     <p class="note">
       Commands with secrets are not run through shell history in clear text. The specific Docker network name

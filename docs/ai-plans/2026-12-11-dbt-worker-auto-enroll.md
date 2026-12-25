@@ -22,7 +22,7 @@ Acceptance criteria:
 
 ## How it works now
 
-- `<deploy-dir>/secure/dbt-admin` and `<deploy-dir>/secure/health-dbt-<id>`: each has `compose.yml` (shared template, network `infra`, `read_only`, `cap_drop`), `worker.env` and `profile.dsn`. The compose project is named after the directory; for admin it is `health-dbt-admin`.
+- `<deploy-dir>/secure/dbt-admin` and `<deploy-dir>/secure/health-dbt-<id>`: each has `compose.yml` (shared template, the database network, `read_only`, `cap_drop`), `worker.env` and `profile.dsn`. The compose project is named after the directory; for admin it is `health-dbt-admin`.
 - The secret is issued by `/app/dbt_worker_secret --schema --tenant-id --out` from the backend image under the administrative isolation environment (`docs/DBT_WORKER.md`, step 3).
 - Enablement: `UPDATE hdbt_state SET shadow_enabled=true` in the profile's session (step 6).
 - Without a worker a profile has Energy, Recovery, sleep and the verdict (the fallback path in Go). There is no health monitor and no weekly shifts: only dbt computes `insight_day`.
