@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Optional: reject private deployment details in staged files.
+# Install once: git config core.hooksPath scripts/git-hooks
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+files=()
+while IFS= read -r -d '' f; do files+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+[ "${#files[@]}" -eq 0 ] && exit 0
+cd "$root" && python3 scripts/check-public-leaks.py "${files[@]}"

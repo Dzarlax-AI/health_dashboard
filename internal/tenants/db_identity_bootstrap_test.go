@@ -62,7 +62,7 @@ func TestDatabaseIdentityManifestSecureIO(t *testing.T) {
 	base := DatabaseIdentityManifest{
 		Version:   databaseIdentityManifestVersion,
 		CreatedAt: "2026-07-19T12:00:00Z",
-		Target:    DatabaseIdentityTarget{SystemIdentifier: "123456", DatabaseOID: 42, DatabaseName: "aistack"},
+		Target:    DatabaseIdentityTarget{SystemIdentifier: "123456", DatabaseOID: 42, DatabaseName: "healthdb"},
 		FixedRoles: []DatabaseIdentityRoleState{
 			{Name: DatabaseAdminRole, Config: []string{}},
 			{Name: DatabaseRegistryRole, Config: []string{}},
@@ -148,7 +148,7 @@ func TestDatabaseIdentityManifestSecureIO(t *testing.T) {
 			"unknown":  []byte(strings.Replace(string(valid), `"version": 2,`, `"version": 2, "unknown": true,`, 1)),
 			"trailing": append(append([]byte{}, valid...), []byte(` {}`)...),
 			"corrupt":  []byte(`{"version":2,"created_at":`),
-			"checksum": []byte(strings.Replace(string(valid), `"aistack"`, `"otherdb"`, 1)),
+			"checksum": []byte(strings.Replace(string(valid), `"healthdb"`, `"otherdb"`, 1)),
 			"oversize": make([]byte, databaseIdentityManifestMaxBytes+1),
 		}
 		for name, data := range cases {
@@ -167,7 +167,7 @@ func TestValidateDatabaseIdentityManifestRejectsHostileTokensAndDuplicates(t *te
 	base := DatabaseIdentityManifest{
 		Version:               databaseIdentityManifestVersion,
 		CreatedAt:             "2026-07-19T12:00:00Z",
-		Target:                DatabaseIdentityTarget{SystemIdentifier: "123456", DatabaseOID: 42, DatabaseName: "aistack"},
+		Target:                DatabaseIdentityTarget{SystemIdentifier: "123456", DatabaseOID: 42, DatabaseName: "healthdb"},
 		RegistrySchemaExisted: true,
 		RegistrySchemaOwner:   "health_user",
 		RegistrySchemaACL:     []DatabaseIdentityACL{{Grantor: "health_user", Grantee: "health_user", Privilege: "USAGE"}},
@@ -282,7 +282,7 @@ func TestValidateDatabaseIdentityManifestAcceptsPostgres17MaintainPrivilege(t *t
 	base := DatabaseIdentityManifest{
 		Version:               databaseIdentityManifestVersion,
 		CreatedAt:             "2026-07-20T00:00:00Z",
-		Target:                DatabaseIdentityTarget{SystemIdentifier: "123456", DatabaseOID: 42, DatabaseName: "aistack"},
+		Target:                DatabaseIdentityTarget{SystemIdentifier: "123456", DatabaseOID: 42, DatabaseName: "healthdb"},
 		RegistrySchemaExisted: true,
 		RegistrySchemaOwner:   legacyDatabaseRole,
 		FixedRoles: []DatabaseIdentityRoleState{

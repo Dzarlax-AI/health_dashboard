@@ -1,0 +1,11 @@
+# Paths the leak guard skips (fnmatch patterns, repository-relative).
+# Temporary: production deployment files that are moving to the private
+# deployment repository, and the local test-stand tooling that reads a copy
+# of production. Remove each line once its files are gone or neutral.
+deploy/production/*
+scripts/test-production-routing-config.sh
+scripts/test-production-traefik-rules.sh
+scripts/stand/*
+cmd/server/stand_*_test.go
+internal/handler/stand_*_test.go
+internal/storage/stand_*_test.go

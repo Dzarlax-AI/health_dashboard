@@ -513,6 +513,21 @@ jobs:
       - name: Test with race detector
         run: CGO_ENABLED=1 go test -race ./...
 
+  public-leak-guard:
+    name: Public Leak Guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Reject private deployment details
+        env:
+          LEAK_GUARD_TERMS: ${{ secrets.LEAK_GUARD_TERMS }}
+        run: python3 scripts/check-public-leaks.py
+
   production-routing:
     name: Production Routing Config
     runs-on: ubuntu-latest
@@ -1253,6 +1268,7 @@ jobs:
       - storage-shards
       - insight-db-tests
       - production-routing
+      - public-leak-guard
       - container-smoke
       - docker-amd64
       - docker-frontend-amd64
@@ -1279,6 +1295,7 @@ jobs:
           DB_RESULT: ${{ needs.db-tests.result }}
           STORAGE_SHARDS_RESULT: ${{ needs.storage-shards.result }}
           ROUTING_RESULT: ${{ needs.production-routing.result }}
+          LEAK_GUARD_RESULT: ${{ needs.public-leak-guard.result }}
           CANDIDATE_RESULT: ${{ needs.container-smoke.result }}
           BACKEND_RELEASE_RESULT: ${{ needs.docker-amd64.result }}
           FRONTEND_RELEASE_RESULT: ${{ needs.docker-frontend-amd64.result }}
@@ -1298,6 +1315,7 @@ jobs:
 
           expect classify "$CLASSIFY_RESULT" success
           expect routing "$ROUTING_RESULT" success
+          expect leak-guard "$LEAK_GUARD_RESULT" success
           expect worker-image "$DBT_WORKER_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
 
           if test "$EVENT_NAME" = push; then
