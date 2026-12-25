@@ -122,10 +122,10 @@ describe("Service AI", () => {
   it("names the profile overrides", async () => {
     stubFetch({
       ...initial,
-      profile_overrides: [{ profile: "maria", settings: ["provider", "api_key"] }, { profile: "offline", unavailable: true }],
+      profile_overrides: [{ profile: "tenant_b", settings: ["provider", "api_key"] }, { profile: "offline", unavailable: true }],
     });
     render(<AdminAISettingsPanel locale="en" />);
-    expect((await screen.findByText("maria")).closest("li")).toHaveTextContent("maria: provider, API key");
+    expect((await screen.findByText("tenant_b")).closest("li")).toHaveTextContent("tenant_b: provider, API key");
     expect(screen.getByText("offline").closest("li")).toHaveTextContent("could not be read");
   });
 

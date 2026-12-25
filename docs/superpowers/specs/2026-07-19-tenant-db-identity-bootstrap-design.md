@@ -16,7 +16,7 @@ Production ownership and environment changes remain blocked until the bootstrap 
 ## Current State and Gap
 
 - Production PostgreSQL is 17.9. The running service still authenticates as the shared `health_user` role and tenant isolation is disabled.
-- `health`, `health_mariia`, `health_review`, and `health_registry` are owned by `health_user`; no dedicated isolation roles exist yet.
+- `health`, `health_tenant_b`, `health_review`, and `health_registry` are owned by `health_user`; no dedicated isolation roles exist yet.
 - The service already requires `ADMIN_DATABASE_URL`, `REGISTRY_DATABASE_URL`, a credential-free `TENANT_DATABASE_URL_BASE`, and versioned tenant master-secret configuration when isolation is enabled.
 - The isolation migrator can create tenant roles, transfer schema objects, write rollback manifests, and audit tenant-to-registry and tenant-to-tenant denial.
 - The deployment stack's `init.sql` still creates only `health_user` and assigns both `health` and `health_registry` to it. It cannot produce a clean isolated installation.

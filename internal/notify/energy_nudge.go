@@ -13,7 +13,7 @@ import (
 // internal `energyBackfillNudgeSentKey` constant no longer exists).
 // Kept as a LegacyKey on the registered notification so the first
 // post-deploy tick respects the date the pre-framework code wrote
-// — without it Maria's already-sent nudge would re-fire after deploy.
+// — without it a tenant's already-sent nudge would re-fire after deploy.
 const legacyEnergyBackfillNudgeKey = "energy_backfill_nudge_last_sent"
 
 // Gate thresholds. See the eligibility function below for the

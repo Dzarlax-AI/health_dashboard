@@ -117,7 +117,7 @@ Computed on a local copy as of 2026-12-17: four profiles, 3327 nights of differe
 | Old watch → Ultra | 24 Oct | 25 Oct |
 | Returns within 14 days | 0 | 0 |
 
-For Mariia, Olga and Vika the leader does not change even once. The switch lags by 2–3 weeks, but this does not affect the score: while the leader is silent, the value is taken from the other device with its norm.
+For the other profiles the leader does not change even once. The switch lags by 2–3 weeks, but this does not affect the score: while the leader is silent, the value is taken from the other device with its norm.
 
 **Ready night heart rate norm.** From July 2025 to July 2026, 353 nights of 395 have it; 383 will have it. For July–October 2025: 83 of 122, will be 110.
 
@@ -127,7 +127,7 @@ For Mariia, Olga and Vika the leader does not change even once. The switch lags 
 
 **Device name.** The old watch and the Ultra are different devices, and keeping their norms separate is correct. A renamed watch cannot be recognized from history: the model is stored only for recent sources. The name is what remains; renaming starts the norm anew.
 
-**Finding: inflated sleep sum.** For the ring, on 70 nights of 327 the sent sum is greater than sleep by stages by half an hour or more, sometimes twice as much (2025-09-10: 12 h against 6). It happens less often with watches: 27 nights of 241 for Mariia, 9 of 115 for Vika. That is why in `grid_device_nights` sleep is counted by stages without overlaps, not by the sent sum.
+**Finding: inflated sleep sum.** For the ring, on 70 nights of 327 the sent sum is greater than sleep by stages by half an hour or more, sometimes twice as much. It happens less often with watches, on other profiles too. That is why in `grid_device_nights` sleep is counted by stages without overlaps, not by the sent sum.
 
 **Not checked:** speed on the full history, and SpO₂, respiration, HRV by the new rule. That is the acceptance of stages 1–4.
 
@@ -161,7 +161,7 @@ Stages 3 and 4 are not run in parallel: both change the grid pass. Another model
 
 Everything below is planned and has not been run yet.
 
-- **One device.** Mariia, Olga, Vika: compare the scores before and after for each day. Differences are acceptable only on nights with an inflated sleep sum.
+- **One device.** Other profiles: compare the scores before and after for each day. Differences are acceptable only on nights with an inflated sleep sum.
 - **Without the watch.** Your August 2025: 31 nights with only the ring. There is a score for every day, no HRV penalties.
 - **Switch.** July and September 2025: watch → ring → watch. The leader changes once in each direction.
 - **Thinning.** From nights with two devices, randomly remove the watch for 1, 2 and 5 nights. The score must not disappear, and there must not be more alarms.
@@ -197,11 +197,11 @@ On 2026-12-22 the user agreed with the three decisions and asked to start stage 
 |---|---|---|---|
 | You | 2025 | 332 | 34, of which 21 because a different device was chosen |
 | You | 2026 | 310 | 7 |
-| Mariia | 2026 | 81 | 26, the device is the same |
-| Olga | 2026 | 29 | 8, the device is the same |
-| Vika | 2026 | 8 | 1 |
+| Profile B | 2026 | — | the device is the same |
+| Profile C | 2026 | — | the device is the same |
+| Profile D | 2026 | — | — |
 
-For a single device the total itself differs. Mariia, 2026-12-01: `sleep_total` 7.23 h, segments 7.51 h, `night_sleep_total` also 7.51. Naps in `nap_total` are sometimes zero although there are segments (Mariia, 2026-10-14, 17:14–18:45). One of Olga's eight nights (17 Dec) is incomplete: 2.07 h by segments with the `sleep_outlier` mark. For such nights the sent total remains.
+For a single device the total itself differs slightly: `sleep_total` can be a few tenths of an hour below the segments, while `night_sleep_total` matches the segments. Naps in `nap_total` are sometimes zero although there are segments. An incomplete night (few hours by segments, with the `sleep_outlier` mark) keeps the sent total.
 
 **Decision.** A new table `grid_sleep_days`, one row per date: device, hours of the night, of naps and together, stages, awake time, method. The source is the segments of the device chosen by `night_device_pick_v1`; overlaps are counted once. Sleep belongs to the date when it ended, a nap to its own day. The total, as now, includes naps. If there are no usable segments, the value from `daily_scores` remains.
 
@@ -226,7 +226,7 @@ All 17 mismatches are with the watch in summer and autumn 2025. The ring owned t
 
 - **Speed.** The whole history (9.5 years) takes 12–18 s (the second number is with a busy machine), the worst chunk of 128 days 1.1 s. The first version took 95 s.
 - **Sleep.** Counted by stages. Not every recorded night has usable sleep; the reason is written in the row.
-- **Other profiles** (copy, all history). Mariia, Olga, Vika: heart rate on 87 of 87 nights, HRV 72 of 72. The demo has no nights with heart rate.
+- **Other profiles** (copy, all history): heart rate and HRV on every night that has them. The demo has no nights with heart rate.
 - **Not checked.** Speed in production.
 - **Review.** Antigravity, three findings. Two were fixed: readings of an implausibly short or long night no longer get into the table; devices are looked up over the same days as the readings. One was rejected: the boundary of sleep stages longer than 16 hours in western time zones belongs to the shared macro `readiness_night_vitals_v1`, and there is no such data.
 
@@ -241,18 +241,18 @@ Both were fixed in stage 2.
 
 Macros `device_norm_v1` and `lead_device_v1`, table `grid_lead_device`, `norm_*` columns in `grid_device_nights`, schema contract 46, grid rule 14. Checked on a copy of five profiles as of 2026-12-17, all history.
 
-**Leader.** All six switches matched the test bench to the day: night 2025-08-02, 2025-09-21 and 2025-10-24, day 2025-08-01, 2025-09-18 and 2025-10-25. For Mariia, Olga and Vika the night leader does not change. For Mariia the day leader once switched to Garmin (`Connect`) and back: 2025-03-07 and 2025-04-06. On the test bench the day role was computed only for your profile.
+**Leader.** All six switches matched the test bench to the day: night 2025-08-02, 2025-09-21 and 2025-10-24, day 2025-08-01, 2025-09-18 and 2025-10-25. On the other profiles the night leader does not change; on one of them the day leader switched to another device for a month and back. On the test bench the day role was computed only for your profile.
 
 **Norm.** On the same nights the formula gives the current norm: 2018 comparisons, the only difference is in the last bit of the spread. But there are more nights in the table, so the acceptance "the norm equals the current one" is not met literally:
 
 | Profile | Nights with heart rate whose norm is the same | Ready norm now → will be |
 |---|---|---|
 | You | 1070 of 1197 | 1038 → 1058 |
-| Mariia | 13 of 59 | 47 → 48 |
-| Olga | 3 of 20 | 11 → 12 |
-| Vika | 8 of 8 | 0 → 0 |
+| Profile B | some | small rise |
+| Profile C | some | small rise |
+| Profile D | all | no change |
 
-Nights that do not take part today are added. For Mariia these are 14 nights, for Olga one: the sent sleep total is too small, but by stages the night is normal. You have 322 nights of 2021–2024 whose stored night has no completeness mark, while the device has one. At stage 3 this will change some of Mariia's and Olga's scores; the difference will be shown by day before the deploy.
+Nights that do not take part today are added. On other profiles these are a few nights where the sent sleep total is too small, but by stages the night is normal. You have 322 nights of 2021–2024 whose stored night has no completeness mark, while the device has one. At stage 3 this will change some scores of other profiles; the difference will be shown by day before the deploy.
 
 **Speed.** The whole history of your profile takes 11.5 s together with the norms and the leader, the norms and leader themselves 0.6 s. A pass over one day gives the same as a full one.
 
@@ -270,7 +270,7 @@ Formula 9, schema contract 47, grid rule 15; `internal/storage/device_night_read
 - Device nights are written by the `baseline` phase, not `grid`: earlier phases read them.
 - The Sleep screen and energy recovery by sleep read the previous sleep hours until stage 4. On a night with an inflated total they may differ from the hours in the score explanation.
 
-**Found along the way.** A stored night is cut off at 12:00. For Mariia, who sometimes sleeps until 14–15 o'clock, this made stages come out 1–3 hours short. Now sleep past noon is counted in full and on the checked nights matches the sent total to within 0.1 minute.
+**Found along the way.** A stored night is cut off at 12:00. For someone who sleeps past noon, this made stages come out hours short. Now sleep past noon is counted in full and on the checked nights matches the sent total to within 0.1 minute.
 
 **Scores before and after** on the copy as of 2026-12-17, all history, without the morning limits (illness, lack of sleep):
 
@@ -279,14 +279,14 @@ Formula 9, schema contract 47, grid rule 15; `internal/storage/device_night_read
 | You, all history | 1038 → 1362 | 613 | 284 | 102 | 38 |
 | You, 2025 | 260 → 290 | 160 | 74 | 24 | 2 |
 | You, 2026 | 295 → 296 | 209 | 82 | 4 | 0 |
-| Mariia | 47 → 61 | 2 | 27 | 14 | 4 |
-| Olga | 11 → 12 | 1 | 4 | 6 | 0 |
-| Vika | 0 → 0 | — | — | — | — |
+| Profile B | rises | — | — | — | — |
+| Profile C | small rise | — | — | — | — |
+| Profile D | no change | — | — | — | — |
 
 Reasons for the differences:
 
-- **Sleep by stages instead of the sent total.** In August 2025 the ring sent 12 hours, in fact 6–7; Mariia's watch sometimes sent 1.6–3.5 hours instead of 6.
-- **More nights with heart rate and HRV.** Mariia has 14 nights, you have 322 nights of 2021–2024 (stage 2), hence 325 new days with a score. The norm is fuller for this, and the score shifts on neighboring days too.
+- **Sleep by stages instead of the sent total.** In August 2025 the ring sent 12 hours, in fact 6–7; a watch on another profile sometimes sent a few hours too few.
+- **More nights with heart rate and HRV.** Other profiles gain a few nights, you have 322 nights of 2021–2024 (stage 2), hence more new days with a score. The norm is fuller for this, and the score shifts on neighboring days too.
 - **Device switch.** September and October 2025: 27 days without a score now have one, because the second device's norm had accumulated.
 - **Losses.** One day, 2021-01-17: sleep of that night exists only from the Pillow app, and it has few nights of its own.
 
@@ -307,9 +307,9 @@ Full recompute of the owner's profile on the copy: 9.5 minutes, 1362 scores, as 
 Grid rule 16, device nights 4, pick 2. The schema contract and formulas did not change. Checked on the copy as of 2026-12-17.
 
 - **Respiration, SpO₂, wrist temperature.** The day briefing reads one series of one device: the one the last night is taken from. The history on screen shows its own device for each night.
-- **Week shifts.** The rule was run over the whole history: no shifts caused by a device switch remain. The first version itself gave one such shift (2025-10-17: two or three nights of a new watch against a week), so the week norm now needs 7 nights instead of 2, like the other norms. Respiration: there were 13 days with a shift, now 16; the new days come from nights of 2022–2023 that had no value before. Temperature: 5 → 2, the days where the baseline was 2–6 nights are gone. Mariia has no shifts either before or after.
+- **Week shifts.** The rule was run over the whole history: no shifts caused by a device switch remain. The first version itself gave one such shift (2025-10-17: two or three nights of a new watch against a week), so the week norm now needs 7 nights instead of 2, like the other norms. Respiration: there were 13 days with a shift, now 16; the new days come from nights of 2022–2023 that had no value before. Temperature: 5 → 2, the days where the baseline was 2–6 nights are gone. Other profiles have no shifts either before or after.
 - **Resting heart rate.** The 30-day briefing window is from one device. A window with one device does not change.
-- **Sleep balance.** For you, 309 nights since 2021 were counted by the device with the longest sleep (ring, Pillow), not by the leader. Now they are counted by the leader's segments: on average 0.96 hour less before 2024 and 0.56 after. The balance will become lower where the ring overstated sleep. For Mariia nothing changes.
+- **Sleep balance.** For you, 309 nights since 2021 were counted by the device with the longest sleep (ring, Pillow), not by the leader. Now they are counted by the leader's segments: on average 0.96 hour less before 2024 and 0.56 after. The balance will become lower where the ring overstated sleep. For other profiles nothing changes.
 
 **Not included: sleep hours on the Sleep screen and in energy, naps.** They read `daily_scores`, where the source is chosen when aggregates are assembled, before device nights. A difference from the hours in the score of more than 0.1 hour exists on 7 of 307 nights of 2026 and 23 of 282 nights of 2025. Moving it changes the aggregate contract and recomputes energy, so it is a separate PR.
 
@@ -323,7 +323,7 @@ Grid rule 16, device nights 4, pick 2. The schema contract and formulas did not 
 
 **Report.** The morning report, the comparison with usual sleep, the daytime message about a changed night and the series of nights for conclusions read the night through `leadNightsSQL`: device and hours from `grid_sleep_days`, that is, the same night as the Sleep screen. The usual duration is computed over the same kind of nights by the previous rule. If the night arrived later than the row was computed, or there is no row, the sent total remains. The `completed_night_sleep` table and the `sleep_duration_reference_v1` view do not change, the schema contract is the same.
 
-**A stage that did not occur.** On 2026-12-12 Vika's watch recorded no deep sleep, and the night's quality disappeared: zero was stored as "unknown". Now in a night with stages a missing stage equals 0 if the device recorded it in the previous 30 days. Withings never recorded REM, for it the value stays "unknown", and 16 nights of winter 2023–2024 are still without quality. In production there are seven such nights: six for Vika (one of them with Zepp Life without earlier nights, it will not change) and one for you, 2024-12-06.
+**A stage that did not occur.** A watch on another profile recorded no deep sleep one night, and the night's quality disappeared: zero was stored as "unknown". Now in a night with stages a missing stage equals 0 if the device recorded it in the previous 30 days. Withings never recorded REM, for it the value stays "unknown", and 16 nights of winter 2023–2024 are still without quality. In production there are a few such nights on other profiles and one for you, 2024-12-06.
 
 ### Stage 6: widget (added 2026-12-23)
 

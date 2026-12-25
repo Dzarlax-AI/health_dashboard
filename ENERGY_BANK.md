@@ -158,7 +158,7 @@ By the time iteration reaches "today", the seed is mathematically forgotten — 
 
 ### Missing-data handling — trailing-average imputation
 
-A 90-day cross-user prototype run (two tenants: `health` and `health_mariia`) revealed a critical formula behavior at data gaps. Tenant 2 had sleep data missing on 21/90 days (~23%, watch on charger / sync gaps); the original formula applied `sq=0` (no restore) but kept drain active, integrating into a runaway negative signed bank (internal value reached -54). All 5 of that tenant's "worst days" were data gaps, not real depletion.
+A 90-day cross-user prototype run (two tenants: `health` and `health_tenant_b`) revealed a critical formula behavior at data gaps. Tenant 2 had sleep data missing on about a quarter of the days (device or sync gaps); the original formula applied `sq=0` (no restore) but kept drain active, integrating into a runaway negative signed bank (internal value reached -54). All 5 of that tenant's "worst days" were data gaps, not real depletion.
 
 **Fix: trailing-average imputation when input is missing.**
 

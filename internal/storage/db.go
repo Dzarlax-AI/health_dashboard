@@ -176,7 +176,7 @@ func NewWithSchema(ctx context.Context, connString, schema string) (*DB, error) 
 	config.MaxConnIdleTime = 5 * time.Minute
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	// Quote the schema identifier via pgx.Identifier rather than raw
-	// concatenation. Production callers pass `health` / `health_mariia`
+	// concatenation. Production callers pass `health` / `health_tenant_b`
 	// where this doesn't matter, but the same code path also runs from
 	// test setup with synthesised names — keep the quoting consistent
 	// with CreateSchema / DropSchema so the rule is "all DDL with a
@@ -447,7 +447,7 @@ func NewFromPool(pool *pgxpool.Pool) *DB {
 // `name` is run through pgx.Identifier.Sanitize() so an attacker-controlled
 // identifier (or a malformed one from a misconfigured caller) cannot
 // inject additional DDL. Production tenants use plain ASCII names
-// (`health`, `health_mariia`) where quoting is a no-op semantically, so
+// (`health`, `health_tenant_b`) where quoting is a no-op semantically, so
 // this is a defence-in-depth change, not a behaviour change.
 func (s *DB) CreateSchema(ctx context.Context, name string) error {
 	ctx, cancel := queryCtx()

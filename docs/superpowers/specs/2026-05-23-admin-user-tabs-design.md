@@ -18,7 +18,7 @@ Keep the change focused on navigation and scope clarity. Do not redesign the ent
 Use a single `/admin` page with top-level tabs:
 
 ```text
-General settings | Alexey | Mariia | + Add user
+General settings | Owner | Tenant B | + Add user
 ```
 
 `General settings` contains global/system controls:

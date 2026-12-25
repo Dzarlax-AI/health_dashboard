@@ -2776,7 +2776,7 @@ func adminAISettingsPayload(aiCfg storage.AIConfig) clientapi.AdminAISettingsRes
 // defaults (see Manager.AIDefaultsFor). Per-tenant overrides in
 // `<schema>.settings` still win, but the admin UI no longer creates new
 // per-tenant entries — one save reaches every tenant whose own config is
-// blank, including non-admin users like Maria.
+// blank, including non-admin users.
 func (h *Handler) adminAISettings(w http.ResponseWriter, r *http.Request) {
 	schema := h.tenantSchema(r)
 

@@ -10,7 +10,7 @@ import (
 )
 
 var deviceKindCases = []struct{ name, kind string }{
-	{"Apple Watch — Мария", "watch"},
+	{"Apple Watch — Профиль", "watch"},
 	{"Apple Watch — Alexey", "watch"},
 	{"Alexey’s Ultra", "watch"},
 	{"Ultrahuman Ring", "ring"},
@@ -19,7 +19,7 @@ var deviceKindCases = []struct{ name, kind string }{
 	{"Oura", "ring"},
 	{"Bringer", "other"},
 	{"iPhone 16 pro", "phone"},
-	{"iPhone (Мария)", "phone"},
+	{"iPhone (Профиль)", "phone"},
 	{"Galaxy Watch", "watch"},
 	{"StepsApp", "other"},
 	{"Withings", "other"},

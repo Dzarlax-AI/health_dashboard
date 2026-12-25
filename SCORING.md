@@ -727,12 +727,12 @@ were caught and design-changed pre-commit:
 
 | Bug | Caught by |
 |---|---|
-| Squashing (v1 ceiling pin) | 31-day Lyosha simulation |
+| Squashing (v1 ceiling pin) | 31-day owner-profile simulation |
 | Missing multi-day carryover | 31-day simulation showed only 2-day declines; 90-day produced 15 cascades up to 5 days deep |
-| RHR sign-flip in personalisation | Lyosha proto-personalisation with both signals |
-| Unconstrained grid search edge solution | Lyosha grid showing optimum at α = 0.04 boundary |
-| Missing-data formula collapse | Mariia 90-day simulation (21/90 missing-sleep days produced 19 false "battery=0" verdicts) |
-| Single-threshold staleness misses scattered gaps | Mariia gaps scattered, not consecutive — a `consecutive`-only rule wouldn't have caught 23 % missing-data rate |
+| RHR sign-flip in personalisation | Owner-profile proto-personalisation with both signals |
+| Unconstrained grid search edge solution | Owner-profile grid showing optimum at α = 0.04 boundary |
+| Missing-data formula collapse | Second-profile 90-day simulation (missing-sleep days produced false "battery=0" verdicts) |
+| Single-threshold staleness misses scattered gaps | Second-profile gaps scattered, not consecutive — a `consecutive`-only rule would not have caught them |
 
 The cross-user pattern is the load-bearing methodology choice. A formula
 that works on one well-behaved dataset always works "on paper". Only a

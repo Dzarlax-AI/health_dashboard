@@ -318,7 +318,7 @@ Deleting "everything from the upload" will not do:
 | 2026-12-09 | Lead | Rev. 2: common "Load history", test bench, settings screen |
 | 2026-12-09 | Lead | Rev. 3: response to the Codex review, round 1 (§12) |
 | 2026-12-09 | Lead | Rev. 4: Codex round 2 (R2-1…R2-5) accepted in full. Plan approved by the lead; scope approved by the owner |
-| 2026-12-10 | Lead | Server: history batch sessions, sleep packet, bounded recompute (#443), fast catch-up (#446), dense writes (#447), night boundary by episodes (#451). iOS 1.1: upload progress, batches by bytes, distances, sleep sources, duplicate sums (health-sync #65–#67). Remaining: submitting 1.1 (owner), a live upload, then replacing XML for the owner and Mariia |
+| 2026-12-10 | Lead | Server: history batch sessions, sleep packet, bounded recompute (#443), fast catch-up (#446), dense writes (#447), night boundary by episodes (#451). iOS 1.1: upload progress, batches by bytes, distances, sleep sources, duplicate sums (health-sync #65–#67). Remaining: submitting 1.1 (owner), a live upload, then replacing XML for the owner and profile B |
 
 **Round 2 (R2):**
 - R2-1 — workouts outside history;

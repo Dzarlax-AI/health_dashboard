@@ -85,14 +85,14 @@ func TestRestrictedTenantPoolConfigInjectsOnlyDerivedIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := storage.RestrictedTenantPoolConfig("postgres://db.example/health?sslmode=require&application_name=health", role, password, "health_alex")
+	cfg, err := storage.RestrictedTenantPoolConfig("postgres://db.example/health?sslmode=require&application_name=health", role, password, "health_tenant_a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.ConnConfig.User != role || cfg.ConnConfig.Password != password {
 		t.Fatalf("identity user=%q password-match=%v", cfg.ConnConfig.User, cfg.ConnConfig.Password == password)
 	}
-	if got := cfg.ConnConfig.RuntimeParams["search_path"]; got != "health_alex" {
+	if got := cfg.ConnConfig.RuntimeParams["search_path"]; got != "health_tenant_a" {
 		t.Fatalf("search_path=%q", got)
 	}
 	if cfg.MaxConns != 8 || cfg.MinConns != 0 {

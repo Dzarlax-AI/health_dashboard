@@ -94,7 +94,7 @@
     <h2>Observed Production Evidence</h2>
     <ul>
       <li>After deploy, the container started and served traffic, but logged multiple <code>context deadline exceeded</code> lines from <code>EnsureIndexes</code>.</li>
-      <li>Follow-up catalog checks confirmed all logged columns and indexes already exist in both <code>health</code> and <code>health_mariia</code>.</li>
+      <li>Follow-up catalog checks confirmed all logged columns and indexes already exist in both <code>health</code> and <code>health_tenant_b</code>.</li>
       <li><code>pg_stat_activity</code> showed a long-running diagnostic <code>psql</code> query touching <code>metric_points</code>. That query could hold an <code>AccessShare</code> lock, while <code>ALTER TABLE</code> needs <code>AccessExclusive</code>.</li>
       <li><code>internal/storage/indexes.go</code> currently uses one shared <code>longCtx()</code> for all migrations and index checks, so after one blocked DDL waits until deadline, later statements inherit the canceled context and log immediately.</li>
     </ul>
@@ -190,7 +190,7 @@
   <section class="risk">
     <h2>Risks and Edge Cases</h2>
     <ul>
-      <li>Catalog checks must respect tenant <code>search_path</code>; hardcoding <code>health</code> would break <code>health_mariia</code> and future tenants.</li>
+      <li>Catalog checks must respect tenant <code>search_path</code>; hardcoding <code>health</code> would break <code>health_tenant_b</code> and future tenants.</li>
       <li>Index names are schema-local in Postgres, so checks should include the current schema or use <code>to_regclass</code> safely under search_path.</li>
       <li>Skipping DDL based on name alone could miss a wrong index definition. For this pass, index-name existence likely matches current <code>IF NOT EXISTS</code> semantics, which also does not validate index definition.</li>
       <li>A very short <code>lock_timeout</code> can defer a genuinely needed migration until the next restart. This is acceptable only because startup currently treats these checks as best-effort and logs failures instead of aborting.</li>
@@ -233,8 +233,8 @@
       <li>Production container restarted on <code>ghcr.io/dzarlax-ai/health_dashboard:latest</code> and served traffic on <code>:8080</code>.</li>
       <li>The production <code>/login</code> route responded through the expected Authentik redirect flow.</li>
       <li>Startup logs no longer showed the previous cascade of <code>migrate:</code> / <code>ensure index:</code> <code>context deadline exceeded</code> messages.</li>
-      <li>Both tenants completed startup cache refresh: <code>[health_mariia] startup: cache refresh done</code> and <code>[health] startup: cache refresh done</code>.</li>
-      <li>Database freshness check showed <code>daily_scores</code>, <code>target_snapshots</code>, and <code>naive_baselines</code> current through <code>2026-05-28</code> for both <code>health</code> and <code>health_mariia</code>.</li>
+      <li>Both tenants completed startup cache refresh: <code>[health_tenant_b] startup: cache refresh done</code> and <code>[health] startup: cache refresh done</code>.</li>
+      <li>Database freshness check showed <code>daily_scores</code>, <code>target_snapshots</code>, and <code>naive_baselines</code> current through <code>2026-05-28</code> for both <code>health</code> and <code>health_tenant_b</code>.</li>
       <li><code>pg_stat_activity</code> showed no active <code>health_user</code> queries older than two minutes after startup settled.</li>
     </ul>
   </section>

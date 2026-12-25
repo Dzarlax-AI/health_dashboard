@@ -1146,7 +1146,7 @@ thresholds do.
 
 ### Operational impact
 
-`health_mariia` (the second tenant) has empty `target_snapshots` for
+`health_tenant_b` (the second tenant) has empty `target_snapshots` for
 the redesign sub-scores as of the date this section was written. No
 labels yet to be miscalibrated. The risk materialises when their data
 is backfilled — chronic_load labels will be written using the `health`-
