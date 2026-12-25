@@ -57,7 +57,7 @@ func TestForwardAuthTrustedCIDROverride(t *testing.T) {
 	}
 
 	allowed := httptest.NewRequest("GET", "/", nil)
-	allowed.RemoteAddr = "100.104.66.65:1234"
+	allowed.RemoteAddr = "100.64.0.10:1234"
 	if !h.forwardAuthTrusted(allowed) {
 		t.Fatal("configured CIDR should be trusted")
 	}

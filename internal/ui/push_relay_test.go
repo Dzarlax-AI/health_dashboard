@@ -50,7 +50,7 @@ func TestPushRelayRegistrationAndPreferencesModes(t *testing.T) {
 	}
 
 	// 2. Mode "relay": preferences report relay mode + configured URL.
-	relayClient, err := apnspush.NewRelayClient("https://push.dzarlax.dev", apnspush.DefaultTopic, false)
+	relayClient, err := apnspush.NewRelayClient("https://push.example.com", apnspush.DefaultTopic, false)
 	if err != nil {
 		t.Fatalf("NewRelayClient: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestPushRelayRegistrationAndPreferencesModes(t *testing.T) {
 	if err := json.Unmarshal(recRelayPrefs.Body.Bytes(), &prefsRelay); err != nil {
 		t.Fatal(err)
 	}
-	if !prefsRelay.APNsPushConfigured || !prefsRelay.APNSPushEnabled || prefsRelay.APNsTransportMode != apnspush.TransportModeRelay || prefsRelay.APNsRelayURL != "https://push.dzarlax.dev" {
+	if !prefsRelay.APNsPushConfigured || !prefsRelay.APNSPushEnabled || prefsRelay.APNsTransportMode != apnspush.TransportModeRelay || prefsRelay.APNsRelayURL != "https://push.example.com" {
 		t.Fatalf("unexpected relay preferences: %+v", prefsRelay)
 	}
 	if prefsRelay.InboxStatus != "active" || prefsRelay.PushStatus != "no_devices" {

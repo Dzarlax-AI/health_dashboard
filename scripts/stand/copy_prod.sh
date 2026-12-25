@@ -4,7 +4,7 @@
 # PostgreSQL cluster of the production major version (default 18) for an offline test stand.
 #
 # Production access is READ-ONLY: pg_dump and read-only SELECT/format queries,
-# streamed over ssh into the Postgres container (`ssh ovh docker exec ...`).
+# streamed over ssh into the Postgres container (`ssh <host> docker exec ...`).
 # Nothing is written on the server, no file is left there, and --clean is never used.
 #
 # The output contains personal health data. Never commit it, never copy it off this Mac.
@@ -21,8 +21,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
 
 # Overridable via environment.
-SSH_HOST="${COPY_PROD_SSH_HOST:-ovh}"
-PROD_CONTAINER="${COPY_PROD_CONTAINER:-infra-postgres-1}"
+# The production host and container have no defaults: set them in your local environment.
+SSH_HOST="${COPY_PROD_SSH_HOST:-}"
+PROD_CONTAINER="${COPY_PROD_CONTAINER:-}"
 PROD_DB="aistack"
 PROD_USER="${COPY_PROD_PG_USER:-health_user}"
 PG_MAJOR="${COPY_PROD_PG_MAJOR:-18}"  # must equal the production server major version
@@ -93,6 +94,9 @@ validate_args() {
   if [[ "$MODE" == local ]]; then
     [[ -n "$SRC_SOCK" && -d "$SRC_SOCK" ]] \
       || die "COPY_PROD_REMOTE=local needs COPY_PROD_LOCAL_SRC_SOCK pointing at a running scratch cluster"
+  else
+    [[ -n "$SSH_HOST" ]] || die "set COPY_PROD_SSH_HOST to the ssh host alias of the production server"
+    [[ -n "$PROD_CONTAINER" ]] || die "set COPY_PROD_CONTAINER to the production Postgres container name"
   fi
 }
 

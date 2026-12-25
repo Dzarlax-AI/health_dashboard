@@ -24,8 +24,8 @@ Options:
 | `--pg-user <role>` | `health_user` (or `$COPY_PROD_PG_USER`) | Production role used for `pg_dump` and the read-only counts. |
 | `--dry-run` | off | Prints every command (including the exact `ssh` line), runs nothing, creates nothing. |
 
-Environment overrides: `COPY_PROD_SSH_HOST` (default `ovh`), `COPY_PROD_CONTAINER`
-(default `infra-postgres-1`), `COPY_PROD_PG_BIN` (default
+Required environment for a production copy: `COPY_PROD_SSH_HOST` (ssh host alias) and
+`COPY_PROD_CONTAINER` (Postgres container name); neither has a default. Optional: `COPY_PROD_PG_BIN` (default
 `/opt/homebrew/opt/postgresql@<major>/bin`).
 
 ## What it does
@@ -63,7 +63,7 @@ rm -rf "<out>"        # after the stand is done
 
 - Production role: `health_user` (the role used in the README backup recipe). Override with `--pg-user`
   if `pg_dump -n health` fails with a permission error; the script does not escalate.
-- `ssh ovh` works non-interactively (`BatchMode=yes`) and `docker exec` is allowed for that user.
+- `ssh "$COPY_PROD_SSH_HOST"` works non-interactively (`BatchMode=yes`) and `docker exec` is allowed for that user.
 - Homebrew PostgreSQL 17 is installed at `/opt/homebrew/opt/postgresql@17`.
 
 ## Test-only mode

@@ -24,9 +24,9 @@ func TestValidateRelayURLSSRFProtection(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"https://push.dzarlax.dev", "https://push.dzarlax.dev"},
-		{"https://PUSH.DZARLAX.DEV/", "https://push.dzarlax.dev"},
-		{"https://push.dzarlax.dev:8443", "https://push.dzarlax.dev:8443"},
+		{"https://push.example.com", "https://push.example.com"},
+		{"https://PUSH.EXAMPLE.COM/", "https://push.example.com"},
+		{"https://push.example.com:8443", "https://push.example.com:8443"},
 	}
 	for _, tc := range valid {
 		got, err := ValidateRelayURL(tc.in, false)
@@ -36,16 +36,16 @@ func TestValidateRelayURLSSRFProtection(t *testing.T) {
 	}
 	invalid := []string{
 		"",
-		"http://push.dzarlax.dev",
+		"http://push.example.com",
 		"https://localhost:8081",
 		"https://127.0.0.1:8081",
 		"https://10.0.0.5",
 		"https://192.168.1.10",
 		"https://169.254.169.254",
 		"https://[::1]",
-		"https://user:pass@push.dzarlax.dev",
-		"https://push.dzarlax.dev/custom/path",
-		"https://push.dzarlax.dev?foo=bar",
+		"https://user:pass@push.example.com",
+		"https://push.example.com/custom/path",
+		"https://push.example.com?foo=bar",
 	}
 	for _, raw := range invalid {
 		if got, err := ValidateRelayURL(raw, false); err == nil {
@@ -56,7 +56,7 @@ func TestValidateRelayURLSSRFProtection(t *testing.T) {
 
 func TestRelayClientForbidsRedirectsAndClassifiesAmbiguous504(t *testing.T) {
 	redirectTargetCalled := false
-	client, err := NewRelayClient("https://push.dzarlax.dev", DefaultTopic, false)
+	client, err := NewRelayClient("https://push.example.com", DefaultTopic, false)
 	if err != nil {
 		t.Fatalf("NewRelayClient: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestClassifyRelayOutcomeMatrix(t *testing.T) {
 }
 
 func TestRelayClientCapsContextPromptPushTTL(t *testing.T) {
-	client, err := NewRelayClient("https://push.dzarlax.dev", DefaultTopic, false)
+	client, err := NewRelayClient("https://push.example.com", DefaultTopic, false)
 	if err != nil {
 		t.Fatal(err)
 	}

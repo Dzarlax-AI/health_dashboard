@@ -90,7 +90,7 @@ The defaults live in the worker. `compose.dbt-worker.yml` forwards these eight v
 
 The status lines are unchanged. The cycle line adds `batch_limit` and `replay_limit`, and since the decision-replay change `dirty_flood`, `replay_builds`, `replay_published`, `replay_blocked` (count per block reason), `replay_deferred`, `replay_requeued` and `replay_stop` (`drained`, `budget`, `aggregates`, `stopped`, `invalidated` or a failure status). `kind` names `decision_replay` once however many builds ran; `replay_deferred` is also measured when no receipt was eligible.
 
-**Measurements** (`scripts/bench/full-recompute.sh`, workloads `worker`, `replay` and `full`; one laptop with 12 CPUs, one local PostgreSQL 17 with `max_connections=100` and default `work_mem`, Go and dbt on the same CPUs, so they are not OVH numbers; synthetic corpus 3 500 days, 7.4 M points, about 2.1 k per date). Worker bootstrap alone (`HEALTH_DBT_BOOTSTRAP_BATCH_DAYS`, 1 thread):
+**Measurements** (`scripts/bench/full-recompute.sh`, workloads `worker`, `replay` and `full`; one laptop with 12 CPUs, one local PostgreSQL 17 with `max_connections=100` and default `work_mem`, Go and dbt on the same CPUs, so they are not production numbers; synthetic corpus 3 500 days, 7.4 M points, about 2.1 k per date). Worker bootstrap alone (`HEALTH_DBT_BOOTSTRAP_BATCH_DAYS`, 1 thread):
 
 | Bootstrap batch | cycles | dbt seconds | wall seconds |
 |---|---|---|---|

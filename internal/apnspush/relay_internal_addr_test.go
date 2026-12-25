@@ -14,12 +14,12 @@ import (
 )
 
 func TestValidateRelayInternalAddr(t *testing.T) {
-	for _, ok := range []string{"10.88.0.114:443", "172.16.5.4:8443", "192.168.1.2:443", "[fd00::1]:443", " 10.0.0.1:443 "} {
+	for _, ok := range []string{"10.0.0.10:443", "172.16.5.4:8443", "192.168.1.2:443", "[fd00::1]:443", " 10.0.0.1:443 "} {
 		if _, err := ValidateRelayInternalAddr(ok); err != nil {
 			t.Errorf("ValidateRelayInternalAddr(%q): %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "10.88.0.114", "push.dzarlax.dev:443", "8.8.8.8:443", "127.0.0.1:443", "[::1]:443",
+	for _, bad := range []string{"", "10.0.0.10", "push.example.com:443", "8.8.8.8:443", "127.0.0.1:443", "[::1]:443",
 		"169.254.169.254:80", "0.0.0.0:443", "100.64.0.1:443", "[fe80::1%eth0]:443", "[fd00:ec2::254]:80", "10.0.0.1:0", "https://10.0.0.1:443"} {
 		if _, err := ValidateRelayInternalAddr(bad); err == nil {
 			t.Errorf("ValidateRelayInternalAddr(%q) accepted", bad)
@@ -28,7 +28,7 @@ func TestValidateRelayInternalAddr(t *testing.T) {
 }
 
 func TestLoadTransportFromEnvRejectsBadInternalAddr(t *testing.T) {
-	t.Setenv("APNS_RELAY_URL", "https://push.dzarlax.dev")
+	t.Setenv("APNS_RELAY_URL", "https://push.example.com")
 	t.Setenv("APNS_RELAY_INTERNAL_ADDR", "8.8.8.8:443")
 	if cfg, err := LoadTransportFromEnv(); err == nil {
 		t.Fatalf("LoadTransportFromEnv accepted a public pinned address: %+v", cfg)
@@ -36,14 +36,14 @@ func TestLoadTransportFromEnvRejectsBadInternalAddr(t *testing.T) {
 }
 
 func TestLoadTransportFromEnvWithoutInternalAddrKeepsPublicDial(t *testing.T) {
-	t.Setenv("APNS_RELAY_URL", "https://push.dzarlax.dev")
+	t.Setenv("APNS_RELAY_URL", "https://push.example.com")
 	t.Setenv("APNS_RELAY_INTERNAL_ADDR", "")
 	cfg, err := LoadTransportFromEnv()
 	if err != nil || cfg == nil || cfg.RelayClient == nil {
 		t.Fatalf("LoadTransportFromEnv: %+v, %v", cfg, err)
 	}
 	tr := cfg.RelayClient.Client.Transport.(*http.Transport)
-	if _, err := tr.DialContext(context.Background(), "tcp", "10.88.0.114:443"); err == nil || !strings.Contains(err.Error(), "public") {
+	if _, err := tr.DialContext(context.Background(), "tcp", "10.0.0.10:443"); err == nil || !strings.Contains(err.Error(), "public") {
 		t.Fatalf("public-only dial reached a private address: %v", err)
 	}
 }
@@ -95,7 +95,7 @@ func TestPinnedRelayDialsOnlyPinnedAddrAndVerifiesHost(t *testing.T) {
 	}
 
 	// A certificate for another hostname fails verification.
-	bad, _ := NewRelayClient("https://push.dzarlax.dev:"+port, DefaultTopic, false)
+	bad, _ := NewRelayClient("https://push.example.net:"+port, DefaultTopic, false)
 	if err := bad.PinRelayInternalAddr("10.0.0.1:" + port); err != nil {
 		t.Fatal(err)
 	}

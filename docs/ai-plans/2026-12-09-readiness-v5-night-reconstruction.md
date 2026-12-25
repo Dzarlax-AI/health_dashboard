@@ -179,7 +179,7 @@ The outcome is counted by three separate counters:
   - a seam of two chunks;
   - June–July 2026 (XML + live + 36 empty periods);
   - August 2026 (good iOS nights).
-- **Run** on three copies of one dump (`stand_work`; the `aistack` reference is not touched): **P1** — first run, **P2** — a repeat of the same, **P3** — a clean rebuild after P1. Local `health-receiver`, substituted APNs.
+- **Run** on three copies of one dump (`stand_work`; the reference database is not touched): **P1** — first run, **P2** — a repeat of the same, **P3** — a clean rebuild after P1. Local `health-receiver`, substituted APNs.
 - **"Golden nights".** Before the run, 20 old nights are fixed (3–4 per year 2021–2026, different sources, DST, two nights with several sources) with the expected owner, episodes by stage and sufficient HR/HRV in XML.
 - **Gates:**
   1. Every "golden night": `complete+plausible`, source and epoch match, `night_reason IS NULL`, a v5 score exists.
