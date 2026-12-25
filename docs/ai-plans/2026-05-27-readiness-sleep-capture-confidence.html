@@ -41,7 +41,7 @@
     <p>
       The monitoring contract cleanup fixed a false warning class by applying
       the correct 3-day maturity lag to <code>rolling_3d</code>. After deploy,
-      remaining Maria warnings are real data-quality warnings, not monitoring
+      remaining profile B warnings are real data-quality warnings, not monitoring
       bugs.
     </p>
     <table>
@@ -63,14 +63,14 @@
           <td>none</td>
         </tr>
         <tr>
-          <td><code>health_mariia</code></td>
+          <td><code>health_tenant_b</code></td>
           <td><code>recovery_stability/rolling_3d</code></td>
           <td>2026-05-11..2026-05-24</td>
           <td>6/14 eligible, warn</td>
           <td><code>sleep_total_out_of_range</code></td>
         </tr>
         <tr>
-          <td><code>health_mariia</code></td>
+          <td><code>health_tenant_b</code></td>
           <td><code>chronic_load/chronic_label</code></td>
           <td>2026-04-30..2026-05-13</td>
           <td>0/14 eligible, warn</td>
@@ -79,12 +79,11 @@
       </tbody>
     </table>
     <p>
-      Raw inspection showed that Maria has a late sleep schedule, with many
-      sleep segments starting around 03:00-05:00 and ending around 09:00-13:00.
-      The immediate failing rows are short captured totals rather than missing
-      rows: 2026-05-15 = 3.99h, 2026-05-18 = 1.37h, 2026-05-20 = 3.35h. Under
-      the current strict rule, any night under 4h is ineligible, and any one
-      ineligible night makes multiple 3-day rolling labels ineligible.
+      Raw inspection showed a late sleep schedule on this profile. The immediate
+      failing rows are short captured totals (a few nights under 4h) rather than
+      missing rows. Under the current strict rule, any night under 4h is
+      ineligible, and any one ineligible night makes multiple 3-day rolling
+      labels ineligible.
     </p>
   </section>
 
@@ -192,7 +191,7 @@
       <li>Optionally enrich classifier with segment-derived architecture fields already produced by the sleep architecture layer.</li>
       <li>Write unit tests for short capture, missing capture, coarse-only capture, valid capture, and late-schedule examples.</li>
       <li>Extend Recovery feature/coverage JSONB payloads with capture fields, bump feature version if the feature payload changes.</li>
-      <li>Add a read-only probe for <code>health</code> and <code>health_mariia</code>: strict eligibility, confidence-aware 2-of-3 alternative, and reasons by date.</li>
+      <li>Add a read-only probe for <code>health</code> and <code>health_tenant_b</code>: strict eligibility, confidence-aware 2-of-3 alternative, and reasons by date.</li>
       <li>Do not change target eligibility or product surfaces until probe results are reviewed.</li>
     </ol>
   </section>
@@ -203,7 +202,7 @@
       <li>No schema migration; use JSONB feature/coverage payloads.</li>
       <li>No changes to current readiness chips, dashboard verdicts, Telegram copy, or production baselines in the first PR.</li>
       <li>No silent promotion of <code>&lt;4h</code> nights to eligible Recovery labels.</li>
-      <li>No tenant-specific hardcode for Maria; late-schedule handling must be data-driven.</li>
+      <li>No tenant-specific hardcode for profile B; late-schedule handling must be data-driven.</li>
       <li>No change to daily_scores sleep aggregation until we separately prove the day-boundary or source-pick logic is wrong.</li>
     </ul>
   </section>
@@ -215,14 +214,14 @@
       <li><code>go test ./internal/storage -run "RecoveryStability|SleepCapture|ReadinessMonitoring"</code></li>
       <li><code>go test ./internal/ui -run ReadinessRedesignMonitoring</code> if monitoring UI changes.</li>
       <li><code>go test ./...</code></li>
-      <li>Read-only probe against <code>health</code> and <code>health_mariia</code>; include results in the PR body.</li>
+      <li>Read-only probe against <code>health</code> and <code>health_tenant_b</code>; include results in the PR body.</li>
     </ul>
   </section>
 
   <section>
     <h2>Manual QA Checklist</h2>
     <ul>
-      <li>Confirm Maria's short nights are surfaced as low-capture-confidence, not silently treated as normal recovery labels.</li>
+      <li>Confirm profile B's short nights are surfaced as low-capture-confidence, not silently treated as normal recovery labels.</li>
       <li>Confirm existing valid Recovery rows keep the same target values and eligibility reasons.</li>
       <li>Confirm monitoring still reports concrete issue dates and does not hide real missing data.</li>
       <li>Confirm no user-visible readiness copy changes in dashboard or Telegram.</li>
@@ -281,7 +280,7 @@
     <h3>Read-Only Probe Result</h3>
     <p>
       Probe command:
-      <code>go run ./cmd/readiness_sleep_capture_probe --schema health,health_mariia --from 2026-05-01 --to 2026-05-24</code>
+      <code>go run ./cmd/readiness_sleep_capture_probe --schema health,health_tenant_b --from 2026-05-01 --to 2026-05-24</code>
     </p>
     <p>
       <code>Low Capture</code> is a confidence flag, not an exclusive class. It
@@ -314,7 +313,7 @@
           <td>0</td>
         </tr>
         <tr>
-          <td><code>health_mariia</code></td>
+          <td><code>health_tenant_b</code></td>
           <td>24</td>
           <td>12/24 (50.0%)</td>
           <td>23/24 (95.8%)</td>
@@ -326,7 +325,7 @@
       </tbody>
     </table>
     <p>
-      This supports the product hypothesis: Maria's sparse Recovery rolling labels
+      This supports the product hypothesis: profile B's sparse Recovery rolling labels
       are mostly capture-reliability failures. The PR still stops at evidence and
       diagnostics; promoting a 2-of-3 fallback requires a separate decision.
     </p>

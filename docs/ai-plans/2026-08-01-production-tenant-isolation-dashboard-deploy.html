@@ -146,7 +146,7 @@
       </div>
       <div class="card">
         <strong>Fresh backup</strong>
-        <code>/root/vol/backup/postgres/dump-2026-08-01.sql.gz</code>, 253&nbsp;585&nbsp;960 bytes.
+        <code>&lt;backup-dir&gt;/postgres/dump-2026-08-01.sql.gz</code>, 253&nbsp;585&nbsp;960 bytes.
         The archive passed <code>gzip -t</code> successfully.
       </div>
       <div class="card">
@@ -201,12 +201,12 @@
           <td>No real passwords, DSNs or master secret in git.</td>
         </tr>
         <tr>
-          <td><code>/root/health/.env</code></td>
+          <td><code>&lt;deploy-dir&gt;/.env</code></td>
           <td>Add restricted admin/registry DSNs, a credential-free tenant base URL, master secret/version and a staged isolation flag.</td>
           <td>Changed only after approval; backup copy mode 0600; values are not printed to logs or replies.</td>
         </tr>
         <tr>
-          <td><code>/root/health/secure/</code></td>
+          <td><code>&lt;deploy-dir&gt;/secure/</code></td>
           <td>Store the DB identity manifest, fleet/canary manifests and audit env.</td>
           <td>Directory root-owned 0700, files root-owned 0600, not committed to git.</td>
         </tr>
@@ -314,13 +314,13 @@
 # Exact production release gate
 scripts/deploy-tenant-schema-gate.sh \
   --image "$TARGET_DIGEST" \
-  --compose-dir /root/health \
+  --compose-dir &lt;deploy-dir&gt; \
   --compose-file docker-compose.yml \
   --project health \
   --service health-receiver \
   --primary-schema health \
-  --audit-env /root/health/secure/audit.env \
-  --network infra \
+  --audit-env &lt;deploy-dir&gt;/secure/audit.env \
+  --network &lt;db-network&gt; \
   --readiness-timeout 120</code></pre>
     <p class="note">
       Commands with secrets are not run through shell history in clear text. The specific Docker network name
@@ -366,7 +366,7 @@ scripts/deploy-tenant-schema-gate.sh \
       </div>
       <div class="card">
         <strong>Backup</strong>
-        Created and checked <code>/root/health/pre-db-isolation-20260801.sql.gz</code>,
+        Created and checked <code>&lt;deploy-dir&gt;/pre-db-isolation-20260801.sql.gz</code>,
         253&nbsp;680&nbsp;291 bytes, mode 0600.
       </div>
       <div class="card">
@@ -477,7 +477,7 @@ scripts/deploy-tenant-schema-gate.sh \
     <p><strong>The user approved DB-only execution. The permitted scope included:</strong></p>
     <ul>
       <li>changing the production deploy config in <code>personal_ai_stack</code>;</li>
-      <li>creating root-owned secret/manifest files and carefully updating <code>/root/health/.env</code> without disclosing values;</li>
+      <li>creating root-owned secret/manifest files and carefully updating <code>&lt;deploy-dir&gt;/.env</code> without disclosing values;</li>
       <li>performing the described DB identity/tenant migrations and controlled downtime for the health application only;</li>
       <li>starting the DB-only exact digest and running the full postflight.</li>
     </ul>

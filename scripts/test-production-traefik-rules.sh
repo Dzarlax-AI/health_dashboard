@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-compose=$root/deploy/production/health/docker-compose.yml
+compose=${PRODUCTION_COMPOSE:-$root/deploy/production/health/docker-compose.yml}
 traefik_image=${TRAEFIK_IMAGE:-traefik:v3.6}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/health-traefik-rules.XXXXXX")
 name=health-traefik-rules-$$

@@ -137,8 +137,8 @@
       <li>Coverage currently reports over a 14-day window.</li>
       <li>Forward-looking labels have expected lag: Acute Risk uses <code>t+1..t+3</code>; Chronic Load uses <code>t+1..t+14</code>.</li>
       <li>A fixed mature-window branch now shifts acute by 3 days and chronic by 14 days.</li>
-      <li>Live SQL showed the fixed shift removes expected chronic warnings for <code>health</code> and <code>health_mariia/chronic_acute_density</code>.</li>
-      <li><code>health_mariia/chronic_label</code> stays warning because the mature upstream Recovery window has real sleep-related gaps.</li>
+      <li>Live SQL showed the fixed shift removes expected chronic warnings for <code>health</code> and <code>health_tenant_b/chronic_acute_density</code>.</li>
+      <li><code>health_tenant_b/chronic_label</code> stays warning because the mature upstream Recovery window has real sleep-related gaps.</li>
     </ul>
   </section>
 
@@ -220,7 +220,7 @@ coverage_start = coverage_end - 13 days</code></pre>
       <li><code>go test ./internal/storage -run ReadinessMonitoring</code></li>
       <li><code>go test ./internal/ui -run ReadinessRedesignMonitoring</code></li>
       <li><code>go test ./...</code></li>
-      <li>Live SQL sanity check against <code>health</code> and <code>health_mariia</code> after implementation.</li>
+      <li>Live SQL sanity check against <code>health</code> and <code>health_tenant_b</code> after implementation.</li>
     </ul>
   </section>
 
@@ -229,7 +229,7 @@ coverage_start = coverage_end - 13 days</code></pre>
     <ul>
       <li>Admin monitoring table shows evaluated window per row.</li>
       <li>Fresh-edge chronic labels no longer dominate coverage warnings.</li>
-      <li>Maria's real <code>chronic_label</code> issue remains visible if upstream Recovery rows are sparse.</li>
+      <li>profile B's real <code>chronic_label</code> issue remains visible if upstream Recovery rows are sparse.</li>
       <li>Stale-input warnings are distinguishable from coverage warnings.</li>
       <li>Tenant tab behavior remains scoped to the selected tenant.</li>
     </ul>
@@ -288,7 +288,7 @@ coverage_start = coverage_end - 13 days</code></pre>
       <li><code>go test ./internal/storage -run ReadinessMonitoring</code> passed.</li>
       <li><code>go test ./internal/ui -run ReadinessRedesignMonitoring</code> passed.</li>
       <li><code>go test ./...</code> passed.</li>
-      <li>Live SQL sanity check against <code>health</code> and <code>health_mariia</code> confirmed chronic fresh-edge warnings are suppressed while Maria's mature <code>chronic_label</code> issue remains visible.</li>
+      <li>Live SQL sanity check against <code>health</code> and <code>health_tenant_b</code> confirmed chronic fresh-edge warnings are suppressed while profile B's mature <code>chronic_label</code> issue remains visible.</li>
     </ul>
   </section>
 

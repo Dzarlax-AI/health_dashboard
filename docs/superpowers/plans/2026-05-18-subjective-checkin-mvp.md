@@ -506,7 +506,7 @@ import (
 func TestSchemaForChatID(t *testing.T) {
 	chatIDs := map[string]string{
 		"111": "health",
-		"222": "health_mariia",
+		"222": "health_tenant_b",
 	}
 	cases := []struct {
 		name  string
@@ -515,7 +515,7 @@ func TestSchemaForChatID(t *testing.T) {
 		found bool
 	}{
 		{"primary tenant", "111", "health", true},
-		{"second tenant", "222", "health_mariia", true},
+		{"second tenant", "222", "health_tenant_b", true},
 		{"unknown chat", "999", "", false},
 		{"empty chat", "", "", false},
 	}
@@ -2152,7 +2152,7 @@ EOF
 
 - [ ] **Step 3: After merge — set env vars on prod**
 
-SSH into the VPS, edit `/root/health/.env` to add:
+SSH into the VPS, edit `<deploy-dir>/.env` to add:
 
 ```
 TELEGRAM_WEBHOOK_SECRET=<32 random bytes hex>

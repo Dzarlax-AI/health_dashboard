@@ -31,8 +31,8 @@ describe("AdminPage", () => {
     vi.spyOn(ops, "listUsers").mockResolvedValue({
       users: [
         {
-          username: "alex",
-          schema_name: "health_alex",
+          username: "tenant_a",
+          schema_name: "health_tenant_a",
           api_key_masked: "sk-****1234",
           email: "alex@example.com",
           is_admin: true,
@@ -40,7 +40,7 @@ describe("AdminPage", () => {
       ],
     });
     vi.spyOn(ops, "getUserAPIKey").mockResolvedValue({
-      username: "alex",
+      username: "tenant_a",
       api_key: "sk-secret-full-key",
     });
     const statusSpy = vi.spyOn(ops, "getCacheStatus").mockResolvedValue({
@@ -85,7 +85,7 @@ describe("AdminPage", () => {
       sla_rows: [],
     });
     vi.spyOn(ops, "getTodayInsightsConfig").mockResolvedValue({
-      schema: "health_alex",
+      schema: "health_tenant_a",
       b0_enabled: true,
       b1_enabled: false,
       b1_preview_enabled: true,
@@ -100,9 +100,9 @@ describe("AdminPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("sk-secret-full-key")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "alex" }));
+    fireEvent.click(screen.getByRole("tab", { name: "tenant_a" }));
     await waitFor(() => {
-      expect(statusSpy).toHaveBeenCalledWith("health_alex", expect.any(AbortSignal));
+      expect(statusSpy).toHaveBeenCalledWith("health_tenant_a", expect.any(AbortSignal));
     });
     expect(await screen.findByText("metric_points")).toBeInTheDocument();
   });
@@ -111,7 +111,7 @@ describe("AdminPage", () => {
     vi.spyOn(ops, "getStressObservability").mockRejectedValue(new Error("offline"));
     vi.spyOn(ops, "getEnergySettings").mockRejectedValue(new Error("settings load failed"));
 
-    render(<AdminEnergyTab locale="en" schema="health_alex" />);
+    render(<AdminEnergyTab locale="en" schema="health_tenant_a" />);
 
     expect(await screen.findByText("settings load failed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();

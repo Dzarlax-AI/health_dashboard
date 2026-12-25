@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Optional: reject private deployment details in staged content.
+# Install once: git config core.hooksPath scripts/git-hooks
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+python3 "$root/scripts/check-public-leaks.py" --staged

@@ -1,10 +1,12 @@
 # Production frontend
 
-This directory is the reviewed source for the Health Dashboard production
-Compose definition. At deployment time it is mirrored to
-`personal_ai_stack/deploy/health` and then to `/root/health` on the VPS. The
-untracked runtime `.env` remains in those deployment locations; never copy it
-back into Git.
+This directory is a reference template of the Health Dashboard production
+Compose definition. A real deployment keeps its own copy outside this public
+repository, with its own network names (`HEALTH_PROXY_NETWORK`,
+`HEALTH_DB_NETWORK`), runtime `.env` and `release.env`; never copy those back
+into Git. `make test-production-routing-config` checks this template; run it
+with `PRODUCTION_COMPOSE=/path/to/docker-compose.yml` to check a deployment's
+own copy the same way.
 
 The stack keeps exactly one Go backend. It adds a static frontend and splits
 Traefik ownership into four boundaries:
@@ -52,7 +54,7 @@ resolver parses only that key and accepts only plain path characters.
 Browser auth and frontend route selection are separate settings. The resolver
 accepts `--browser-auth existing|cloudflare`:
 
-- `existing` preserves the Authentik middleware used by this production stack;
+- `existing` preserves an Authentik ForwardAuth middleware;
   standalone installations can instead use the default local login/API keys
   through their own deployment without any IdP.
 - `cloudflare` selects the backend Access verifier for document/assets routes
@@ -107,7 +109,7 @@ rules:
    `make test-production-traefik-rules`, and the compatibility-pair harness pass.
 2. Both containers report healthy and only one `health-receiver` exists.
 3. QA succeeds for RU, EN, and SR.
-4. Both active users receive their own data/roles. `/api/session` reports capabilities only; it does not expose a tenant ID. Verify request-to-tenant isolation separately, without logging medical records.
+4. Every active user receives their own data/roles. `/api/session` reports capabilities only; it does not expose a tenant ID. Verify request-to-tenant isolation separately, without logging medical records.
 5. `/health*` and `/mcp*` retain API-key/bearer behavior.
 6. `/login`, `/setup`, `/auth/session`, and `/logout` reach Go through `health-auth`; `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/metrics`, `/settings`, and `/admin` reach React.
 7. Restoring the previous `release.env` rehearses a rollback without a DB change. It retains the selected browser auth profile; auth rollback is separate.

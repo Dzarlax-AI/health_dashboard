@@ -23,14 +23,14 @@ A copy of the data as of 17 Dec, local PostgreSQL 18, `fsync=off`. Full recomput
 | Profile | Dates | Total, s | Grid, s |
 |---|---|---|---|
 | health | 4807 | 403 | 311 |
-| health_mariia | 4105 | 485 | 229 |
-| health_vika | 369 | 23 | 16 |
+| health_tenant_b | 4105 | 485 | 229 |
+| health_tenant_d | 369 | 23 | 16 |
 
 One block of 128 dates (health): the years 2014, 2016 and 2019 take about 5.5 s, the end of 2026 takes 13.2 s.
 
 A block of 2016 has about 9400 queries. Of the 4.9 s of SQL, the window of metrics from raw points takes 1.7 s; illness signs, hints and the Recovery formula take about 0.65 s each.
 
-Dates where the Recovery window has neither sleep, nor night heart rate, nor HRV: health 2819 of 4807, health_mariia 3583 of 4105, health_vika 253 of 369.
+Dates where the Recovery window has neither sleep, nor night heart rate, nor HRV: health 2819 of 4807, health_tenant_b 3583 of 4105, health_tenant_d 253 of 369.
 
 ## Part 1. A version for each layer
 

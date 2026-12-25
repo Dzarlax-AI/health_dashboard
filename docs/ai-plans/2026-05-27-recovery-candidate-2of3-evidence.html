@@ -35,7 +35,7 @@
     <ul>
       <li><code>recovery_stability/rolling_3d</code> requires all three forward nights <code>t+1..t+3</code> to be eligible.</li>
       <li>Sleep capture confidence is already written to Recovery feature payloads and target coverage JSONB.</li>
-      <li>The live May probe after deploy showed <code>health_mariia</code> strict coverage at <code>12/26</code> but candidate <code>2-of-3</code> at <code>24/26</code>.</li>
+      <li>The live May probe after deploy showed <code>health_tenant_b</code> strict coverage at <code>12/26</code> but candidate <code>2-of-3</code> at <code>24/26</code>.</li>
     </ul>
   </section>
 
@@ -69,7 +69,7 @@
       <li>Save the new candidate target alongside daily and strict rolling targets.</li>
       <li>Extend Recovery naive baseline writing so candidate target receives the same floor predictions as strict rolling.</li>
       <li>Extend the sleep capture probe to report persisted candidate target coverage and MAE against <code>ewma_45d</code>.</li>
-      <li>Run targeted tests, full tests, and a read-only probe against <code>health</code> and <code>health_mariia</code>.</li>
+      <li>Run targeted tests, full tests, and a read-only probe against <code>health</code> and <code>health_tenant_b</code>.</li>
     </ol>
   </section>
 
@@ -80,7 +80,7 @@
       <li><code>go test ./internal/storage -run "RecoveryStability|ReadinessMonitoring" -count=1</code></li>
       <li><code>go build ./cmd/readiness_sleep_capture_probe</code></li>
       <li><code>go test ./...</code></li>
-      <li>After deploy/backfill: run <code>go run ./cmd/readiness_sleep_capture_probe --schema health,health_mariia --from 2026-05-01 --to 2026-05-26</code>.</li>
+      <li>After deploy/backfill: run <code>go run ./cmd/readiness_sleep_capture_probe --schema health,health_tenant_b --from 2026-05-01 --to 2026-05-26</code>.</li>
     </ul>
   </section>
 
@@ -137,13 +137,13 @@
       <li><code>go test ./internal/storage -run RecoveryStability -count=1</code> - passed.</li>
       <li><code>go build ./cmd/readiness_sleep_capture_probe</code> - passed.</li>
       <li><code>go test ./...</code> - passed.</li>
-      <li><code>go run ./cmd/readiness_sleep_capture_probe --schema health,health_mariia --from 2026-05-01 --to 2026-05-26</code> - passed against the current prod DB.</li>
+      <li><code>go run ./cmd/readiness_sleep_capture_probe --schema health,health_tenant_b --from 2026-05-01 --to 2026-05-26</code> - passed against the current prod DB.</li>
     </ul>
 
     <h3>Current Live Probe Before Candidate Backfill</h3>
     <ul>
       <li><code>health</code>: rows=26, strict=24/26, mature-window computed candidate=24/26, rescued=0, strict EWMA45 MAE=0.0203 over 24 rows.</li>
-      <li><code>health_mariia</code>: rows=26, strict=12/26, mature-window computed candidate=23/26, rescued=11, strict EWMA45 MAE=0.0277 over 12 rows.</li>
+      <li><code>health_tenant_b</code>: rows=26, strict=12/26, mature-window computed candidate=23/26, rescued=11, strict EWMA45 MAE=0.0277 over 12 rows.</li>
     </ul>
     <p>
       Persisted candidate MAE is intentionally absent until the new code is

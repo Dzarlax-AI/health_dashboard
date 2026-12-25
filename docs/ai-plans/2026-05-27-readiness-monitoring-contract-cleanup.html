@@ -28,7 +28,7 @@
     <p>
       Clean up readiness naive-layer monitoring after the sleep architecture evidence work.
       The goal is to make the monitoring panel distinguish false contract-lag warnings from
-      real data-quality issues, especially for rolling/future-looking targets and Maria's
+      real data-quality issues, especially for rolling/future-looking targets and profile B's
       sleep/chronic warnings.
     </p>
   </section>
@@ -40,7 +40,7 @@
       <li><code>ContractLagDays</code> is already supported and used for Acute Risk <code>t+1..t+3</code> and Chronic Load <code>t+1..t+14</code>.</li>
       <li>Recovery and Passive <code>rolling_3d</code> targets currently have <code>ContractLagDays=0</code>, even though the target rows are based on <code>t+1..t+3</code>. This makes a healthy mature window look like <code>input pipeline lagging</code>.</li>
       <li>Monitoring currently reports top reason counts, but it does not expose the concrete offending dates for warnings such as <code>sleep_total_out_of_range</code> or <code>event_window_data_missing</code>.</li>
-      <li>Live post-deploy state on 2026-05-27 shows real warnings still mixed with likely false lag warnings: <code>health</code> rolling windows warn on input lag; <code>health_mariia</code> has Recovery sleep out-of-range and Chronic event-window gaps.</li>
+      <li>Live post-deploy state on 2026-05-27 shows real warnings still mixed with likely false lag warnings: <code>health</code> rolling windows warn on input lag; <code>health_tenant_b</code> has Recovery sleep out-of-range and Chronic event-window gaps.</li>
     </ul>
   </section>
 
@@ -50,7 +50,7 @@
       <li>Recovery <code>rolling_3d</code> and Passive <code>rolling_3d</code> monitoring should treat only mature rows as expected by applying a 3-day contract lag.</li>
       <li>Daily-point targets should keep their current near-real-time contract.</li>
       <li>Monitoring warnings should remain visible for real low coverage, missing rows, stale input, drift, unknown rates, and source-epoch issues.</li>
-      <li>For coverage warnings, include a small diagnostic sample of offending dates/reasons so Maria-style warnings are actionable without manual SQL first.</li>
+      <li>For coverage warnings, include a small diagnostic sample of offending dates/reasons so profile-B-style warnings are actionable without manual SQL first.</li>
       <li>No target formulas, baselines, chip thresholds, Telegram copy, or dashboard verdict behavior should change in this PR.</li>
     </ul>
   </section>
@@ -75,7 +75,7 @@
       <li>Add or adjust tests for mature rolling windows: as-of 2026-05-27 should check windows ending 2026-05-24, not 2026-05-27.</li>
       <li>Add a small read-only diagnostic payload for coverage rows, capped to a few dates per row, containing date, eligibility reason, and eligible flag.</li>
       <li>Render that diagnostic compactly in admin monitoring, without turning the page into a noisy debug dump.</li>
-      <li>Run local tests, then use live DB/API read-only checks against <code>health</code> and <code>health_mariia</code> after deploy/backfill.</li>
+      <li>Run local tests, then use live DB/API read-only checks against <code>health</code> and <code>health_tenant_b</code> after deploy/backfill.</li>
     </ol>
   </section>
 
@@ -86,7 +86,7 @@
       <li><code>go test ./internal/ui -run ReadinessRedesignMonitoring -count=1</code></li>
       <li><code>go test ./...</code></li>
       <li>Live read-only check: <code>GET /api/admin/readiness-redesign/monitoring?schema=all</code></li>
-      <li>Live SQL spot-check: confirm Recovery/Passive <code>rolling_3d</code> windows end at mature dates and Maria warnings list concrete dates.</li>
+      <li>Live SQL spot-check: confirm Recovery/Passive <code>rolling_3d</code> windows end at mature dates and profile B warnings list concrete dates.</li>
     </ul>
   </section>
 
@@ -94,7 +94,7 @@
     <h2>Manual QA Checklist</h2>
     <ul>
       <li>Open the admin readiness monitoring panel and confirm rolling target warnings no longer show false <code>input pipeline lagging</code> when mature rows exist.</li>
-      <li>Confirm Maria's real warning rows remain visible and include dates/reasons.</li>
+      <li>Confirm profile B's real warning rows remain visible and include dates/reasons.</li>
       <li>Confirm the JSON endpoint remains backward-compatible enough for current UI consumers.</li>
       <li>Check logs after deploy for errors around the monitoring endpoint.</li>
     </ul>
@@ -106,7 +106,7 @@
       <li>Applying a 3-day lag to daily targets would hide real fresh data problems; only rolling/future-looking targets should change.</li>
       <li>Too many issue details could make the admin UI noisy. Cap samples and keep full counts as the primary signal.</li>
       <li>Chronic monitoring already has a 14-day forward-window lag; do not regress that behavior.</li>
-      <li>Maria warnings may be real upstream data issues, not monitoring bugs. This PR should expose them clearly, not suppress them.</li>
+      <li>profile B warnings may be real upstream data issues, not monitoring bugs. This PR should expose them clearly, not suppress them.</li>
     </ul>
   </section>
 

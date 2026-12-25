@@ -84,4 +84,4 @@ for polls that did work):
 `parse` is `cold`/`warm` (partial-parse state restored or not), `disabled` without `HEALTH_DBT_PARSE_CACHE_DIR`,
 `mixed` if both occurred in one poll.
 
-Local numbers (laptop, one PostgreSQL, Go and dbt on the same CPUs) are not OVH numbers.
+Local numbers (laptop, one PostgreSQL, Go and dbt on the same CPUs) are not production numbers.

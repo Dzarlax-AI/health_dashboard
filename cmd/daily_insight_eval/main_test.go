@@ -413,7 +413,7 @@ func TestEvaluatorRegistryDSNAllowsLocalStandardPostgresWithoutTLS(t *testing.T)
 
 func TestEvaluatorRegistryDSNAllowsTailscaleStandardPostgresWithoutTLS(t *testing.T) {
 	values := map[string]string{
-		"PGHOST":     "100.104.66.65",
+		"PGHOST":     "100.64.0.10",
 		"PGDATABASE": "health",
 		"PGUSER":     "readonly",
 	}

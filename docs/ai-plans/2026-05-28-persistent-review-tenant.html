@@ -188,7 +188,7 @@
   <section class="risk">
     <h2>Risks and Edge Cases</h2>
     <ul>
-      <li>Do not seed from real <code>health</code> or <code>health_mariia</code> data. Synthetic-only data is a hard requirement.</li>
+      <li>Do not seed from real <code>health</code> or <code>health_tenant_b</code> data. Synthetic-only data is a hard requirement.</li>
       <li>Do not make the review user admin unless there is a specific screenshot need for admin-only pages. Safer default is non-admin.</li>
       <li>Do not enable Telegram or AI generation by default; screenshots should not trigger real notifications or model calls.</li>
       <li>Seeded synthetic data can drift from real product behavior if it bypasses too many normal write paths. Prefer normal storage writers where feasible.</li>

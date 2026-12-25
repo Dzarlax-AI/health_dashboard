@@ -179,7 +179,7 @@ The outcome is counted by three separate counters:
   - a seam of two chunks;
   - June–July 2026 (XML + live + 36 empty periods);
   - August 2026 (good iOS nights).
-- **Run** on three copies of one dump (`stand_work`; the `aistack` reference is not touched): **P1** — first run, **P2** — a repeat of the same, **P3** — a clean rebuild after P1. Local `health-receiver`, substituted APNs.
+- **Run** on three copies of one dump (`stand_work`; the reference database is not touched): **P1** — first run, **P2** — a repeat of the same, **P3** — a clean rebuild after P1. Local `health-receiver`, substituted APNs.
 - **"Golden nights".** Before the run, 20 old nights are fixed (3–4 per year 2021–2026, different sources, DST, two nights with several sources) with the expected owner, episodes by stage and sufficient HR/HRV in XML.
 - **Gates:**
   1. Every "golden night": `complete+plausible`, source and epoch match, `night_reason IS NULL`, a v5 score exists.
@@ -318,7 +318,7 @@ Deleting "everything from the upload" will not do:
 | 2026-12-09 | Lead | Rev. 2: common "Load history", test bench, settings screen |
 | 2026-12-09 | Lead | Rev. 3: response to the Codex review, round 1 (§12) |
 | 2026-12-09 | Lead | Rev. 4: Codex round 2 (R2-1…R2-5) accepted in full. Plan approved by the lead; scope approved by the owner |
-| 2026-12-10 | Lead | Server: history batch sessions, sleep packet, bounded recompute (#443), fast catch-up (#446), dense writes (#447), night boundary by episodes (#451). iOS 1.1: upload progress, batches by bytes, distances, sleep sources, duplicate sums (health-sync #65–#67). Remaining: submitting 1.1 (owner), a live upload, then replacing XML for the owner and Mariia |
+| 2026-12-10 | Lead | Server: history batch sessions, sleep packet, bounded recompute (#443), fast catch-up (#446), dense writes (#447), night boundary by episodes (#451). iOS 1.1: upload progress, batches by bytes, distances, sleep sources, duplicate sums (health-sync #65–#67). Remaining: submitting 1.1 (owner), a live upload, then replacing XML for the owner and profile B |
 
 **Round 2 (R2):**
 - R2-1 — workouts outside history;

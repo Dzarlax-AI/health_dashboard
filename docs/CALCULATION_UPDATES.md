@@ -105,7 +105,7 @@ The dependencies are written in `gridLayerConsumers` (`internal/storage/grid_lay
 | `verdict` | 0.6 |
 | `conclusions` | 2.8 |
 
-Whole grid on other profiles: `health_mariia` 238 → 212 s, `health_vika` 16 → 10 s. A block of 128 dates with no data at all: 5.6 → 1.8 s. In blocks that have steps or daytime heart rate the gain is smaller: real history is computed there.
+Whole grid on other profiles: `health_tenant_b` 238 → 212 s, `health_tenant_d` 16 → 10 s. A block of 128 dates with no data at all: 5.6 → 1.8 s. In blocks that have steps or daytime heart rate the gain is smaller: real history is computed there.
 
 **Comparison.** Twenty tables (`grid_*`, `daily_scores`, `sleep_duration_balance_snapshot`) matched the old code up to the rounding of single-precision sums: differences of no more than 0.0005 of a step and 0.0001 kcal. A repeated run of the old code gives the same spread, because the order of summation in PostgreSQL is not fixed.
 
@@ -369,11 +369,11 @@ Effect on the whole history (read-only copies of production; the old rule matche
 | profile | step days | steps total | active kcal days |
 |---|---|---|---|
 | admin | 0 | 0 | 2 (−770) |
-| Mariia | 2276 | +808K | 16 (+1843) |
-| Olga | 1 | −2 | 0 |
-| Vika | 2 | −2223 | 0 |
+| profile B | most days | more | some |
+| profile C | almost none | ≈0 | 0 |
+| profile D | almost none | small | 0 |
 
-For admin, another 35 sleep nights (July–October 2025) that had both the watch and RingConn move from the ring to the watch. Mariia's history since 2019 had been counted by the iPhone. Now it is counted by the watch, as in Apple Health. More often there are more steps (the phone is lying around, the watch is on the wrist), on average +355 per day, but on some days fewer. The owner approved the change of history on 16 Dec. Load, energy and trends of the affected days are recomputed with it.
+For admin, another 35 sleep nights (July–October 2025) that had both the watch and RingConn move from the ring to the watch. On profile B the whole history had been counted by the iPhone. Now it is counted by the watch, as in Apple Health. More often there are more steps (the phone is lying around, the watch is on the wrist), but on some days fewer. The owner approved the change of history on 16 Dec. Load, energy and trends of the affected days are recomputed with it.
 
 **Rule `device_kind_v1`** (a dbt macro, mirrored in Go `dbtmetrics.DeviceKind` and in the Python scripts). The source kind is `ring`, `watch`, `phone` or `other`. The name is compared case-insensitively, and any space (non-breaking, narrow) counts as a space. Ring first (`ringconn`, `oura`, `ultrahuman`, the word `ring`), then watch (`watch`, `ultra`), then phone (`iphone`). The ring is checked first so that Ultrahuman does not become a watch.
 
@@ -1137,7 +1137,7 @@ and path selection (`SleepRolloutFlags.ActivationPath`).
 
 ```bash
 export SLEEP_ELIGIBILITY_DATABASE_URL=postgres://...   # preferred over --dsn (ps shows argv)
-sleep_rollout_eligibility --schema health_mariia          # one tenant, text
+sleep_rollout_eligibility --schema health_tenant_b          # one tenant, text
 sleep_rollout_eligibility --all --json                    # every active tenant in health_registry.users
 sleep_rollout_eligibility --schema health --assume-flags V2,GO_PROJECTION,SERVE --evidence
 ```

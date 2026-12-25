@@ -231,7 +231,7 @@ cutover procedure.
 docker pull dzarlax/health_dashboard:latest
 
 docker run -d \
-  -e DATABASE_URL="postgres://health_user:pass@postgres:5432/aistack?search_path=health" \
+  -e DATABASE_URL="postgres://health_user:pass@postgres:5432/health?search_path=health" \
   -e API_KEY=your-secret-key \
   -e UI_PASSWORD=your-dashboard-password \
   -p 8080:8080 \
@@ -364,7 +364,7 @@ The server supports multiple independent users, each with fully isolated data in
 The database role must be able to create schemas:
 
 ```sql
-GRANT CREATE ON DATABASE aistack TO health_user;
+GRANT CREATE ON DATABASE health TO health_user;
 ```
 
 ### First-Time Setup
@@ -735,11 +735,11 @@ Data is in PostgreSQL. In multi-user mode each user has their own schema. Backup
 
 ```bash
 # All schemas (registry + all user schemas)
-docker exec infra-postgres-1 pg_dump -U health_user aistack \
+docker exec postgres pg_dump -U health_user health \
   --schema=health_registry --schema="health*" > health_backup.sql
 
 # Single user schema
-docker exec infra-postgres-1 pg_dump -U health_user aistack --schema=health_alice > alice_backup.sql
+docker exec postgres pg_dump -U health_user health --schema=health_alice > alice_backup.sql
 ```
 
 Or use the unified backup strategy from the personal-ai-stack monorepo (`pg_dumpall`).

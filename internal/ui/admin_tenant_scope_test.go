@@ -27,7 +27,7 @@ func TestResolveAdminTenantScope_DefaultsToRequestTenant(t *testing.T) {
 
 func TestResolveAdminTenantScope_RejectsSchemaOverrideWithoutRegistry(t *testing.T) {
 	h := &Handler{}
-	req := httptest.NewRequest("GET", "/api/admin/gaps?schema=health_mariia", nil)
+	req := httptest.NewRequest("GET", "/api/admin/gaps?schema=health_tenant_b", nil)
 	req = req.WithContext(ctxdb.WithDB(req.Context(), &storage.DB{}, "health"))
 	req = req.WithContext(ctxdb.WithIsAdmin(req.Context(), true))
 
@@ -42,7 +42,7 @@ func TestResolveAdminTenantScope_RejectsSchemaOverrideWithoutRegistry(t *testing
 
 func TestResolveAdminTenantScope_RejectsSchemaOverrideForNonAdmin(t *testing.T) {
 	h := &Handler{}
-	req := httptest.NewRequest("GET", "/api/settings/energy-backfill?schema=health_mariia", nil)
+	req := httptest.NewRequest("GET", "/api/settings/energy-backfill?schema=health_tenant_b", nil)
 	req = req.WithContext(ctxdb.WithDB(req.Context(), &storage.DB{}, "health"))
 
 	_, err := h.resolveAdminTenantScope(req)

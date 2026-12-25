@@ -144,7 +144,7 @@
       <li>Add rolling summary helpers for <code>[t-6,t]</code>, <code>[t-13,t]</code>, and optional <code>[t-44,t]</code> windows with explicit eligible counts.</li>
       <li>Extend Recovery feature snapshots to version 2; keep target and baseline formula versions unchanged.</li>
       <li>Extend Chronic feature snapshots to version 2 using only data at or before <code>t</code>.</li>
-      <li>Add the read-only feasibility probe in the same PR and run it on both <code>health</code> and <code>health_mariia</code>.</li>
+      <li>Add the read-only feasibility probe in the same PR and run it on both <code>health</code> and <code>health_tenant_b</code>.</li>
       <li>Update the plan with measured results and a recommendation: stop, collect more data, or open a separate behavior-changing PR.</li>
     </ol>
   </section>
@@ -187,7 +187,7 @@
       <li><code>go test ./internal/storage -run "SleepArchitecture|RecoveryStability|ChronicLoad"</code></li>
       <li><code>go test ./internal/health ./internal/storage</code></li>
       <li><code>go test ./...</code></li>
-      <li>Read-only live check: run the probe against <code>health</code> and <code>health_mariia</code> using <code>~/.health-db</code>, record sample sizes and floor comparison.</li>
+      <li>Read-only live check: run the probe against <code>health</code> and <code>health_tenant_b</code> using <code>~/.health-db</code>, record sample sizes and floor comparison.</li>
       <li>Regression SQL after a test backfill: confirm <code>target_snapshots</code> counts and positive rates do not change unexpectedly for Recovery/Chronic.</li>
     </ul>
   </section>
@@ -228,7 +228,7 @@
     <h2>Open Questions</h2>
     <ul>
       <li>Should the first implementation PR include the feasibility probe, or should it only write feature snapshots and run analysis ad hoc from SQL/Go tests?</li>
-      <li>What minimum sample size should be required before accepting a Chronic result as actionable for Maria's tenant?</li>
+      <li>What minimum sample size should be required before accepting a Chronic result as actionable for profile B?</li>
       <li>Should true WASO require explicit <code>sleep_awake</code> segments, or can long gaps between asleep segments count as wake bouts when <code>sleep_awake</code> is absent?</li>
     </ul>
   </section>
@@ -260,7 +260,7 @@
       <li><code>go test ./cmd/readiness_sleep_architecture_probe</code></li>
       <li><code>go test ./internal/storage -run "SleepArchitecture|RecoveryStability|ChronicLoad"</code></li>
       <li><code>go test ./...</code></li>
-      <li><code>go run ./cmd/readiness_sleep_architecture_probe --schema health,health_mariia --min-samples 20</code> returned four inconclusive rows due to missing v2 feature samples on current prod.</li>
+      <li><code>go run ./cmd/readiness_sleep_architecture_probe --schema health,health_tenant_b --min-samples 20</code> returned four inconclusive rows due to missing v2 feature samples on current prod.</li>
     </ul>
   </section>
 </main>

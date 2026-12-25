@@ -12,7 +12,7 @@ This design keeps target math deterministic and adds a tenant-aware freshness gu
 
 - Suppress expected `event_window_data_missing` warnings at the fresh edge of forward-looking targets.
 - Adapt monitoring windows to tenant-specific input latency.
-- Keep real coverage problems visible, such as Maria's `chronic_label` failure caused by sparse Recovery rolling rows in a mature window.
+- Keep real coverage problems visible, such as profile B's `chronic_label` failure caused by sparse Recovery rolling rows in a mature window.
 - Make the reported window explainable in the UI and API.
 - Keep the implementation read-only.
 
@@ -30,7 +30,7 @@ This design keeps target math deterministic and adds a tenant-aware freshness gu
 - Acute Risk labels need `t+1..t+3`.
 - Chronic Load labels need `t+1..t+14`.
 
-The first fix moves coverage windows by the target contract lag: 3 days for Acute Risk and 14 days for Chronic Load. Live checks showed this removes expected chronic warnings for `health`, and removes Maria's `chronic_acute_density` warning. Maria's `chronic_label` remains warning because the mature window still has real Recovery rolling gaps.
+The first fix moves coverage windows by the target contract lag: 3 days for Acute Risk and 14 days for Chronic Load. Live checks showed this removes expected chronic warnings for `health`, and removes profile B's `chronic_acute_density` warning. profile B's `chronic_label` remains warning because the mature window still has real Recovery rolling gaps.
 
 ## Desired Behavior
 

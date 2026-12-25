@@ -51,7 +51,7 @@ func TestResolveAdminTenantScope_DefaultsToRequestTenant(t *testing.T) {
 
 func TestResolveAdminTenantScope_RejectsSchemaOverrideWithoutRegistry(t *testing.T) {
 	h := &Handler{}
-	req := httptest.NewRequest("GET", "/api/admin/gaps?schema=health_mariia", nil)
+	req := httptest.NewRequest("GET", "/api/admin/gaps?schema=health_tenant_b", nil)
 	req = req.WithContext(ctxdb.WithDB(req.Context(), &storage.DB{}, "health"))
 
 	_, err := h.resolveAdminTenantScope(req)
@@ -385,7 +385,7 @@ func TestAdminPageDataUserTabsCanRepresentCurrentTenant(t *testing.T) {
 		CurrentSchema: "health",
 		UserTabs: []adminUserTab{
 			{Username: "admin", SchemaName: "health", Current: true},
-			{Username: "mariia", SchemaName: "health_mariia"},
+			{Username: "tenant_b", SchemaName: "health_tenant_b"},
 		},
 	}
 	if len(data.UserTabs) != 2 {

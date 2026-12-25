@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-compose=$root/deploy/production/health/docker-compose.yml
+compose=${PRODUCTION_COMPOSE:-$root/deploy/production/health/docker-compose.yml}
 resolver=$root/scripts/resolve-production-pair.sh
 frontend_nginx=$root/apps/web/container/nginx.conf
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/health-production-routing.XXXXXX")
@@ -88,7 +88,7 @@ assert_config() {
 import json, sys
 
 mode, browser_auth, path = sys.argv[1:]
-# Must match HEALTH_FRONTEND_ROOT_RULE in production /root/health/release.env.
+# Must match HEALTH_FRONTEND_ROOT_RULE in the deployed release.env.
 SPA_PATHS = (
     "(Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/trends`)"
     " || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`)"
@@ -103,8 +103,24 @@ backend = services["health-receiver"]
 frontend = services["health-frontend"]
 assert backend["image"].startswith("ghcr.io/dzarlax-ai/health_dashboard@sha256:")
 assert frontend["image"].startswith("ghcr.io/dzarlax-ai/health_dashboard-frontend@sha256:")
-assert set(backend["networks"]) == {"infra", "traefik"}
-assert set(frontend["networks"]) == {"traefik"}
+# Network names belong to the deployment; check the shape instead. The
+# frontend joins only the proxy network, the backend joins it plus the
+# database network, and Traefik reaches each service on the proxy network.
+networks = config.get("networks", {})
+def network_name(key):
+    return networks.get(key, {}).get("name", key)
+assert len(frontend["networks"]) == 1, frontend["networks"]
+proxy_key = next(iter(frontend["networks"]))
+assert proxy_key in backend["networks"], backend["networks"]
+assert len(backend["networks"]) >= 2, backend["networks"]
+# Different keys may still resolve to one external network, which would put the
+# frontend on the database network.
+backend_names = [network_name(key) for key in backend["networks"]]
+assert len(set(backend_names)) == len(backend_names), f"networks resolve to the same name: {backend_names}"
+for key in set(backend["networks"]) | set(frontend["networks"]):
+    assert networks.get(key, {}).get("external") is True, key
+assert backend["labels"]["traefik.docker.network"] == network_name(proxy_key)
+assert frontend["labels"]["traefik.docker.network"] == network_name(proxy_key)
 b = backend["labels"]
 f = frontend["labels"]
 assert b["traefik.http.routers.health-machine.rule"].endswith("(PathPrefix(`/health`) || PathPrefix(`/mcp`) || Path(`/.well-known/oauth-protected-resource/mcp`))")
