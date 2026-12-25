@@ -329,6 +329,9 @@ func (s *DB) refreshConclusionWording(ctx context.Context, cfg AIConfig, lang, t
 	if err := s.reopenDayCard(ctx, f, lang, hash, now); err != nil {
 		return true, err
 	}
+	if s.waitsForFacts(c.Date, lang, slot) {
+		return true, nil
+	}
 	// The claim is the single flight: it fails while another attempt runs, waits
 	// out its backoff or is done.
 	lease, err := s.ClaimDailyInsightNarrativeSlotGeneration(ctx, c.Date, lang, slot, hash, fingerprint, now)
@@ -409,6 +412,7 @@ func (s *DB) dayCardInput(ctx context.Context, f conclusion.Facts, lang string, 
 func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts,
 	lang string, asked time.Time, hash, fingerprint, lease string, status AIGenerationStatus) error {
 	const slot = health.DailyInsightNarrativeOverallSlot
+	seen := s.factsSeen()
 	callCtx, journal := s.journalContext(ctx, f.Date, lang, slot, "")
 	wording, err := s.writeDayCard(callCtx, provider, active, f, lang, asked)
 	now := s.dailyInsightNow()
@@ -420,13 +424,18 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 	}
 	if err != nil {
 		status.State, status.ReasonCode = DailyInsightStateFailed, "provider_error"
-		if errors.Is(err, ErrNoDayFacts) {
+		var wait *factsWait
+		if errors.As(err, &wait) {
 			status.ReasonCode = "facts_pending"
 		}
 		if _, failErr := s.FailDailyInsightNarrativeSlotGeneration(ctx, f.Date, lang, slot, hash, fingerprint, lease, now); failErr != nil {
 			return fmt.Errorf("record failure: %w", failErr)
 		}
 		s.observeAIGenerationStatus(ctx, status)
+		if wait != nil {
+			s.holdForFacts(f.Date, lang, slot, wait, seen)
+			return nil
+		}
 		return err
 	}
 	wording.Kind = f.Kind

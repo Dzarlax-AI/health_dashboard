@@ -91,6 +91,9 @@ type DB struct {
 	dailyInsightNowFn      func() time.Time
 	noteLocks              sync.Map // one writer per section note
 	cardChecked            sync.Map // language → the last cardCheck
+	heldMu                 sync.Mutex
+	heldSlots              map[heldKey]heldSlot // texts that wait for the facts of the day
+	factsRefreshes         uint64               // refreshes of the derived data so far
 	dailyInsightDebounceFn time.Duration
 }
 

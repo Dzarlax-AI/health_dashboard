@@ -15,6 +15,13 @@ Sleep, Recovery and Energy settle before Overall; intentional null is terminal
 for the exact material. A changed provider/input/prompt fingerprint invalidates
 current text without relabelling retained text as current.
 
+A text that has no facts of the day yet (`ErrNoDayFacts`: the night is not over, no steps
+since it, no fresh hours) waits; this is not a failure. The log tells the wait once per slot and
+reason (`insight text waits for the facts of the day`), while `deferred: error_type=` stays for
+real failures. A waiting slot tries again after the next refresh of the derived data, half an
+hour after the end of the sleep or at the next hour, not every five minutes. The status keeps
+the reason `facts_pending`.
+
 `ai_generation_status` observes the existing workers. It does not authorize or
 reserve generations. Safe reasons and attempt/success timestamps accompany
 Today slot metadata; `/api/ai-briefing` can return morning bundle diagnostics.

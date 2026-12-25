@@ -124,36 +124,46 @@ func mainSleepPicker(kinds sourceKinds, raws []rawSleepSegment, preferred string
 	}
 }
 
-// awakeAt tells whether the person is known to have woken up on the running date:
+// awakeAt returns nil when the person is known to have woken up on the running date:
 // the main sleep has ended and steps were measured since; from noon the end of the
 // sleep is enough, or no night on record at all. The marks of the stored hours cannot tell it, because they
 // take waking as 07:00 until the next night is known.
-func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (bool, error) {
+func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (*factsWait, error) {
 	day, err := time.ParseInLocation(isoDate, date, at.Location())
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	raws, err := s.fetchAsleepSegmentsContext(ctx, day.Add(-12*time.Hour), at)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	preferred, err := readPreferredSleepSource(ctx, s.pool)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	kinds, err := loadSourceKinds(ctx, s.pool)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	night, ok := mainSleepPicker(kinds, raws, preferred)(day)
+	// The middle of a late night is past 06:00, out of reach of the window around
+	// midnight, so the sleep of the morning is looked at too. The longer one is the
+	// night: neither a doze in the morning nor a nap in the evening replaces it.
+	mainSleep := mainSleepPicker(kinds, raws, preferred)
+	night, ok := mainSleep(day)
+	if morning, found := mainSleep(day.Add(midnightWindow)); found && (!ok || morning.Duration() > night.Duration()) {
+		night, ok = morning, true
+	}
 	if !ok {
-		return at.Hour() >= 12, nil
+		if at.Hour() >= 12 {
+			return nil, nil
+		}
+		return waitForHour(at, "no night on record yet"), nil
 	}
 	if at.Sub(night.End) < mergeTolerance {
-		return false, nil
+		return &factsWait{"the night is not over", night.End.Add(mergeTolerance)}, nil
 	}
 	if at.Hour() >= 12 {
-		return true, nil
+		return nil, nil
 	}
 	up := 0
 	if end := night.End.In(at.Location()); end.After(day) {
@@ -162,7 +172,10 @@ func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (bool, erro
 	var moved bool
 	err = s.pool.QueryRow(ctx, `select exists(select 1 from grid_hourly_measured
 		where date = $1 and local_hour between $2 and $3 and steps > 0)`, date, up, at.Hour()).Scan(&moved)
-	return moved, err
+	if err != nil || moved {
+		return nil, err
+	}
+	return waitForHour(at, "no steps since the night"), nil
 }
 
 // WakeTimes is one resolved day of WakeTimesForDatesContext.
