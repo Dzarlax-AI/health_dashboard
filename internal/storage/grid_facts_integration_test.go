@@ -404,6 +404,8 @@ func TestAwakeAtAfterALateNight(t *testing.T) {
 		{"it has just ended", [][2]time.Time{{at(3, 0), at(9, 30)}}, []int{9}, at(9, 50), false},
 		{"it ends after noon", [][2]time.Time{{at(5, 0), at(12, 10)}}, nil, at(12, 20), false},
 		{"a nap in the evening is not the night", [][2]time.Time{{at(-4, 0), at(-3, 0)}, {at(3, 30), at(8, 55)}}, []int{0, 1, 2}, at(9, 0), false},
+		{"a doze after an early night", [][2]time.Time{{at(-3, 0), at(2, 30)}, {at(8, 0), at(8, 30)}}, []int{3, 7}, at(8, 40), true},
+		{"no steps since the doze", [][2]time.Time{{at(-3, 0), at(2, 30)}, {at(8, 0), at(8, 30)}}, []int{3, 7}, at(9, 40), true},
 		{"an early night", [][2]time.Time{{at(-5, 0), at(4, 0)}}, []int{5}, at(5, 30), true},
 		{"a night over before midnight", [][2]time.Time{{at(-6, 0), at(-1, 0)}}, []int{4}, at(4, 30), true},
 	} {

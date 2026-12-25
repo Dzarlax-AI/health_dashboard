@@ -146,11 +146,12 @@ func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (*factsWait
 		return nil, err
 	}
 	// The middle of a late night is past 06:00, out of reach of the window around
-	// midnight, so the sleep of the morning is looked for first.
+	// midnight, so the sleep of the morning is looked at too. The longer one is the
+	// night: neither a doze in the morning nor a nap in the evening replaces it.
 	mainSleep := mainSleepPicker(kinds, raws, preferred)
-	night, ok := mainSleep(day.Add(midnightWindow))
-	if !ok {
-		night, ok = mainSleep(day)
+	night, ok := mainSleep(day)
+	if morning, found := mainSleep(day.Add(midnightWindow)); found && (!ok || morning.Duration() > night.Duration()) {
+		night, ok = morning, true
 	}
 	if !ok {
 		if at.Hour() >= 12 {
