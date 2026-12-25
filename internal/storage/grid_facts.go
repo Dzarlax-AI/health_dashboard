@@ -27,7 +27,8 @@ const dayFactsReachHours = 3
 const dayFactsMinNight = 3
 
 // ErrNoDayFacts means that the hour has no conclusion yet or that the person was
-// not known to be awake, so nothing is decided that a text could follow.
+// not known to be awake, so nothing is decided that a text could follow. It comes
+// as a factsWait with the reason.
 var ErrNoDayFacts = errors.New("no facts for this hour")
 
 // DayFacts is everything a text about the day may use, as it stood at the moment
@@ -40,7 +41,7 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	date, hour := at.Format(isoDate), at.Hour()
 	m := dayfacts.Material{Date: date, Hour: hour, Minute: at.Minute()}
 	if hour < dayFactsFirstHour {
-		return m, ErrNoDayFacts
+		return m, waitForHour(at, "the day has not begun")
 	}
 	// The running hour is known only now. For a past moment its row already holds
 	// what came later in that hour, so the last finished one is read.
@@ -48,14 +49,14 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	past := s.dailyInsightNow().Sub(at) >= time.Hour
 	if past {
 		if row = hour - 1; row < dayFactsFirstHour {
-			return m, ErrNoDayFacts
+			return m, waitForHour(at, "the day has not begun")
 		}
 	}
 	err := s.pool.QueryRow(ctx, `select kind, part, reasons, night_partial from grid_hourly_conclusions
 		where date = $1 and local_hour = $2 and has_data`, date, row).
 		Scan(&m.Decision.Kind, &m.Decision.Part, &m.Decision.Reasons, &m.NightPartial)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return m, ErrNoDayFacts
+		return m, waitForHour(at, "no conclusion for this hour")
 	}
 	if err != nil {
 		return m, fmt.Errorf("day facts: conclusion: %w", err)
@@ -66,19 +67,22 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	// whether the person woke.
 	var asleep bool
 	if !past {
-		awake, err := s.awakeAt(ctx, date, at)
+		wait, err := s.awakeAt(ctx, date, at)
 		if err != nil {
 			return m, fmt.Errorf("day facts: waking: %w", err)
 		}
-		if !awake {
-			return m, ErrNoDayFacts
+		if wait != nil {
+			return m, wait
 		}
 	}
 	err = s.pool.QueryRow(ctx, `select 'sleep_pending' = any(flags) from grid_hourly_composites
 		where date = $1 and local_hour between $2 and $3 order by local_hour desc limit 1`,
 		date, hour-dayFactsReachHours, hour-1).Scan(&asleep)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && past && asleep {
-		return m, ErrNoDayFacts
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, waitForHour(at, "no data for the last hours")
+	}
+	if err == nil && past && asleep {
+		return m, waitForHour(at, "the night is not over")
 	}
 	if err != nil {
 		return m, fmt.Errorf("day facts: waking: %w", err)

@@ -29,6 +29,11 @@ func (s *DB) ScheduleSnapshotAIInsights(ctx context.Context, snapshot *health.Da
 	if snapshot == nil || snapshot.Date != s.dailyInsightNow().In(s.reportTZLocation()).Format("2006-01-02") {
 		return nil
 	}
+	// Only a refresh of the derived data can bring the facts a text waits for. The
+	// other triggers follow the clock or the texts themselves.
+	if err := s.releaseHeldSlots(ctx, snapshot.Date, lang, trigger == "derived_refresh"); err != nil {
+		return err
+	}
 	concluded, err := s.refreshConclusionWording(ctx, cfg, lang, trigger)
 	if err != nil {
 		log.Printf("day conclusion: wording: %v", err)
@@ -93,6 +98,7 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 	fingerprint := AIInsightGenerationFingerprint(cfg, lang)
 	status.MaterialHash, status.ProviderFingerprint = hash, fingerprint
 	entry, found := entries[slot]
+	waits := slot != health.DailyInsightNarrativeOverallSlot && s.waitsForFacts(snapshot.Date, lang, slot)
 	if found && entry.MaterialInputHash == hash && entry.ProviderFingerprint == fingerprint {
 		sibling.State = entry.GenerationState
 		status.State = entry.GenerationState
@@ -118,7 +124,7 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 				return sibling, err
 			}
 		}
-		if entry.RetryAfter != nil && entry.RetryAfter.After(s.dailyInsightNow()) {
+		if !waits && entry.RetryAfter != nil && entry.RetryAfter.After(s.dailyInsightNow()) {
 			status.ReasonCode = "backoff"
 			s.observeAIGenerationStatus(ctx, status)
 			return sibling, nil
@@ -128,6 +134,12 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 			s.observeAIGenerationStatus(ctx, status)
 			return sibling, nil
 		}
+	}
+	if waits {
+		sibling.State = DailyInsightStateFailed
+		status.State, status.ReasonCode = DailyInsightStateFailed, "facts_pending"
+		s.observeAIGenerationStatus(ctx, status)
+		return sibling, nil
 	}
 	if cfg.labActive() {
 		d := cfg.InsightDecision(input, entry, s.dailyInsightNow())

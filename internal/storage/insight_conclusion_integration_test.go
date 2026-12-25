@@ -248,7 +248,9 @@ func TestDayCardLifecycle(t *testing.T) {
 	}
 	gridExec(t, db, `insert into daily_insight_narrative_slots (date, lang, slot, material_input_hash, provider_fingerprint, generation_state, narrative)
 		values ('2026-06-29','en','overall','h','p','ready','{"version":"day-card/1","title":"Earlier card","text":"It told of yesterday."}')`)
-	now = now.Add(dailyInsightFailureBackoff + time.Minute)
+	if err := db.releaseHeldSlots(ctx, conclusionDay, "en", true); err != nil {
+		t.Fatal(err)
+	}
 	w := settle(DailyInsightStateReady)
 	if w.Version != dayCardVersion || w.Title != "Another short night" || !strings.HasPrefix(w.Action, "Leave anything hard") {
 		t.Fatalf("card %+v", w)

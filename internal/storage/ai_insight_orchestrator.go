@@ -224,6 +224,7 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 // saveSectionNote writes and keeps the note of the sleep, recovery or energy block.
 func (s *DB) saveSectionNote(ctx, callCtx context.Context, cfg AIConfig, snapshot *health.DailyInsightSnapshot,
 	input health.AIInsightInput, materialHash, fingerprint, lease string) error {
+	seen := s.factsSeen()
 	callCtx, journal := s.journalContext(callCtx, snapshot.Date, input.Locale, input.Slot, "")
 	note, err := s.writeSectionNote(callCtx, cfg, input)
 	var payload []byte
@@ -237,12 +238,17 @@ func (s *DB) saveSectionNote(ctx, callCtx context.Context, cfg AIConfig, snapsho
 	journal.publication(saved, err)
 	if err != nil {
 		reason := "provider_error"
-		if errors.Is(err, ErrNoDayFacts) {
+		var wait *factsWait
+		if errors.As(err, &wait) {
 			reason = "facts_pending"
 		}
 		s.recordAIInsightAttempt(ctx, snapshot, input, fingerprint, reason, false)
 		if _, failErr := s.FailDailyInsightNarrativeSlotGeneration(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, fingerprint, lease, s.dailyInsightNow()); failErr != nil {
 			return fmt.Errorf("section note: %v; record failure: %w", err, failErr)
+		}
+		if wait != nil {
+			s.holdForFacts(snapshot.Date, input.Locale, input.Slot, wait, seen)
+			return nil
 		}
 		return err
 	}
