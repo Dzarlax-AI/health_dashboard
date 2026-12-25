@@ -4472,6 +4472,7 @@
             "enum": [
               "ios_app",
               "ios_push",
+              "ios_widget",
               "web",
               "telegram"
             ],
@@ -4594,6 +4595,7 @@
                   "enum": [
                     "ios_app",
                     "ios_push",
+                    "ios_widget",
                     "web",
                     "telegram"
                   ],
@@ -6969,6 +6971,7 @@
             "enum": [
               "ios_app",
               "ios_push",
+              "ios_widget",
               "web"
             ],
             "type": "string"

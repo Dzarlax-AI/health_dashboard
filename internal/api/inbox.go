@@ -25,7 +25,7 @@ type InboxItemSummary struct {
 	AnsweredAt      *time.Time `json:"answered_at,omitempty"`
 	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
 	Timing          string     `json:"timing,omitempty" jsonschema:"enum=on_time,enum=late"`
-	AnsweredChannel string     `json:"answered_channel,omitempty" jsonschema:"enum=ios_app,enum=ios_push,enum=web,enum=telegram"`
+	AnsweredChannel string     `json:"answered_channel,omitempty" jsonschema:"enum=ios_app,enum=ios_push,enum=ios_widget,enum=web,enum=telegram"`
 	ReadAt          *time.Time `json:"read_at,omitempty"`
 	ActionRoute     string     `json:"action_route,omitempty"`
 }
@@ -53,7 +53,7 @@ type InboxDetailResponse struct {
 	AnsweredAt      *time.Time          `json:"answered_at,omitempty"`
 	ExpiresAt       *time.Time          `json:"expires_at,omitempty"`
 	Timing          string              `json:"timing,omitempty" jsonschema:"enum=on_time,enum=late"`
-	AnsweredChannel string              `json:"answered_channel,omitempty" jsonschema:"enum=ios_app,enum=ios_push,enum=web,enum=telegram"`
+	AnsweredChannel string              `json:"answered_channel,omitempty" jsonschema:"enum=ios_app,enum=ios_push,enum=ios_widget,enum=web,enum=telegram"`
 	Options         []InboxPromptOption `json:"options,omitempty"`
 	ReadAt          *time.Time          `json:"read_at,omitempty"`
 	ActionRoute     string              `json:"action_route,omitempty"`
@@ -75,7 +75,7 @@ type InboxPendingResponse struct {
 
 type PromptAnswerRequest struct {
 	Answer  string `json:"answer" jsonschema:"enum=great,enum=ok,enum=meh,enum=sick,enum=confirmed,enum=earlier,enum=later,enum=returned_to_sleep,enum=poor_sleep_context,enum=stress_context,enum=travel_context,enum=unknown_context,enum=skip_context,enum=nothing,enum=leg,enum=back,enum=arm,enum=cold,enum=yes,enum=no"`
-	Channel string `json:"channel" jsonschema:"enum=ios_app,enum=ios_push,enum=web"`
+	Channel string `json:"channel" jsonschema:"enum=ios_app,enum=ios_push,enum=ios_widget,enum=web"`
 }
 
 type PromptAnswerResponse struct {

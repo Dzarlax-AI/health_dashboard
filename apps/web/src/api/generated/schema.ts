@@ -2230,7 +2230,7 @@ export interface components {
             /** Format: date-time */
             answered_at?: string;
             /** @enum {string} */
-            answered_channel?: "ios_app" | "ios_push" | "web" | "telegram";
+            answered_channel?: "ios_app" | "ios_push" | "ios_widget" | "web" | "telegram";
             body?: string;
             /** Format: date-time */
             created_at: string;
@@ -2266,7 +2266,7 @@ export interface components {
                 /** Format: date-time */
                 answered_at?: string;
                 /** @enum {string} */
-                answered_channel?: "ios_app" | "ios_push" | "web" | "telegram";
+                answered_channel?: "ios_app" | "ios_push" | "ios_widget" | "web" | "telegram";
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -2821,7 +2821,7 @@ export interface components {
             /** @enum {string} */
             answer: "great" | "ok" | "meh" | "sick" | "confirmed" | "earlier" | "later" | "returned_to_sleep" | "poor_sleep_context" | "stress_context" | "travel_context" | "unknown_context" | "skip_context" | "nothing" | "leg" | "back" | "arm" | "cold" | "yes" | "no";
             /** @enum {string} */
-            channel: "ios_app" | "ios_push" | "web";
+            channel: "ios_app" | "ios_push" | "ios_widget" | "web";
         };
         PromptAnswerResponse: {
             /** @enum {string} */
