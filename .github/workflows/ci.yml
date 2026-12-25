@@ -522,11 +522,26 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Reject private deployment details
         env:
           LEAK_GUARD_TERMS: ${{ secrets.LEAK_GUARD_TERMS }}
         run: python3 scripts/check-public-leaks.py
+
+      - name: Reject private details in commit messages and pull request text
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        env:
+          LEAK_GUARD_TERMS: ${{ secrets.LEAK_GUARD_TERMS }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          git log --format=%B "$BASE_SHA..$HEAD_SHA" | python3 scripts/check-public-leaks.py --stdin commit-messages
+          printf '%s\n' "$PR_BRANCH" "$PR_TITLE" "$PR_BODY" | python3 scripts/check-public-leaks.py --stdin pull-request-text
 
   production-routing:
     name: Production Routing Config
@@ -728,9 +743,9 @@ jobs:
     # storage-shards runs on main only when light_present is set and on a
     # manual run; then a failed shard must stop publication before any release
     # state is written.
-    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
+    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, public-leak-guard, container-smoke]
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' && needs.public-leak-guard.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -803,9 +818,9 @@ jobs:
     # storage-shards runs on main only when light_present is set and on a
     # manual run; then a failed shard must stop publication before any release
     # state is written.
-    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
+    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, public-leak-guard, container-smoke]
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' && needs.public-leak-guard.result == 'success' }}
     permissions:
       contents: read
       packages: write

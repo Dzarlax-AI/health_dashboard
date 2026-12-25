@@ -18,6 +18,7 @@ Checks:
 Usage:
   scripts/check-public-leaks.py              # every tracked file
   scripts/check-public-leaks.py FILE...      # only these files
+  scripts/check-public-leaks.py --staged     # staged content, as it will be committed
   scripts/check-public-leaks.py --stdin NAME # text on stdin (commit message)
   scripts/check-public-leaks.py --hash WORD  # print the hash line for WORD
 
@@ -75,8 +76,13 @@ def load_hashes():
                 hashes.add(line.lower())
     extra = os.environ.get("LEAK_GUARD_TERMS", "")
     path = os.environ.get("LEAK_GUARD_TERMS_FILE")
-    if path and os.path.exists(path):
-        extra += "\n" + open(path, encoding="utf-8").read()
+    if path:
+        # A configured list that cannot be read must not pass as "no findings".
+        try:
+            with open(path, encoding="utf-8") as stream:
+                extra += "\n" + stream.read()
+        except (OSError, UnicodeDecodeError) as err:
+            sys.exit(f"leak-guard: cannot read LEAK_GUARD_TERMS_FILE: {type(err).__name__}")
     for term in extra.splitlines():
         term = term.strip().lower()
         if term and not term.startswith("#"):
@@ -146,10 +152,32 @@ def read(path):
     full = os.path.join(ROOT, path)
     if not os.path.isfile(full) or os.path.islink(full) or os.path.getsize(full) > MAX_BYTES:
         return None
-    data = open(full, "rb").read()
+    with open(full, "rb") as stream:
+        return decode(stream.read())
+
+
+def decode(data):
     if b"\0" in data[:8192]:
         return None
     return data.decode("utf-8", errors="replace")
+
+
+def git_out(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], check=True, capture_output=True).stdout
+
+
+def staged_files():
+    out = git_out("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+    return [p for p in out.decode("utf-8").split("\0") if p]
+
+
+def read_staged(path):
+    """Text of the index blob: what the commit will hold, not the working copy."""
+    entry = git_out("--literal-pathspecs", "ls-files", "-s", "-z", "--", path).decode("utf-8")
+    mode, blob = entry.split()[:2]
+    if mode not in ("100644", "100755") or int(git_out("cat-file", "-s", blob)) > MAX_BYTES:
+        return None
+    return decode(git_out("cat-file", "blob", blob))
 
 
 def main(argv):
@@ -164,11 +192,17 @@ def main(argv):
     else:
         pats = load_allow()
         own = {"scripts/leak-guard/denied-sha256.txt"}
-        for path in (argv or tracked_files()):
-            path = os.path.relpath(os.path.abspath(path), ROOT) if argv else path
+        load = read
+        if argv == ["--staged"]:
+            paths, load = staged_files(), read_staged
+        elif argv:
+            paths = [os.path.relpath(os.path.abspath(p), ROOT) for p in argv]
+        else:
+            paths = tracked_files()
+        for path in paths:
             if path in own or path.startswith("vendor/") or allowed(path, pats):
                 continue
-            text = read(path)
+            text = load(path)
             if text is not None:
                 findings.extend(scan_text(path, text, hashes))
     for name, no, rule, hint in findings:

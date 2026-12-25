@@ -113,6 +113,10 @@ assert len(frontend["networks"]) == 1, frontend["networks"]
 proxy_key = next(iter(frontend["networks"]))
 assert proxy_key in backend["networks"], backend["networks"]
 assert len(backend["networks"]) >= 2, backend["networks"]
+# Different keys may still resolve to one external network, which would put the
+# frontend on the database network.
+backend_names = [network_name(key) for key in backend["networks"]]
+assert len(set(backend_names)) == len(backend_names), f"networks resolve to the same name: {backend_names}"
 for key in set(backend["networks"]) | set(frontend["networks"]):
     assert networks.get(key, {}).get("external") is True, key
 assert backend["labels"]["traefik.docker.network"] == network_name(proxy_key)
