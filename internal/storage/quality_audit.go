@@ -614,7 +614,11 @@ func (s *DB) recordCollectedQualityChanges(ctx context.Context, tx pgx.Tx, state
 	if metric == "heart_rate_variability" {
 		hrvDates = changes.positiveDates
 	}
-	err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, changes.dates, hrvDates, changes.withdrawals)
+	dirty := changes.dates
+	if isSleepSegmentMetric(metric) {
+		dirty = append(daysBefore(changes.dates), changes.dates...)
+	}
+	err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, dirty, hrvDates, changes.withdrawals)
 	if metric == "heart_rate_variability" {
 		return changes.dates, hrvDates, changes.count, err
 	}

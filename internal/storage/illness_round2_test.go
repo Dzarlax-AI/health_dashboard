@@ -243,10 +243,13 @@ func TestWakeTimesBatchEqualsPerDate(t *testing.T) {
 	}
 	// Nights on most days, a gap (imputed) on every 5th.
 	if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points(health_record_id,metric_name,date,source,qty,quality)
-		SELECT $1, m.metric, ($2::date + n)::text || m.clock || ' +0000', 'W', m.qty, 'ok'
+		SELECT $1::bigint, m.metric, ($2::date + n)::text || m.clock || ' +0000', 'W', m.qty, 'ok'
 		FROM generate_series(0,34) n
 		CROSS JOIN (VALUES ('sleep_core',' 23:30:00',3.0),('sleep_deep',' 02:30:00',1.5),('sleep_rem',' 04:00:00',2.0)) m(metric,clock,qty)
-		WHERE n % 7 NOT IN (3,4)`, recordID, "2026-01-01"); err != nil {
+		WHERE n % 7 NOT IN (3,4)
+		UNION ALL -- a late night, 03:15 to 09:45, on one of the empty days
+		SELECT $1::bigint, 'sleep_core', ($2::date + n)::text || ' 03:15:00 +0000', 'W', 6.5, 'ok'
+		FROM generate_series(0,34) n WHERE n % 7 = 4`, recordID, "2026-01-01"); err != nil {
 		t.Fatal(err)
 	}
 	var dates []time.Time
@@ -265,7 +268,7 @@ func TestWakeTimesBatchEqualsPerDate(t *testing.T) {
 	if cp.queries > 4 {
 		t.Fatalf("batched resolver used %d statements, want <= 4", cp.queries)
 	}
-	imputed := 0
+	imputed, late := 0, 0
 	for i, d := range dates {
 		w, o, imp, _, err := db.WakeTimeForDateContext(ctx, d.Format(isoDate), time.UTC)
 		if err != nil {
@@ -277,6 +280,12 @@ func TestWakeTimesBatchEqualsPerDate(t *testing.T) {
 		if imp {
 			imputed++
 		}
+		if !imp && w == 9.75 {
+			late++
+		}
+	}
+	if late == 0 {
+		t.Fatal("no day woke up from the late night")
 	}
 	if imputed == 0 || imputed == len(dates) {
 		t.Fatalf("fixture must mix real and imputed days, imputed=%d", imputed)

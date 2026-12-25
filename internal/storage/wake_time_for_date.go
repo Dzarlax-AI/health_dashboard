@@ -23,23 +23,22 @@ import (
 //     merge runs with gap ≤ mergeTolerance (default 30min — a brief
 //     mid-night arousal does not split the main sleep).
 //  4. For wake_time: find the merged run whose MIDPOINT falls within ±6h
-//     of local midnight ending date d. If multiple qualify, pick the
-//     longest; tie-break by later-ending end (matches spec "equally-long
-//     sleeps split around midnight → pick the one whose end is later").
+//     of the local midnight that starts date d, or, for a run of at least
+//     lateNightMin, up to local noon: a sleep from 03:00 to
+//     09:30 is the night too. If multiple qualify, pick the longest;
+//     tie-break by later-ending end (matches spec "equally-long sleeps
+//     split around midnight → pick the one whose end is later").
 //     wake_time[d] = end of that run.
 //  5. For sleep_onset: same algorithm anchored to local midnight ending
 //     date d+1 (i.e. the start of the *next* night). onset = start of
 //     that run.
-//  6. If either is missing → fallback BOTH to default 07:00 / 22:00 and
-//     set imputed=true. ok=false only on hard DB error or unparseable
+//  6. If either is missing, or by the clock the onset comes 24 h or more after
+//     the wake (a night between them was not recorded) → fallback BOTH to default
+//     07:00 / 22:00 and set imputed=true. ok=false only on hard DB error or unparseable
 //     date input.
 //
-// Known limitation per spec edge case: a strict ±6h window does NOT
-// accommodate true shift work (sleep 06:00→14:00, midpoint 10:00 sits
-// 10h from midnight). The spec's example claiming otherwise is
-// inconsistent with the literal rule; this implementation follows the
-// rule. Shift-worker nights fall through to imputed=true. Revisit when
-// shift-work cohort data is available.
+// Known limitation: a sleep whose midpoint is past local noon (after a
+// night shift) is no night here and falls through to imputed=true.
 //
 // loc must be the tenant's REPORT_TZ. The function does not consult
 // REPORT_TZ itself because callers (notably energy_v2_orchestrator) are
@@ -90,10 +89,13 @@ func wakeWindow(d time.Time) (time.Time, time.Time) {
 // wakeFromSegments is the pure selection step shared by the single-date and
 // batched resolvers.
 func wakeFromSegments(kinds sourceKinds, raws []rawSleepSegment, preferred string, d time.Time, loc *time.Location) (wakeHour, sleepOnsetHour float64, imputed bool) {
-	mainSleep := mainSleepPicker(kinds, raws, preferred)
-	wake, wakeOK := mainSleep(d)                    // 00:00 local of date d (start of d)
-	onset, onsetOK := mainSleep(d.AddDate(0, 0, 1)) // 00:00 local of d+1
-	if !wakeOK || !onsetOK {
+	night := sleepPicker(kinds, raws, preferred, pickNight)
+	wake, wakeOK := night(d)                    // 00:00 local of date d (start of d)
+	onset, onsetOK := night(d.AddDate(0, 0, 1)) // 00:00 local of d+1
+	// By the clock, because the pair of hours is all the callers get: on the day
+	// of a clock change resolveAwakeBounds would put an onset after 23 h 15 min
+	// awake on the date of the wake.
+	if !wakeOK || !onsetOK || wallClock(onset.Start, loc).Sub(wallClock(wake.End, loc)) >= 24*time.Hour {
 		// imputed_awake_window flag path. Both fields fall back together
 		// so downstream consumers don't mix real + fake on the same day.
 		return 7.0, 22.0, true
@@ -101,9 +103,18 @@ func wakeFromSegments(kinds sourceKinds, raws []rawSleepSegment, preferred strin
 	return hourOfDay(wake.End.In(loc)), hourOfDay(onset.Start.In(loc)), false
 }
 
-// mainSleepPicker returns the main sleep around a local midnight, from the
-// preferred source when it has one.
+// mainSleepPicker returns the main sleep within ±midnightWindow of an anchor
+// (awakeAt chooses its own anchors).
 func mainSleepPicker(kinds sourceKinds, raws []rawSleepSegment, preferred string) func(midnight time.Time) (sleepSegment, bool) {
+	return sleepPicker(kinds, raws, preferred, pickMainSleep)
+}
+
+// runPicker chooses the sleep of one midnight among merged runs.
+type runPicker func(runs []sleepSegment, midnight time.Time) (sleepSegment, bool)
+
+// sleepPicker applies pick to the preferred source when it has a sleep there,
+// otherwise to the automatic one.
+func sleepPicker(kinds sourceKinds, raws []rawSleepSegment, preferred string, pick runPicker) func(midnight time.Time) (sleepSegment, bool) {
 	auto := mergeBySource(kinds, raws)
 	var covered, runs []sleepSegment
 	if preferred != "" {
@@ -117,10 +128,10 @@ func mainSleepPicker(kinds sourceKinds, raws []rawSleepSegment, preferred string
 		runs = mergeSegments(covered, mergeTolerance)
 	}
 	return func(midnight time.Time) (sleepSegment, bool) {
-		if selected, valid := preferredMainSleep(runs, covered, midnight); preferred != "" && valid {
+		if selected, valid := preferredMainSleep(runs, covered, midnight, pick); preferred != "" && valid {
 			return selected, true
 		}
-		return pickMainSleep(auto, midnight)
+		return pick(auto, midnight)
 	}
 }
 
@@ -279,6 +290,19 @@ const mergeTolerance = 30 * time.Minute
 // night ending/starting at that midnight. See spec §0 blocker 2.
 const midnightWindow = 6 * time.Hour
 
+// A late night has its midpoint between midnightWindow after midnight and
+// local noon. It must last lateNightMin, the shortest night that makes a
+// claim (dayFactsMinNight), so a morning nap does not stand in for a night
+// that was not recorded.
+const lateNightMin = dayFactsMinNight * time.Hour
+
+// wakeWindowRuleVersion is the version of the rule that finds the wake and
+// onset of a date. The stored overnight heart rate, sustained load and day
+// stress read it, so a change recomputes them from the baseline phase on.
+//
+// v2: late nights (lateNightMin) and no awake window of 24 h or more.
+const wakeWindowRuleVersion = 2
+
 // rawSleepSegment is one row from metric_points — a single sleep-stage
 // fragment with its source. We pick the winning source first, then
 // merge.
@@ -296,7 +320,7 @@ func (s *DB) fetchAsleepSegmentsContext(ctx context.Context, winStart, winEnd ti
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, qty, source
 		  FROM metric_points
-		 WHERE metric_name IN ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified')
+		 WHERE metric_name IN `+sleepSegmentMetricsSQL+`
 		   AND qty > 0
 		   AND quality = 'ok'
 		   AND SUBSTRING(date, 12, 8) != '00:00:00'
@@ -333,8 +357,8 @@ func (s *DB) fetchAsleepSegmentsContext(ctx context.Context, winStart, winEnd ti
 
 // A short capture or a tolerated gap cannot by itself override an observed
 // night. Count covered time in the chosen run separately for each midnight.
-func preferredMainSleep(runs, covered []sleepSegment, midnight time.Time) (sleepSegment, bool) {
-	selected, ok := pickMainSleep(runs, midnight)
+func preferredMainSleep(runs, covered []sleepSegment, midnight time.Time, pick runPicker) (sleepSegment, bool) {
+	selected, ok := pick(runs, midnight)
 	if !ok {
 		return sleepSegment{}, false
 	}
@@ -444,17 +468,35 @@ func mergeSegments(segs []sleepSegment, tolerance time.Duration) []sleepSegment 
 	return out
 }
 
-// pickMainSleep returns the merged run whose midpoint is closest to
-// refMidnight AND within ±midnightWindow of it. Among those that
-// qualify, longest wins; on a duration tie, the later-ending run wins
-// (spec edge case for equal-split nights).
+// pickMainSleep returns the longest merged run whose midpoint is within
+// ±midnightWindow of refMidnight.
 func pickMainSleep(segs []sleepSegment, refMidnight time.Time) (sleepSegment, bool) {
+	return longestRun(segs, func(sg sleepSegment) bool {
+		diff := sg.Midpoint().Sub(refMidnight)
+		return diff >= -midnightWindow && diff <= midnightWindow
+	})
+}
+
+// pickNight is pickMainSleep that also takes a late night.
+func pickNight(segs []sleepSegment, midnight time.Time) (sleepSegment, bool) {
+	noon := time.Date(midnight.Year(), midnight.Month(), midnight.Day(), 12, 0, 0, 0, midnight.Location())
+	return longestRun(segs, func(sg sleepSegment) bool {
+		diff := sg.Midpoint().Sub(midnight)
+		if diff > midnightWindow {
+			return !sg.Midpoint().After(noon) && sg.Duration() >= lateNightMin
+		}
+		return diff >= -midnightWindow
+	})
+}
+
+// longestRun returns the longest run that qualifies; on a duration tie, the
+// later-ending run wins (spec edge case for equal-split nights).
+func longestRun(segs []sleepSegment, qualifies func(sleepSegment) bool) (sleepSegment, bool) {
 	var best sleepSegment
 	var bestDur time.Duration
 	found := false
 	for _, sg := range segs {
-		diff := sg.Midpoint().Sub(refMidnight)
-		if diff < -midnightWindow || diff > midnightWindow {
+		if !qualifies(sg) {
 			continue
 		}
 		dur := sg.Duration()
@@ -468,6 +510,13 @@ func pickMainSleep(segs []sleepSegment, refMidnight time.Time) (sleepSegment, bo
 		}
 	}
 	return best, found
+}
+
+// wallClock is what a local clock shows at t, as a UTC time: differences of
+// two such times ignore a clock change between them.
+func wallClock(t time.Time, loc *time.Location) time.Time {
+	t = t.In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 }
 
 // hourOfDay returns the local time-of-day as a fractional hour (e.g.

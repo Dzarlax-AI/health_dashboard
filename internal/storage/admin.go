@@ -261,7 +261,7 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 		log.Printf("remove auto-export [%s,%s]: step aliases: %v", from, to, err)
 		return
 	}
-	var dates, hrvDates []string
+	var dates, hrvDates, sleepDates []string
 	var removed int64
 	var stepCells, withdrawals []byte
 	err = tx.QueryRow(ctx, `
@@ -280,8 +280,9 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
                jsonb_agg(DISTINCT jsonb_build_array(minute,coalesce(source,'')))
                    FILTER (WHERE `+usableStepPointSQL("removed")+`),
                jsonb_agg(DISTINCT jsonb_build_array(day,metric_name))
-                   FILTER (WHERE quality='ok' AND qty>0 AND metric_name IN `+hdbtDailyWithdrawalMetrics+`)
-        FROM removed`, from, to).Scan(&removed, &dates, &hrvDates, &stepCells, &withdrawals)
+                   FILTER (WHERE quality='ok' AND qty>0 AND metric_name IN `+hdbtDailyWithdrawalMetrics+`),
+               array_agg(DISTINCT day) FILTER (WHERE metric_name IN `+sleepSegmentMetricsSQL+`)
+        FROM removed`, from, to).Scan(&removed, &dates, &hrvDates, &stepCells, &withdrawals, &sleepDates)
 	if err != nil {
 		log.Printf("remove auto-export [%s,%s]: %v", from, to, err)
 		return
@@ -294,7 +295,7 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 		log.Printf("remove auto-export [%s,%s]: refresh aliases: %v", from, to, err)
 		return
 	}
-	if err := s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, append(dates, aliases...), hrvDates, withdrawals); err != nil {
+	if err := s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, append(append(dates, aliases...), daysBefore(sleepDates)...), hrvDates, withdrawals); err != nil {
 		log.Printf("remove auto-export [%s,%s]: mark cache dates dirty: %v", from, to, err)
 		return
 	}
