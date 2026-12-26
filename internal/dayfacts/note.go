@@ -180,6 +180,7 @@ type PastSession struct {
 	DaysAgo int
 	Minutes float64
 	HR, KM  *float64
+	KCal    *float64
 }
 
 const (
@@ -275,7 +276,6 @@ func BuildSession(date string, s Workout, past []PastSession, shape *PulseShape,
 	}
 	this := PastSession{Minutes: s.Minutes, HR: s.HR, KM: s.KM}
 	if usual := meanOf(recent, minutes); usual != nil {
-		s.UsualMinutes = usual
 		more, less := s.Minutes >= *usual*(1+sessionLonger), s.Minutes <= *usual*(1-sessionLonger)
 		best, least := ahead(this, past, minutes, 1), ahead(this, past, minutes, -1)
 		switch {
@@ -305,7 +305,6 @@ func BuildSession(date string, s Workout, past []PastSession, shape *PulseShape,
 		}
 	}
 	if usual := meanOf(recent, func(p PastSession) *float64 { return p.HR }); usual != nil && s.HR != nil {
-		s.UsualHR = usual
 		switch {
 		case *s.HR >= *usual+sessionPulse:
 			story = append(story, w.pulseUp)
@@ -322,7 +321,9 @@ func BuildSession(date string, s Workout, past []PastSession, shape *PulseShape,
 			story = append(story, line)
 		}
 	}
-	return Input{Story: story, Workouts: []WorkoutItem{l.workout(s, label, lang)}}, true
+	measures := l.measures(s, past, lang)
+	takeaway, load := sessionTakeaway(measures, lang)
+	return Input{Story: story, Takeaway: takeaway, Load: load, Measures: measures, Walk: s.Name == "Walking", Workouts: []WorkoutItem{{Name: label, Duration: whole(s.Minutes) + " " + l.minute}}}, true
 }
 
 func nightBefore(nights map[int]float64, w noteWords) string {

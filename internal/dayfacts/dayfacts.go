@@ -54,6 +54,7 @@ type Workout struct {
 	Name                  string
 	Minutes               float64
 	HR, KM                *float64
+	Peak, KCal            *float64 // for the note of the workout
 	UsualMinutes, UsualHR *float64
 }
 

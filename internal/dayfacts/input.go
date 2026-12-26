@@ -34,6 +34,12 @@ type Input struct {
 	Workouts []WorkoutItem `json:"workouts,omitempty"`
 	Answers  []AnswerItem  `json:"answers,omitempty"`
 	Decision DecisionItem  `json:"decision"`
+	// Measures are the numbers of the workout a note is about. Only such a note
+	// may hold numbers.
+	Measures []Measure `json:"measures,omitempty"`
+	Walk     bool      `json:"-"` // a walk has less to tell
+	// Load is the direction of the takeaway of a workout: 1 harder, -1 easier.
+	Load int `json:"-"`
 	// Said are the cards of the last days, so that the writer does not repeat them.
 	Said []string `json:"said,omitempty"`
 
@@ -194,6 +200,9 @@ func (in Input) Strings() []string {
 	for _, w := range in.Workouts {
 		out = append(out, w.Name, w.Duration, w.HeartRate, w.Distance, w.UsualMinutes, w.UsualHR)
 	}
+	for _, m := range in.Measures {
+		out = append(out, append(m.Values(), m.Before)...)
+	}
 	for _, a := range in.Answers {
 		out = append(out, a.When, a.Words)
 	}
@@ -215,7 +224,7 @@ func (in Input) Numbers(lang string) NumberSet {
 type languageWords struct {
 	labels                  map[string]string
 	hour, minute, bpm, ms   string
-	km, outOf               string
+	km, kcal, outOf         string
 	lowest, highest         string
 	shortest, longest       string
 	days                    [3]string // 1, 2-4, 5+
@@ -235,7 +244,7 @@ func buildWords() map[string]*languageWords {
 			labels: map[string]string{"sleep": "сон этой ночью", "recovery": "восстановление за ночь", "night_hr": "ночной пульс",
 				"night_hrv": "вариабельность пульса ночью", "steps": "шаги к этому часу (обычное — к этому же часу)",
 				"load": "нагрузка к этому часу (обычное — к этому же часу)", "energy": "энергия сейчас (обычное — в этот же час)"},
-			hour: "ч", minute: "мин", bpm: "уд/мин", ms: "мс", km: "км", outOf: "из",
+			hour: "ч", minute: "мин", bpm: "уд/мин", ms: "мс", km: "км", kcal: "ккал", outOf: "из",
 			lowest: "самое низкое за", highest: "самое высокое за", shortest: "самый короткий сон за", longest: "самый долгий сон за",
 			days: [3]string{"день", "дня", "дней"}, steps: [3]string{"шаг", "шага", "шагов"}, weeks: [3]string{"неделю", "недели", "недель"},
 			felt:  map[string]string{"great": "отлично", "ok": "нормально", "meh": "так себе", "sick": "нездоровится"},
@@ -247,7 +256,7 @@ func buildWords() map[string]*languageWords {
 			labels: map[string]string{"sleep": "sleep last night", "recovery": "overnight recovery", "night_hr": "heart rate in sleep",
 				"night_hrv": "heart rate variability in sleep", "steps": "steps by this hour (usual is for the same hour)",
 				"load": "load by this hour (usual is for the same hour)", "energy": "energy now (usual is for the same hour)"},
-			hour: "h", minute: "min", bpm: "bpm", ms: "ms", km: "km", outOf: "out of",
+			hour: "h", minute: "min", bpm: "bpm", ms: "ms", km: "km", kcal: "kcal", outOf: "out of",
 			lowest: "the lowest in", highest: "the highest in", shortest: "the shortest sleep in", longest: "the longest sleep in",
 			days: [3]string{"day", "days", "days"}, steps: [3]string{"step", "steps", "steps"}, weeks: [3]string{"week", "weeks", "weeks"},
 			felt:  map[string]string{"great": "great", "ok": "fine", "meh": "so-so", "sick": "unwell"},
@@ -259,7 +268,7 @@ func buildWords() map[string]*languageWords {
 			labels: map[string]string{"sleep": "san noćas", "recovery": "oporavak tokom noći", "night_hr": "noćni puls",
 				"night_hrv": "varijabilnost pulsa noću", "steps": "koraci do ovog sata (uobičajeno je do istog sata)",
 				"load": "opterećenje do ovog sata (uobičajeno je do istog sata)", "energy": "energija sada (uobičajeno je za isti sat)"},
-			hour: "h", minute: "min", bpm: "otk/min", ms: "ms", km: "km", outOf: "od",
+			hour: "h", minute: "min", bpm: "otk/min", ms: "ms", km: "km", kcal: "kcal", outOf: "od",
 			lowest: "najniže za", highest: "najviše za", shortest: "najkraći san za", longest: "najduži san za",
 			days: [3]string{"dan", "dana", "dana"}, steps: [3]string{"korak", "koraka", "koraka"}, weeks: [3]string{"nedelju", "nedelje", "nedelja"},
 			felt:  map[string]string{"great": "odlično", "ok": "dobro", "meh": "onako", "sick": "loše zdravlje"},

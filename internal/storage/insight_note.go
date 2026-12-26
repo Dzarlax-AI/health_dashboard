@@ -147,7 +147,7 @@ func (s *DB) workoutNoteInput(ctx context.Context, w session, sessions []session
 	past := []dayfacts.PastSession{}
 	for _, p := range sessions {
 		if p.name == w.name && (p.daysAgo > w.daysAgo || p.daysAgo == w.daysAgo && p.card.Time < w.card.Time) {
-			past = append(past, dayfacts.PastSession{DaysAgo: p.daysAgo - w.daysAgo, Minutes: p.minutes, HR: p.pulse, KM: p.km})
+			past = append(past, dayfacts.PastSession{DaysAgo: p.daysAgo - w.daysAgo, Minutes: p.minutes, HR: p.pulse, KM: p.km, KCal: p.kcal})
 		}
 	}
 	slices.SortStableFunc(past, func(a, b dayfacts.PastSession) int { return cmp.Compare(a.DaysAgo, b.DaysAgo) })
@@ -172,16 +172,17 @@ func (s *DB) workoutNoteInput(ctx context.Context, w session, sessions []session
 	if err != nil {
 		return dayfacts.Input{}, false, err
 	}
-	in, ok := dayfacts.BuildSession(w.card.Date, dayfacts.Workout{Name: w.name, Minutes: w.minutes, HR: w.pulse, KM: w.km},
+	in, ok := dayfacts.BuildSession(w.card.Date, dayfacts.Workout{Name: w.name, Minutes: w.minutes, HR: w.pulse, KM: w.km, Peak: w.peak, KCal: w.kcal},
 		past, shape, story.Nights, lang, workoutNames(lang)(w.name))
 	return in, ok, nil
 }
 
-// writeWorkoutNote writes the note of one session, "" when there is nothing to tell.
-func (s *DB) writeWorkoutNote(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, w session, sessions []session, lang string) (string, error) {
+// writeWorkoutNote writes the note of one session, "" when there is nothing to tell,
+// and lists the values it was allowed to hold.
+func (s *DB) writeWorkoutNote(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, w session, sessions []session, lang string) (string, []string, error) {
 	in, ok, err := s.workoutNoteInput(ctx, w, sessions, lang)
 	if err != nil || !ok {
-		return "", err
+		return "", nil, err
 	}
 	rows, err := s.pool.Query(ctx, `select text::jsonb->'insight'->>'text' from ai_briefing_blocks
 		where lang=$1 and block like 'WORKOUT:%' and text like '{%' and date<=$2 and date>=$3 and text::jsonb->'insight'->>'text'<>''
@@ -190,11 +191,11 @@ func (s *DB) writeWorkoutNote(ctx context.Context, provider ai.Provider, active 
 		in.Said, err = pgx.CollectRows(rows, pgx.RowTo[string])
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	written, err := ai.WriteNote(ctx, provider, active, in, "workout", lang)
 	if errors.Is(err, ai.ErrNoteNotWritten) {
-		return "", nil
+		return "", nil, nil
 	}
-	return written.Text, err
+	return written.Text, in.NoteValues(), err
 }

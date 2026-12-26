@@ -18,6 +18,8 @@ const (
 	UnitKM       = "km"
 	UnitSteps    = "steps"
 	UnitClock    = "clock"
+	UnitKCal     = "kcal"
+	UnitSpeed    = "km/h"
 )
 
 // Number is a number as written, normalised.
@@ -59,9 +61,25 @@ func thousandsPattern(mark string) *regexp.Regexp {
 	return regexp.MustCompile(`(^|[^\d:.,])(\d{1,3})[` + thousandsSpaces + mark + `](\d{3})($|[^\d])`)
 }
 
+// NumberAt is a number and where it stands in the normalised text.
+type NumberAt struct {
+	Number
+	Start, End int
+}
+
 // Numbers reads the numbers of a text in one language: durations become one
 // value in minutes, thousands separators go and the decimal comma is a point.
 func Numbers(text, lang string) []Number {
+	_, found := NumbersAt(text, lang)
+	var out []Number
+	for _, n := range found {
+		out = append(out, n.Number)
+	}
+	return out
+}
+
+// NumbersAt is Numbers with the places, and the text they refer to.
+func NumbersAt(text, lang string) (string, []NumberAt) {
 	if re := thousands[lang]; re != nil {
 		for range 3 {
 			text = re.ReplaceAllString(text, "$1$2$3$4")
@@ -70,7 +88,7 @@ func Numbers(text, lang string) []Number {
 	if lang != "en" {
 		text = decimalComma.ReplaceAllString(text, "$1.$2")
 	}
-	var out []Number
+	var out []NumberAt
 	end := 0
 	for _, at := range numberToken.FindAllStringSubmatchIndex(text, -1) {
 		if at[0] < end {
@@ -81,7 +99,7 @@ func Numbers(text, lang string) []Number {
 		}
 		token := text[at[0]:at[1]]
 		if at[2] >= 0 {
-			out = append(out, Number{token, UnitClock})
+			out = append(out, NumberAt{Number{token, UnitClock}, at[0], at[1]})
 			continue
 		}
 		v, err := strconv.ParseFloat(token, 64)
@@ -105,9 +123,9 @@ func Numbers(text, lang string) []Number {
 		case "minute":
 			unit = UnitDuration
 		}
-		out = append(out, Number{strconv.FormatFloat(v, 'f', -1, 64), unit})
+		out = append(out, NumberAt{Number{strconv.FormatFloat(v, 'f', -1, 64), unit}, at[0], max(at[1], end)})
 	}
-	return out
+	return text, out
 }
 
 func unitOf(word string) string {
@@ -134,6 +152,10 @@ func unitOf(word string) string {
 		return UnitBPM
 	case is("мс", "ms") || starts("миллисек", "милисек", "millisec", "milisek"):
 		return UnitMS
+	case is("ккал", "kcal", "cal") || starts("килокалор", "калор", "calor", "kilocal", "kalor", "kilokal"):
+		return UnitKCal
+	case is("км/ч", "km/h", "km/č"):
+		return UnitSpeed
 	case is("км", "km") || starts("километр", "kilomet"):
 		return UnitKM
 	case starts("шаг", "step", "korak", "korac"):

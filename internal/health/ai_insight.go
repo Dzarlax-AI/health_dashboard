@@ -763,10 +763,10 @@ func validateAIInsightReaderCopy(text, locale string) error {
 	if locale != "ru" && locale != "sr" {
 		return nil
 	}
-	// The localized heart rate unit is also a pair of slash-separated words.
-	// Exempt only the exact unit, leaving every other match subject to review.
+	// The localized units of pulse, pace and speed are also slash-separated words.
+	// Exempt only the exact units, leaving every other match subject to review.
 	for _, pair := range aiInsightSlashedWords.FindAllString(text, -1) {
-		if pair != localizedNarrativeUnit(locale, "bpm") {
+		if pair != localizedNarrativeUnit(locale, "bpm") && pair != "мин/км" && pair != "км/ч" {
 			return aiInsightValidationError("gender_shorthand", "AI insight contains a gender-alternative shorthand")
 		}
 	}
