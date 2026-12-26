@@ -506,7 +506,7 @@ func lineProblem(in dayfacts.Input, s, lang string, told bool) string {
 func dayGenderWord(s, lang, gender string) string {
 	if re := conclusionGender[lang]; re != nil {
 		for _, found := range re.FindAllStringSubmatch(conclusionBody.ReplaceAllString(s, ""), -1) {
-			if len(found) > 1 && slices.Contains(conclusionNotVerbs, strings.ToLower(found[1])) {
+			if gender == "" && len(found) > 1 && slices.Contains(conclusionNotVerbs, strings.ToLower(found[1])) {
 				continue
 			}
 			if health.ReaderGenderAgrees(found[0], gender) {

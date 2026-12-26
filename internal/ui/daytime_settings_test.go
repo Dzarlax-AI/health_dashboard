@@ -75,7 +75,9 @@ func TestReaderGenderSetting(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.userSettings(w, requestWithTenant(method, body, db, schema))
 		var out clientapi.NotificationSettingsResponse
-		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if err := json.Unmarshal(w.Body.Bytes(), &out); method == http.MethodGet && (w.Code != http.StatusOK || err != nil) {
+			t.Fatalf("read settings: %d %v", w.Code, err)
+		}
 		return w.Code, out
 	}
 	if _, got := call(http.MethodGet, ""); got.ReaderGender != "" {

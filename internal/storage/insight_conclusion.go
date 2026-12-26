@@ -43,6 +43,8 @@ type conclusionWording struct {
 	Action     string `json:"action,omitempty"`
 	// Meaning is the digest of the day the card was written for.
 	Meaning string `json:"meaning,omitempty"`
+	// Gender is the gender of the reader the card shows.
+	Gender string `json:"reader_gender,omitempty"`
 }
 
 // TodayConclusion is the conclusion published for the local day of now, or nil.
@@ -134,6 +136,10 @@ func (s *DB) readConclusionWording(ctx context.Context, f conclusion.Facts, lang
 	if len(raw) > 0 && json.Unmarshal(raw, &w) == nil && (w.Version == conclusionWordingVersion || w.Version == dayCardVersion) {
 		if w.Title == "" || w.Text == "" {
 			return conclusionWording{}, DailyInsightStateDisabled, nil
+		}
+		// A card kept from before the choice changed may show the other gender.
+		if w.Gender != "" && w.Gender != s.GetSetting(health.ReaderGenderSetting, "") {
+			return conclusionWording{}, DailyInsightStateCold, nil
 		}
 		return w, DailyInsightStateReady, nil
 	}
@@ -457,7 +463,7 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 // conclusion the readers show. An empty card means the day has no news: the ready
 // phrase stays.
 func (s *DB) writeDayCard(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts, lang, gender string, now time.Time) (conclusionWording, error) {
-	w := conclusionWording{Version: dayCardVersion}
+	w := conclusionWording{Version: dayCardVersion, Gender: gender}
 	in, meaning, ok, err := s.dayCardInput(ctx, f, lang, now)
 	if err != nil {
 		return w, err

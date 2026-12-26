@@ -12,6 +12,7 @@ import (
 
 	"health-receiver/internal/conclusion"
 	"health-receiver/internal/copylint"
+	"health-receiver/internal/health"
 )
 
 // ConclusionPromptRevision is part of the cache identity of a worded conclusion.
@@ -103,7 +104,7 @@ var conclusionGender = map[string]*regexp.Regexp{
 var conclusionBody = regexp.MustCompile(`(?i)организм (?:[а-яё]+ ){0,2}(?:отдохнул|устал)`)
 
 // conclusionNotVerbs are nouns that look like a gendered verb after "ты".
-var conclusionNotVerbs = []string{"дела", "тела", "сила", "сначала", "начала", "правила", "зал", "стол", "футбол", "волейбол"}
+var conclusionNotVerbs = health.NotReaderVerbs
 
 // conclusionAdvice is what a wording must still say for its action to survive:
 // a word of the action, or of its condition.

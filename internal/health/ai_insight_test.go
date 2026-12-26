@@ -828,3 +828,17 @@ func TestReaderGenderOfEveryForm(t *testing.T) {
 		}
 	}
 }
+
+func TestReaderGenderChecksEveryWord(t *testing.T) {
+	for text, want := range map[string]string{
+		"ты спал после футбола": ReaderGenderMasculine, "ты спала после футбола": ReaderGenderFeminine,
+		"ты сначала спал": ReaderGenderMasculine, "ты спал и восстановилась": "", "si spavao i odmarala": "",
+		"si spavala posle posla": ReaderGenderFeminine,
+	} {
+		for _, gender := range []string{ReaderGenderMasculine, ReaderGenderFeminine} {
+			if ReaderGenderAgrees(text, gender) != (gender == want) {
+				t.Errorf("%q for %s", text, gender)
+			}
+		}
+	}
+}

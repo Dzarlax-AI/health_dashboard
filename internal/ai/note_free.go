@@ -142,6 +142,9 @@ func freeNoteProblem(in dayfacts.Input, text, lang string) string {
 		return p
 	}
 	bare := freeCauses[lang].ReplaceAllString(noteMade.ReplaceAllString(noteItself.ReplaceAllString(text, "$1"), "$1$2"), " ")
+	if found := dayGenderWord(bare, lang, in.Gender); found != "" { // before the words of rest go
+		return "shows the reader's gender: " + found
+	}
 	if in.Load >= 0 {
 		bare = noteUnrested.ReplaceAllString(bare, " ")
 	}

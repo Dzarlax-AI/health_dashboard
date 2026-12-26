@@ -55,3 +55,14 @@ func TestPromptsFollowTheChosenGender(t *testing.T) {
 		}
 	}
 }
+
+// The words of a poor rest are taken out before the check of advice, not of gender.
+func TestUnrestedReaderKeepsTheGenderCheck(t *testing.T) {
+	in := dayfacts.Input{Free: true, Load: 1, Other: []dayfacts.Item{{ID: "sleep", Value: "6 ч", Usual: "7 ч 30 мин", Off: -1, Side: -1}}}
+	for _, gender := range []string{"", health.ReaderGenderMasculine, health.ReaderGenderFeminine} {
+		in.Gender = gender
+		if p := NoteProblem(in, "Сон длился 6 часов. Похоже, ты ещё не отдохнула.", "ru"); (p == "") != (gender == health.ReaderGenderFeminine) {
+			t.Errorf("%q: %q", gender, p)
+		}
+	}
+}
