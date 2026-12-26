@@ -127,10 +127,13 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if m.Workouts, err = s.workoutsBefore(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: workouts: %w", err)
 	}
-	// Steps are kept by the hour, so an hour touched by the workout counts whole.
-	err = s.pool.QueryRow(ctx, `select coalesce(sum(g.steps),0)::float8 from grid_hourly_measured g where g.date = $1 and exists (
+	// Steps are kept by the hour, so an hour touched by the workout counts whole. The
+	// steps fact reaches up to the newest hour measured in full (rankedFacts).
+	err = s.pool.QueryRow(ctx, `select coalesce(sum(g.steps),0)::float8 from grid_hourly_measured g where g.date = $1
+		and g.local_hour <= (select local_hour from grid_hourly_measured where date = $1 and local_hour <= $3 and steps is not null
+			order by local_hour desc offset 1 limit 1) and exists (
 		select 1 from workouts w where w.name not in ('Walking','Hiking') and w.end_time > w.start_time and w.duration_sec > 0
-			and w.end_time <= $2 and w.start_time < g.hour_utc + interval '1 hour' and w.end_time > g.hour_utc)`, date, at).Scan(&m.SportSteps)
+			and w.end_time <= $2 and w.start_time < g.hour_utc + interval '1 hour' and w.end_time > g.hour_utc)`, date, at, hour).Scan(&m.SportSteps)
 	if err != nil {
 		return m, fmt.Errorf("day facts: steps of workouts: %w", err)
 	}

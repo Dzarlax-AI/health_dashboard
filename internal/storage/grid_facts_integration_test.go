@@ -306,6 +306,10 @@ func TestDayFactsAsOf(t *testing.T) {
 			t.Errorf("quiet hours left the norm: %d days", f.NormDays)
 		}
 	}
+	// The match took the hours 14 and 15; it is counted no further than the steps.
+	if v := read(18).SportSteps; v != 200 {
+		t.Errorf("steps of the match: %v", v)
+	}
 	// A late sync: steps stop at 15:02 while the pulse goes on. That hour may be
 	// unfinished, so the day is compared with the others at two.
 	gridExec(t, db, `update grid_hourly_measured set steps=null where date=$1 and local_hour > 15`, factsDay)
@@ -313,6 +317,9 @@ func TestDayFactsAsOf(t *testing.T) {
 		if f.Metric == "steps" && (f.Value != 1400 || f.Usual != 400*14) {
 			t.Errorf("late sync: steps %v against %v", f.Value, f.Usual)
 		}
+	}
+	if v := read(17).SportSteps; v != 100 {
+		t.Errorf("late steps of the match: %v", v)
 	}
 	if v := value(read(17), "energy"); v != 80 {
 		t.Errorf("late steps took the energy: %v", v)

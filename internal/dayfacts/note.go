@@ -212,6 +212,12 @@ type PulseShape struct {
 	PeakAt, Fell *float64
 }
 
+// PulseKey is what a note would tell of the pulse, "" for nothing: a written note
+// is out of date when it changes, not with every new reading.
+func PulseKey(name string, p *PulseShape) string {
+	return strings.Join(noteLines["en"].pulseShape(name, p), "; ")
+}
+
 func (w noteWords) pulseShape(name string, p *PulseShape) []string {
 	if p == nil || still[name] {
 		return nil
