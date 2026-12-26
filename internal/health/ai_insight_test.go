@@ -810,3 +810,21 @@ func TestReaderGenderIsTheChosenOne(t *testing.T) {
 		}
 	}
 }
+
+// Every form the validators know has its gender recognized.
+func TestReaderGenderOfEveryForm(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"ты спал", "ты спала"}, {"ты восстановился", "ты восстановилась"}, {"ты готов", "ты готова"},
+		{"ты уверен", "ты уверена"}, {"ты устал", "ты устала"}, {"ты отдохнувший", "ты отдохнувшая"},
+		{"отдохнувший ли ты", "отдохнувшая ли ты"}, {"готов ли ты", "готова ли ты"}, {"выспался", "выспалась"},
+		{"должен", "должна"}, {"сам", "сама"}, {"набрал", "набрала"},
+		{"si dobro spavao", "si dobro spavala"}, {"video si", "videla si"}, {"nisi čuo", "nisi čula"}, {"umoran si", "umorna si"},
+		{"si spreman", "si spremna"}, {"si oporavljen", "si oporavljena"}, {"si siguran", "si sigurna"}, {"odmoran", "odmorna"},
+	} {
+		for i, gender := range []string{ReaderGenderMasculine, ReaderGenderFeminine} {
+			if !ReaderGenderAgrees(" "+pair[i]+",", gender) || ReaderGenderAgrees(pair[1-i], gender) {
+				t.Errorf("%q / %q: wrong for %s", pair[0], pair[1], gender)
+			}
+		}
+	}
+}

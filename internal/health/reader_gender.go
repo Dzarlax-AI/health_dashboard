@@ -33,7 +33,7 @@ func ReaderGenderAgrees(phrase, gender string) bool {
 	if slices.Contains([]string{"ты", "si", "nisi"}, word) {
 		word = words[len(words)-1]
 	}
-	word = strings.TrimSuffix(word, "сь")
-	feminine := strings.HasSuffix(word, "а") || strings.HasSuffix(word, "a") // Cyrillic, Latin
+	word = strings.TrimSuffix(strings.TrimSuffix(word, "сь"), "ся")
+	feminine := strings.HasSuffix(word, "а") || strings.HasSuffix(word, "ая") || strings.HasSuffix(word, "a") // the last is Latin
 	return feminine == (gender == ReaderGenderFeminine)
 }
