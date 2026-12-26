@@ -545,6 +545,11 @@ func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 	}
 	own = append(own, in.Story...)
 	own = append(own, in.Takeaway)
+	if in.Free { // "the longest night in 23 days, and the pulse was lower"
+		for _, f := range in.Items() {
+			own = append(own, f.Place)
+		}
+	}
 	if named[0] == "sleep" {
 		own = append(own, in.Nights...)
 	}

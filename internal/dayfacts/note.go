@@ -23,7 +23,7 @@ var noteFacts = map[string][]string{
 // belong to the sleep note alone, so that three blocks do not say one thing.
 var noteStory = map[string][]string{
 	"sleep":    {aboutAfter, aboutNight},
-	"recovery": {aboutFelt},
+	"recovery": {aboutFelt, aboutNight},
 	"energy":   {aboutSport, aboutFelt},
 }
 

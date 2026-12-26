@@ -1488,6 +1488,8 @@ and holds no numbers. The morning report shows the same texts.
   over is not judged by its length. The writer may say it in its own words and
   anywhere in the text.
 - A likely cause may be named, and numbers support the conclusion.
+- The language is plain and neutral: short sentences with sleep, the pulse or the
+  workout as the subject, no imitation of small talk.
 - The checks (`internal/ai/note_free.go`) guard the truth: numbers that were given
   and belong to their measure, the direction of every comparison and of the
   conclusion, periods, illness and danger, advice, the gender of the reader. They no
