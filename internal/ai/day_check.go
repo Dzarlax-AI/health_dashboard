@@ -468,7 +468,7 @@ func lineProblem(in dayfacts.Input, s, lang string, told bool) string {
 	}
 	given := in.Numbers(lang)
 	for _, n := range dayfacts.Numbers(s, lang) {
-		if !given.Has(n) {
+		if len(in.Measures) == 0 && !given.Has(n) { // measureProblem is stricter
 			return fmt.Sprintf("a number that was not given: %s %s", n.Value, n.Unit)
 		}
 	}
@@ -534,7 +534,7 @@ func dayNamed(sentence, lang string) []string {
 func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 	named := dayNamed(sentence, lang)
 	numbers := dayfacts.Numbers(sentence, lang)
-	if len(named) != 1 || len(numbers) == 0 {
+	if len(named) != 1 || len(numbers) == 0 || len(in.Measures) > 0 {
 		return ""
 	}
 	own := []string{in.Time}

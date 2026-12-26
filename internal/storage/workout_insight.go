@@ -131,6 +131,8 @@ type session struct {
 	daysAgo   int
 	minutes   float64
 	pulse, km *float64
+
+	peak, kcal *float64
 }
 
 func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, window, limit int) ([]session, error) {
@@ -235,6 +237,14 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		if pulse != nil {
 			hr := float64(*pulse)
 			this.pulse = &hr
+		}
+		if peak != nil {
+			hr := float64(*peak)
+			this.peak = &hr
+		}
+		if kcal != nil {
+			v := float64(*kcal)
+			this.kcal = &v
 		}
 		result = append(result, this)
 	}

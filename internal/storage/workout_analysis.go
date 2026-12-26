@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"health-receiver/internal/ai"
 	"health-receiver/internal/dayfacts"
 	"health-receiver/internal/health"
 )
@@ -34,8 +36,22 @@ func (w session) analysisInput(lang string) health.AIInsightInput {
 	return health.AIInsightInput{Version: health.AIInsightInputVersion, Date: w.card.Date, Locale: lang, Slot: "overall", Facts: []health.DailyInsightNarrativeFact{fact}}
 }
 
+// workoutNote is a stored note. Pulse is what it tells of the pulse; Values are the
+// numbers it was allowed to hold, those of the earlier sessions among them.
+type workoutNote struct {
+	health.AIInsightSlotResponse
+	Pulse  string   `json:"pulse,omitempty"`
+	Values []string `json:"values,omitempty"`
+}
+
+func (n workoutNote) validate(in health.AIInsightInput) (*health.DailyInsightAIInsight, error) {
+	in.Facts = slices.Clone(in.Facts)
+	in.Facts[0].DisplayValues = append(slices.Clone(in.Facts[0].DisplayValues), n.Values...)
+	return health.ValidateAIInsightSlot(in, n.AIInsightSlotResponse)
+}
+
 func (w session) cacheIdentity(lang, fp string) (string, string) {
-	return "WORKOUT:" + w.card.ID, fmt.Sprintf("%x", sha256.Sum256([]byte(fp+":"+health.AIInsightInputHash(w.analysisInput(lang)))))
+	return "WORKOUT:" + w.card.ID, fmt.Sprintf("%x", sha256.Sum256([]byte(fp+":"+ai.WorkoutNoteRevision+":"+health.AIInsightInputHash(w.analysisInput(lang)))))
 }
 
 // The worker also serves recent Activity readers whose UI language differs
@@ -103,11 +119,11 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 		if payload == "" {
 			continue
 		}
-		var response health.AIInsightSlotResponse
+		var response workoutNote
 		if json.Unmarshal([]byte(payload), &response) != nil {
 			continue
 		}
-		if a, e := health.ValidateAIInsightSlot(w.analysisInput(lang), response); e == nil && a != nil {
+		if a, e := response.validate(w.analysisInput(lang)); e == nil && a != nil {
 			feed.Sessions[j].Analysis = a.Text
 		}
 	}
@@ -207,22 +223,19 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 			return err
 		}
 		attemptCtx, journal := s.journalContext(ctx, w.card.Date, lang, "workout", w.card.ID)
-		text, err := s.writeWorkoutNote(attemptCtx, provider, active, w, sessions, lang)
+		text, values, err := s.writeWorkoutNote(attemptCtx, provider, active, w, sessions, lang)
 		if err != nil {
 			return errors.New("workout analysis unavailable")
 		}
-		candidate := health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang}
+		candidate := workoutNote{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang}, Pulse: pulse, Values: values}
 		if text != "" {
 			candidate.Insight = &health.AIInsightSection{Text: text, FactIDs: []string{"recent_workout"}}
-			if _, err := health.ValidateAIInsightSlot(w.analysisInput(lang), candidate); err != nil {
+			if _, err := candidate.validate(w.analysisInput(lang)); err != nil {
 				log.Printf("workout note dropped: %v", err)
 				candidate.Insight = nil
 			}
 		}
-		payload, err := json.Marshal(struct {
-			health.AIInsightSlotResponse
-			Pulse string `json:"pulse,omitempty"`
-		}{candidate, pulse})
+		payload, err := json.Marshal(candidate)
 		if err != nil {
 			journal.publication(false, err)
 			return err
