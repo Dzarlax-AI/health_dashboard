@@ -2619,6 +2619,7 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 		allowed := map[string]bool{
 			storage.PreferredSleepSourceSetting: true,
 			"report_lang":                       true,
+			health.ReaderGenderSetting:          true,
 			"timezone":                          true,
 			"report_morning_weekday":            true, "report_morning_weekend": true,
 			"report_evening_weekday": true, "report_evening_weekend": true,
@@ -2632,6 +2633,10 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := validateDaytimeSettings(clean, db.GetNotifyConfig(h.mgr.NotifyDefaultsFor(schema))); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if !health.ValidReaderGender(clean[health.ReaderGenderSetting]) {
+			http.Error(w, "reader_gender must be masculine, feminine or empty", http.StatusBadRequest)
 			return
 		}
 		oldToday := db.Today()
@@ -2676,6 +2681,7 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 	out := clientapi.NotificationSettingsResponse{
 		PreferredSleepSource: preferred, SleepSources: sources,
 		ReportLang: cfg.Lang, Timezone: cfg.Timezone,
+		ReaderGender:   db.GetSetting(health.ReaderGenderSetting, ""),
 		MorningWeekday: cfg.MorningWeekdayHour, MorningWeekend: cfg.MorningWeekendHour,
 		EveningWeekday: cfg.EveningWeekdayHour, EveningWeekend: cfg.EveningWeekendHour,
 		DaytimeEnabled: cfg.DaytimeEnabled, DaytimeStartHour: cfg.DaytimeStartHour, DaytimeEndHour: cfg.DaytimeEndHour,

@@ -1470,6 +1470,16 @@ formula, the insight formula and the schema contract do not change; the inputs d
   last 14 days, so the readings may arrive later. Older workouts are not touched.
 - Contract 49: redeploy the tenant dbt workers with the release.
 
+## Form of address (2026-12-26)
+
+The setting `reader_gender` (`masculine`, `feminine`, empty by default) lets the AI
+notes and the card of the day use the past tense about the reader in Russian and
+Serbian ("ты спал", "spavala si"). Without a choice they keep avoiding a gender. The
+other gender is rejected when a text is written and again when it is read; the
+stored note says which one it was written for. The choice is part of the cache key
+only when it is made, so nothing is written anew for a profile without one, nor for
+English.
+
 ## Free notes of a night, a recovery and a workout (2026-12-26)
 
 No schema contract, grid rule or calculation changes. These three notes are written

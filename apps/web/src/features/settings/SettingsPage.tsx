@@ -64,6 +64,7 @@ export function SettingsPage() {
   const [prefsNotice, setPrefsNotice] = useState<NoticeState | null>(null);
 
   const [reportLang, setReportLang] = useState("en");
+  const [readerGender, setReaderGender] = useState("");
   const [timezone, setTimezone] = useState("");
   const [daytimeEnabled, setDaytimeEnabled] = useState(true);
   const [savingNotify, setSavingNotify] = useState(false);
@@ -92,6 +93,7 @@ export function SettingsPage() {
         }
 
         setReportLang(settings.report_lang || "en");
+        setReaderGender(settings.reader_gender ?? "");
 
         if (settings.timezone) {
           setTimezone(settings.timezone);
@@ -183,6 +185,7 @@ export function SettingsPage() {
     try {
       await updateNotificationSettings({
         report_lang: reportLang,
+        reader_gender: readerGender,
         timezone,
         report_daytime_enabled: String(daytimeEnabled),
       });
@@ -515,6 +518,29 @@ export function SettingsPage() {
                       <option value="ru">Русский</option>
                       <option value="sr">Srpski</option>
                     </select>
+                  </div>
+                  <div className="field">
+                    <label className="field__label" htmlFor="cfg-reader-gender">
+                      {tp(locale, "notifyGender")}
+                    </label>
+                    <select
+                      id="cfg-reader-gender"
+                      className="field__select"
+                      aria-describedby="cfg-reader-gender-hint"
+                      value={readerGender}
+                      onChange={(event) => setReaderGender(event.target.value)}
+                    >
+                      <option value="">{tp(locale, "notifyGenderNone")}</option>
+                      <option value="masculine">
+                        {tp(locale, "notifyGenderMasculine")}
+                      </option>
+                      <option value="feminine">
+                        {tp(locale, "notifyGenderFeminine")}
+                      </option>
+                    </select>
+                    <span className="field__hint" id="cfg-reader-gender-hint">
+                      {tp(locale, "notifyGenderHint")}
+                    </span>
                   </div>
                   <div className="field">
                     <label className="field__label" htmlFor="cfg-timezone">

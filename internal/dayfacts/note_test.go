@@ -132,3 +132,12 @@ func TestStepsOfAWorkoutAreNotWalking(t *testing.T) {
 		}
 	}
 }
+
+// A free note may quote the mean of the week, so a corrected mean asks for a new one.
+func TestFreeNoteMeaningHoldsTheWeek(t *testing.T) {
+	in := Input{Free: true, Other: []Item{{ID: "sleep", Value: "6 h", Usual: "7 h", Week: "6 h 30 min"}}}
+	before := in.Meaning()
+	if in.Other[0].Week = "6 h 40 min"; in.Meaning() == before {
+		t.Fatal("a corrected mean of the week keeps the old note")
+	}
+}

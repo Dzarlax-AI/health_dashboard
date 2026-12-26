@@ -255,6 +255,19 @@ describe("SettingsPage", () => {
       );
     };
 
+    it("saves the form of address with the report settings", async () => {
+      setup(true);
+      const save = vi.spyOn(ops, "updateNotificationSettings").mockResolvedValue({ status: "ok" });
+      render(<SettingsPage />);
+      const select = await screen.findByRole("combobox", { name: "Form of address" });
+      expect(select).toHaveValue("");
+      fireEvent.change(select, { target: { value: "feminine" } });
+      fireEvent.submit(select.closest("form")!);
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ reader_gender: "feminine" })),
+      );
+    });
+
     it("adds and forgets a fact using the localized options and expiry", async () => {
       setup(true);
       window.history.replaceState({}, "", "/settings?lang=ru");

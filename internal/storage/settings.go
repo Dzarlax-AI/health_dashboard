@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"health-receiver/internal/ai"
+	"health-receiver/internal/health"
 )
 
 const (
@@ -479,6 +480,8 @@ type AIConfig struct {
 	Provider                                     string
 	Providers                                    map[string]AIProviderSettings
 	MaxOutputTokens                              int
+	// ReaderGender is the gender the person of this profile chose to be addressed in.
+	ReaderGender string
 }
 
 func (c AIConfig) SettingsFor(provider string) AIProviderSettings {
@@ -551,6 +554,7 @@ func (s *DB) GetAIConfig(defaults AIConfig) AIConfig {
 		settings.ReasoningEffort = s.GetSetting(provider+"_reasoning_effort", settings.ReasoningEffort)
 		out.SetSettingsFor(provider, settings)
 	}
+	out.ReaderGender = s.GetSetting(health.ReaderGenderSetting, "")
 	s.loadLab(&out)
 	return out
 }

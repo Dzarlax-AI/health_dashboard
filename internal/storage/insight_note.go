@@ -42,7 +42,7 @@ func (s *DB) writeSectionNote(ctx context.Context, cfg AIConfig, input health.AI
 	if err != nil {
 		return note, err
 	}
-	note.Values = values
+	note.Values, note.ReaderGender = values, readerGender(cfg, input.Locale)
 	return sectionNote(note, input, text), nil
 }
 
@@ -67,6 +67,7 @@ func (s *DB) noteText(ctx context.Context, cfg AIConfig, date, lang, slot string
 	if !ok {
 		return "", nil, nil
 	}
+	in.Gender = readerGender(cfg, lang)
 	block, key := noteBlock+slot, labDigest([]string{AIInsightGenerationFingerprint(cfg, lang), in.Meaning()})
 	var text string
 	err = s.pool.QueryRow(ctx, `select text from ai_briefing_blocks where date=$1 and lang=$2 and block=$3 and inputs_hash=$4`, date, lang, block, key).Scan(&text)
@@ -180,8 +181,9 @@ func (s *DB) workoutNoteInput(ctx context.Context, w session, sessions []session
 
 // writeWorkoutNote writes the note of one session, "" when there is nothing to tell,
 // and lists the values it was allowed to hold.
-func (s *DB) writeWorkoutNote(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, w session, sessions []session, lang string) (string, []string, error) {
+func (s *DB) writeWorkoutNote(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, w session, sessions []session, lang, gender string) (string, []string, error) {
 	in, ok, err := s.workoutNoteInput(ctx, w, sessions, lang)
+	in.Gender = gender
 	if err != nil || !ok {
 		return "", nil, err
 	}

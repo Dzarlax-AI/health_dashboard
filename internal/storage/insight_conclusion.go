@@ -43,6 +43,8 @@ type conclusionWording struct {
 	Action     string `json:"action,omitempty"`
 	// Meaning is the digest of the day the card was written for.
 	Meaning string `json:"meaning,omitempty"`
+	// Gender is the gender of the reader the card shows.
+	Gender string `json:"reader_gender,omitempty"`
 }
 
 // TodayConclusion is the conclusion published for the local day of now, or nil.
@@ -134,6 +136,10 @@ func (s *DB) readConclusionWording(ctx context.Context, f conclusion.Facts, lang
 	if len(raw) > 0 && json.Unmarshal(raw, &w) == nil && (w.Version == conclusionWordingVersion || w.Version == dayCardVersion) {
 		if w.Title == "" || w.Text == "" {
 			return conclusionWording{}, DailyInsightStateDisabled, nil
+		}
+		// A card kept from before the choice changed may show the other gender.
+		if w.Gender != "" && w.Gender != s.GetSetting(health.ReaderGenderSetting, "") {
+			return conclusionWording{}, DailyInsightStateCold, nil
 		}
 		return w, DailyInsightStateReady, nil
 	}
@@ -320,7 +326,7 @@ func (s *DB) refreshConclusionWording(ctx context.Context, cfg AIConfig, lang, t
 	}
 	const slot = health.DailyInsightNarrativeOverallSlot
 	identity := ai.GenerationFingerprint{Provider: provider.Descriptor().ID, Model: active.Model, ReasoningEffort: active.ReasoningEffort,
-		MaxOutputTokens: ai.DayAuthorMaxTokens, PromptRevision: ai.DayAuthorPromptRevision + "|" + lang}
+		MaxOutputTokens: ai.DayAuthorMaxTokens, PromptRevision: ai.DayAuthorPromptRevision + "|" + lang + genderKey(cfg, lang)}
 	fingerprint := ai.HashForGeneration("conclusion", identity)
 	if err := s.UpsertDailyInsightNarrativeSlot(ctx, DailyInsightNarrativeSlot{Date: c.Date, Lang: lang, Slot: slot,
 		MaterialInputHash: hash, ProviderFingerprint: fingerprint}); err != nil {
@@ -344,7 +350,7 @@ func (s *DB) refreshConclusionWording(ctx context.Context, cfg AIConfig, lang, t
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), dailyInsightGenerationDeadline)
 		defer cancel()
-		if err := s.wordConclusion(ctx, provider, active, f, lang, now, hash, fingerprint, lease, status); err != nil {
+		if err := s.wordConclusion(ctx, provider, active, f, lang, readerGender(cfg, lang), now, hash, fingerprint, lease, status); err != nil {
 			log.Printf("day conclusion: wording deferred: error_type=%T", err)
 		}
 	}()
@@ -410,11 +416,11 @@ func (s *DB) dayCardInput(ctx context.Context, f conclusion.Facts, lang string, 
 }
 
 func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts,
-	lang string, asked time.Time, hash, fingerprint, lease string, status AIGenerationStatus) error {
+	lang, gender string, asked time.Time, hash, fingerprint, lease string, status AIGenerationStatus) error {
 	const slot = health.DailyInsightNarrativeOverallSlot
 	seen := s.factsSeen()
 	callCtx, journal := s.journalContext(ctx, f.Date, lang, slot, "")
-	wording, err := s.writeDayCard(callCtx, provider, active, f, lang, asked)
+	wording, err := s.writeDayCard(callCtx, provider, active, f, lang, gender, asked)
 	now := s.dailyInsightNow()
 	status.ReasonCode = "ready"
 	if errors.Is(err, ai.ErrDayNotWritten) {
@@ -456,8 +462,8 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 // writeDayCard writes the card of the day from its facts and story, for the
 // conclusion the readers show. An empty card means the day has no news: the ready
 // phrase stays.
-func (s *DB) writeDayCard(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts, lang string, now time.Time) (conclusionWording, error) {
-	w := conclusionWording{Version: dayCardVersion}
+func (s *DB) writeDayCard(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts, lang, gender string, now time.Time) (conclusionWording, error) {
+	w := conclusionWording{Version: dayCardVersion, Gender: gender}
 	in, meaning, ok, err := s.dayCardInput(ctx, f, lang, now)
 	if err != nil {
 		return w, err
@@ -469,6 +475,7 @@ func (s *DB) writeDayCard(ctx context.Context, provider ai.Provider, active ai.P
 	if in.Said, err = s.dayCardsBefore(ctx, f.Date, lang); err != nil {
 		return w, err
 	}
+	in.Gender = gender
 	res, err := ai.WriteDay(ctx, provider, active, in, lang)
 	if err != nil {
 		return w, err

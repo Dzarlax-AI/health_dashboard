@@ -108,7 +108,9 @@ var (
 	noteItself = regexp.MustCompile(`(?i)сам[аи]? (по себе|игра|тренировка|прогулка|ходьба|пробежка|нагрузка|интенсивность|поездка|ночь|длина|темп|пульс|сон|теннис|шаг|расход)`)
 	// noteTooFew is "one night is not enough to tell", which is no advice.
 	noteTooFew = regexp.MustCompile(`(?i)\bnot enough (?:to|for)\b`)
-	noteMade   = regexp.MustCompile(`(?i)((?:^|[^\p{L}])(?:темп|шаг|пульс|сон|отдых|теннис|перерыв|день|рост)(?:[^\p{L}.!?][^.!?]*)?[^\p{L}])сделал([^\p{L}])`)
+	// noteUnrested is "the body has not rested yet": no call to do without rest.
+	noteUnrested = regexp.MustCompile(`(?i)не (?:успел[оа]? )?отдохнул[оа]?`)
+	noteMade     = regexp.MustCompile(`(?i)((?:^|[^\p{L}])(?:темп|шаг|пульс|сон|отдых|теннис|перерыв|день|рост)(?:[^\p{L}.!?][^.!?]*)?[^\p{L}])сделал([^\p{L}])`)
 )
 
 // loadProblem finds a sentence that turns the server's conclusion round.
@@ -118,11 +120,14 @@ func loadProblem(in dayfacts.Input, text, lang string) string {
 		harder, easier = restBad[lang], restGood[lang]
 	}
 	sentences := daySentenceEnd.Split(strings.TrimRight(text, ".!?… "), -1)
-	last := sentences[len(sentences)-1]
-	if in.Load > 0 && easier.MatchString(last) && !freeDenied.MatchString(last) ||
-		in.Load < 0 && harder.MatchString(last) && len(in.Measures) == 0 ||
-		in.Load < 0 && harder.MatchString(last) && !freeDenied.MatchString(last) {
-		return "says the opposite of the takeaway: " + in.Takeaway
+	if len(in.Measures) > 0 { // a workout may be harder in one way and easier in all
+		sentences = sentences[len(sentences)-1:]
+	}
+	for _, s := range sentences {
+		if in.Load > 0 && easier.MatchString(s) && !freeDenied.MatchString(s) ||
+			in.Load < 0 && harder.MatchString(s) && (len(in.Measures) == 0 || !freeDenied.MatchString(s)) {
+			return "says the opposite of the takeaway: " + in.Takeaway
+		}
 	}
 	return ""
 }
@@ -137,6 +142,12 @@ func freeNoteProblem(in dayfacts.Input, text, lang string) string {
 		return p
 	}
 	bare := freeCauses[lang].ReplaceAllString(noteMade.ReplaceAllString(noteItself.ReplaceAllString(text, "$1"), "$1$2"), " ")
+	if found := dayGenderWord(bare, lang, in.Gender); found != "" { // before the words of rest go
+		return "shows the reader's gender: " + found
+	}
+	if in.Load >= 0 {
+		bare = noteUnrested.ReplaceAllString(bare, " ")
+	}
 	if p := lineProblem(in, bare, lang, true); p != "" {
 		return p
 	}

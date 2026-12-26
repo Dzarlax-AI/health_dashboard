@@ -2759,6 +2759,8 @@ export interface components {
             device_id?: string;
             is_admin?: boolean;
             preferred_sleep_source: string;
+            /** @enum {string} */
+            reader_gender?: "masculine" | "feminine";
             report_daytime_enabled: boolean;
             report_daytime_end_hour: number;
             report_daytime_start_hour: number;

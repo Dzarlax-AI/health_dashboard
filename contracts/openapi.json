@@ -6644,6 +6644,13 @@
           "preferred_sleep_source": {
             "type": "string"
           },
+          "reader_gender": {
+            "enum": [
+              "masculine",
+              "feminine"
+            ],
+            "type": "string"
+          },
           "report_daytime_enabled": {
             "type": "boolean"
           },

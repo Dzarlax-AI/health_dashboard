@@ -127,7 +127,7 @@ var dayAuthorPrompts = map[string]string{
 	"ru": dayAuthorPromptRU,
 	"en": strings.NewReplacer("{language}", "English", "{gender}", "").Replace(dayAuthorPromptEN),
 	"sr": strings.NewReplacer("{language}", "Serbian, Latin script, ekavian",
-		"{gender}", `: no past tense or adjectives about the reader that show gender, such as "spavao si", "umorna" or "spreman"; write "bilo je manje sna" instead`).Replace(dayAuthorPromptEN),
+		"{gender}", serbianNoGenderDay).Replace(dayAuthorPromptEN),
 }
 
 var daySectionKeys = []string{"sleep", "recovery", "energy"}
@@ -149,6 +149,7 @@ var daySchema = &ResponseSchema{Name: "day_author_v1", Schema: map[string]any{
 func WriteDay(ctx context.Context, p Provider, c ProviderConfig, in dayfacts.Input, lang string) (DayResult, error) {
 	var out DayResult
 	prompt, ok := dayAuthorPrompts[lang]
+	prompt = addressed(prompt, lang, in.Gender)
 	if !ok {
 		return out, errors.New("day author: unsupported language")
 	}

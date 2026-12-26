@@ -317,11 +317,11 @@ func TestAIInsightRejectsUnexpectedScriptInSerbian(t *testing.T) {
 func TestAIInsightPulseUnitsAreNotGenderAlternatives(t *testing.T) {
 	for _, locale := range []string{"ru", "sr"} {
 		unit := localizedNarrativeUnit(locale, "bpm")
-		if err := validateAIInsightReaderCopy("72 "+unit+".", locale); err != nil {
+		if err := validateAIInsightReaderCopy("72 "+unit+".", locale, ""); err != nil {
 			t.Errorf("%s: %v", locale, err)
 		}
 		for _, s := range []string{"72 " + unit + " готов/готова", "72 " + unit + " spavao/la", "72 " + unit + "abc"} {
-			if validateAIInsightReaderCopy(s, locale) == nil {
+			if validateAIInsightReaderCopy(s, locale, "") == nil {
 				t.Errorf("unexpected shorthand accepted: %s", s)
 			}
 		}
@@ -676,11 +676,11 @@ func TestOverviewSyncOrderAndCorrections(t *testing.T) {
 
 func TestReaderCopyRejectsSourceLetters(t *testing.T) {
 	for _, s := range []string{"Утром выше обычного (A, B).", "Запас сил уменьшился (A)."} {
-		if validateAIInsightReaderCopy(s, "ru") == nil {
+		if validateAIInsightReaderCopy(s, "ru", "") == nil {
 			t.Fatal(s)
 		}
 	}
-	if err := validateAIInsightReaderCopy("Утром выше обычного.", "ru"); err != nil {
+	if err := validateAIInsightReaderCopy("Утром выше обычного.", "ru", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -789,6 +789,56 @@ func TestPartialEvidenceRequiresCitedDomain(t *testing.T) {
 		b, err := json.Marshal(got)
 		if err != nil || strings.Contains(string(b), "partial_evidence") != want {
 			t.Fatal(string(b), err)
+		}
+	}
+}
+
+func TestReaderGenderIsTheChosenOne(t *testing.T) {
+	for _, c := range []struct{ locale, text, gender string }{
+		{"ru", "Ты хорошо спал этой ночью.", ReaderGenderMasculine},
+		{"ru", "Ты хорошо спала этой ночью.", ReaderGenderFeminine},
+		{"ru", "Ты сегодня устала.", ReaderGenderFeminine},
+		{"sr", "Noćas si dobro spavao.", ReaderGenderMasculine},
+		{"sr", "Spavala si 6 sati.", ReaderGenderFeminine},
+		{"sr", "Danas si umoran.", ReaderGenderMasculine},
+	} {
+		for _, gender := range []string{"", ReaderGenderMasculine, ReaderGenderFeminine} {
+			err := validateAIInsightReaderCopy(c.text, c.locale, gender)
+			if (err == nil) != (gender == c.gender) {
+				t.Errorf("%q for %q: %v", c.text, gender, err)
+			}
+		}
+	}
+}
+
+// Every form the validators know has its gender recognized.
+func TestReaderGenderOfEveryForm(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"ты спал", "ты спала"}, {"ты восстановился", "ты восстановилась"}, {"ты готов", "ты готова"},
+		{"ты уверен", "ты уверена"}, {"ты устал", "ты устала"}, {"ты отдохнувший", "ты отдохнувшая"},
+		{"отдохнувший ли ты", "отдохнувшая ли ты"}, {"готов ли ты", "готова ли ты"}, {"выспался", "выспалась"},
+		{"должен", "должна"}, {"сам", "сама"}, {"набрал", "набрала"},
+		{"si dobro spavao", "si dobro spavala"}, {"video si", "videla si"}, {"nisi čuo", "nisi čula"}, {"umoran si", "umorna si"},
+		{"si spreman", "si spremna"}, {"si oporavljen", "si oporavljena"}, {"si siguran", "si sigurna"}, {"odmoran", "odmorna"},
+	} {
+		for i, gender := range []string{ReaderGenderMasculine, ReaderGenderFeminine} {
+			if !ReaderGenderAgrees(" "+pair[i]+",", gender) || ReaderGenderAgrees(pair[1-i], gender) {
+				t.Errorf("%q / %q: wrong for %s", pair[0], pair[1], gender)
+			}
+		}
+	}
+}
+
+func TestReaderGenderChecksEveryWord(t *testing.T) {
+	for text, want := range map[string]string{
+		"ты спал после футбола": ReaderGenderMasculine, "ты спала после футбола": ReaderGenderFeminine,
+		"ты сначала спал": ReaderGenderMasculine, "ты спал и восстановилась": "", "si spavao i odmarala": "",
+		"si spavala posle posla": ReaderGenderFeminine,
+	} {
+		for _, gender := range []string{ReaderGenderMasculine, ReaderGenderFeminine} {
+			if ReaderGenderAgrees(text, gender) != (gender == want) {
+				t.Errorf("%q for %s", text, gender)
+			}
 		}
 	}
 }

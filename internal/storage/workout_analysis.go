@@ -214,11 +214,11 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 			return err
 		}
 		attemptCtx, journal := s.journalContext(ctx, w.card.Date, lang, "workout", w.card.ID)
-		text, values, err := s.writeWorkoutNote(attemptCtx, provider, active, w, sessions, lang)
+		text, values, err := s.writeWorkoutNote(attemptCtx, provider, active, w, sessions, lang, readerGender(cfg, lang))
 		if err != nil {
 			return errors.New("workout analysis unavailable")
 		}
-		candidate := workoutNote{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang, Values: values}, Pulse: pulse}
+		candidate := workoutNote{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang, Values: values, ReaderGender: readerGender(cfg, lang)}, Pulse: pulse}
 		if text != "" {
 			candidate.Insight = &health.AIInsightSection{Text: text, FactIDs: []string{"recent_workout"}}
 			if _, err := health.ValidateAIInsightSlot(w.analysisInput(lang), candidate.AIInsightSlotResponse); err != nil {

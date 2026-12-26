@@ -47,6 +47,8 @@ type Input struct {
 	// Free marks a note that may hold numbers and name likely causes: the checks
 	// guard its truth, not its wording.
 	Free bool `json:"-"`
+	// Gender is the grammatical gender the reader chose, empty when unknown.
+	Gender string `json:"-"`
 	// Said are the cards of the last days, so that the writer does not repeat them.
 	Said []string `json:"said,omitempty"`
 

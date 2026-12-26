@@ -258,6 +258,25 @@ func TestDayCardLifecycle(t *testing.T) {
 	if p := payload.Load().(string); !strings.Contains(p, "Earlier card. It told of yesterday.") {
 		t.Fatalf("the earlier card is not in the input: %s", p)
 	}
+	// A card written for a gender is shown only while that gender is the choice.
+	shown := func(card, choice, want string) {
+		t.Helper()
+		gridExec(t, db, `update daily_insight_narrative_slots set narrative = narrative || jsonb_build_object('reader_gender', $1::text) where date=$2 and slot='overall'`, card, conclusionDay)
+		if err := db.SaveSettings(map[string]string{health.ReaderGenderSetting: choice}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := db.TodayConclusion(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, state, err := db.readConclusionWording(ctx, c.facts("en", now), "en"); err != nil || state != want {
+			t.Fatalf("card for %q, choice %q: %s %v", card, choice, state, err)
+		}
+	}
+	shown("masculine", "masculine", DailyInsightStateReady)
+	shown("masculine", "feminine", DailyInsightStateCold)
+	shown("masculine", "", DailyInsightStateCold)
+	shown("", "", DailyInsightStateReady)
 	v := &insight.View{Verdict: &health.InsightVerdict{State: "ready", Title: "Old"}}
 	db.applyDayConclusion(ctx, v, conclusionDay, "en", now)
 	if !strings.HasSuffix(v.Verdict.Title, w.Title) || !strings.Contains(v.Verdict.Reason, w.Text+" "+w.Action) {

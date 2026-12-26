@@ -186,6 +186,7 @@ export interface NotificationSettingsResponse {
   preferred_sleep_source: string;
   sleep_sources: string[] | null;
   report_lang: string;
+  reader_gender?: string;
   timezone: string;
   report_morning_weekday: number;
   report_morning_weekend: number;
