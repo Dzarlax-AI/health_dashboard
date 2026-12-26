@@ -20,7 +20,7 @@ const (
 var (
 	// notePerMinute is the unit of the pulse in words, not a length.
 	notePerMinute = regexp.MustCompile(`(?i)(ударов|удара|удар|otkucaja|otkucaj|beats)\s+(?:в минуту|u minuti|u minutu|per minute|a minute)`)
-	noteDigits = regexp.MustCompile(`\d+`)
+	noteDigits    = regexp.MustCompile(`\d+`)
 	// noteRange joins the two ends of a range, which share the unit of the second.
 	noteRange = regexp.MustCompile(`(?i)^\s*(?:[-–—]|до|to|do)\s*$`)
 )
