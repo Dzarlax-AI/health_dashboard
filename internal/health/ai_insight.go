@@ -133,6 +133,9 @@ type AIInsightSlotResponse struct {
 	Locale  string            `json:"locale"`
 	Slot    string            `json:"slot"`
 	Insight *AIInsightSection `json:"insight"`
+	// Values are the ready values a note was given beside those of its facts, such
+	// as earlier nights or workouts. The server writes them, never a model.
+	Values []string `json:"values,omitempty"`
 }
 
 // AIInsightValidationError exposes a stable, content-free reason for offline
@@ -621,6 +624,9 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 			return nil, aiInsightValidationError("invalid_fact_id", "unknown or duplicate AI insight fact ID %q", id)
 		}
 		seen[id] = true
+		if len(candidate.Values) > 0 {
+			fact.DisplayValues = append(slices.Clone(fact.DisplayValues), candidate.Values...)
+		}
 		cited = append(cited, fact)
 		if fact.Domain == input.Slot {
 			hasOwnDomainFact = true

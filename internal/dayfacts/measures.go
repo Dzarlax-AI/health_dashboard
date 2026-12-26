@@ -53,7 +53,7 @@ var storyMonth = regexp.MustCompile(`^(?i:янв|фев|мар[та]|апр|ма
 // StoryCounts lists the counts the story gives: weeks of a break, earlier sessions.
 func (in Input) StoryCounts() []string {
 	var out []string
-	for _, line := range in.Story {
+	for _, line := range append(slices.Clone(in.Story), in.Takeaway) {
 		words := strings.Fields(line)
 		for i, word := range words {
 			n := strings.Trim(word, ".,;:()")
@@ -69,8 +69,17 @@ func (in Input) StoryCounts() []string {
 	return out
 }
 
-// NoteValues lists every value a published note of a workout may hold.
-func (in Input) NoteValues() []string { return append(in.MeasureValues(), in.StoryCounts()...) }
+// NoteValues lists every value a published note may hold.
+func (in Input) NoteValues() []string {
+	out := append(in.MeasureValues(), in.StoryCounts()...)
+	if in.Free && len(in.Measures) == 0 {
+		for _, f := range in.Items() {
+			out = append(out, f.Value, f.Usual, f.Place, f.Week)
+		}
+		out = append(out, in.Nights...)
+	}
+	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
+}
 
 // MeasureValues lists the values of all measures.
 func (in Input) MeasureValues() []string {

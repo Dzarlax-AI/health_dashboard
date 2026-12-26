@@ -109,7 +109,9 @@ func NumbersAt(text, lang string) (string, []NumberAt) {
 		rest := text[at[1]:]
 		unit, length := "", 0
 		if m := unitWord.FindStringSubmatchIndex(rest); m != nil {
-			unit, length = unitOf(strings.ToLower(rest[m[2]:m[3]])), m[1]
+			if word := strings.ToLower(rest[m[2]:m[3]]); lang != "en" || word != "sat" { // "a pulse of 54 sat below"
+				unit, length = unitOf(word), m[1]
+			}
 		}
 		switch unit {
 		case "hour":
@@ -162,7 +164,7 @@ func unitOf(word string) string {
 		return UnitSteps
 	case is("день", "дня", "дней", "дн", "суток", "сутки", "day", "days", "dan", "dana") || starts("дневн"):
 		return UnitDays
-	case is("ч", "h", "hr", "hrs", "hour", "hours", "sat", "sata", "sati") || word == "час" || word == "часа" || word == "часов":
+	case is("ч", "h", "hr", "hrs", "hour", "hours", "sat", "sata", "sati", "satu", "satima", "час", "часа", "часов", "часу", "часам", "часах", "часами"):
 		return "hour"
 	case starts("мин", "min"):
 		return "minute"

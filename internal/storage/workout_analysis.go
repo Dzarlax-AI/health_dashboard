@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,18 +35,10 @@ func (w session) analysisInput(lang string) health.AIInsightInput {
 	return health.AIInsightInput{Version: health.AIInsightInputVersion, Date: w.card.Date, Locale: lang, Slot: "overall", Facts: []health.DailyInsightNarrativeFact{fact}}
 }
 
-// workoutNote is a stored note. Pulse is what it tells of the pulse; Values are the
-// numbers it was allowed to hold, those of the earlier sessions among them.
+// workoutNote is a stored note. Pulse is what it tells of the pulse.
 type workoutNote struct {
 	health.AIInsightSlotResponse
-	Pulse  string   `json:"pulse,omitempty"`
-	Values []string `json:"values,omitempty"`
-}
-
-func (n workoutNote) validate(in health.AIInsightInput) (*health.DailyInsightAIInsight, error) {
-	in.Facts = slices.Clone(in.Facts)
-	in.Facts[0].DisplayValues = append(slices.Clone(in.Facts[0].DisplayValues), n.Values...)
-	return health.ValidateAIInsightSlot(in, n.AIInsightSlotResponse)
+	Pulse string `json:"pulse,omitempty"`
 }
 
 func (w session) cacheIdentity(lang, fp string) (string, string) {
@@ -123,7 +114,7 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 		if json.Unmarshal([]byte(payload), &response) != nil {
 			continue
 		}
-		if a, e := response.validate(w.analysisInput(lang)); e == nil && a != nil {
+		if a, e := health.ValidateAIInsightSlot(w.analysisInput(lang), response.AIInsightSlotResponse); e == nil && a != nil {
 			feed.Sessions[j].Analysis = a.Text
 		}
 	}
@@ -227,10 +218,10 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		if err != nil {
 			return errors.New("workout analysis unavailable")
 		}
-		candidate := workoutNote{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang}, Pulse: pulse, Values: values}
+		candidate := workoutNote{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Slot: "overall", Locale: lang, Values: values}, Pulse: pulse}
 		if text != "" {
 			candidate.Insight = &health.AIInsightSection{Text: text, FactIDs: []string{"recent_workout"}}
-			if _, err := candidate.validate(w.analysisInput(lang)); err != nil {
+			if _, err := health.ValidateAIInsightSlot(w.analysisInput(lang), candidate.AIInsightSlotResponse); err != nil {
 				log.Printf("workout note dropped: %v", err)
 				candidate.Insight = nil
 			}

@@ -40,6 +40,13 @@ type Input struct {
 	Walk     bool      `json:"-"` // a walk has less to tell
 	// Load is the direction of the takeaway of a workout: 1 harder, -1 easier.
 	Load int `json:"-"`
+	// Nights are the lengths of the latest nights, the newest first, and Sports the
+	// workouts of the last two days: what a note of the night may be tied to.
+	Nights []string `json:"nights,omitempty"`
+	Sports []string `json:"sports,omitempty"`
+	// Free marks a note that may hold numbers and name likely causes: the checks
+	// guard its truth, not its wording.
+	Free bool `json:"-"`
 	// Said are the cards of the last days, so that the writer does not repeat them.
 	Said []string `json:"said,omitempty"`
 
@@ -54,6 +61,7 @@ type Item struct {
 	Value   string `json:"value"`
 	Usual   string `json:"usual"`
 	Place   string `json:"place,omitempty"`
+	Week    string `json:"mean_of_last_7_days,omitempty"` // in the notes only
 	Note    string `json:"note,omitempty"`
 	Notable bool   `json:"-"`
 	// Side is where the value stands against the usual one: -1, 0 (near it) or 1.
@@ -194,12 +202,13 @@ func (in Input) Strings() []string {
 	out := []string{in.Time, in.Decision.Conclusion, in.Decision.Action}
 	out = append(out, in.Decision.Reasons...)
 	for _, f := range in.Items() {
-		out = append(out, f.Label, f.Value, f.Usual, f.Place, f.Note)
+		out = append(out, f.Label, f.Value, f.Usual, f.Place, f.Week, f.Note)
 	}
-	out = append(out, in.Story...)
+	out = append(append(out, in.Story...), in.Takeaway)
 	for _, w := range in.Workouts {
 		out = append(out, w.Name, w.Duration, w.HeartRate, w.Distance, w.UsualMinutes, w.UsualHR)
 	}
+	out = append(append(out, in.Nights...), in.Sports...)
 	for _, m := range in.Measures {
 		out = append(out, append(m.Values(), m.Before)...)
 	}
