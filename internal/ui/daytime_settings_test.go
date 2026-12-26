@@ -66,3 +66,37 @@ func TestDaytimeSettingsOnByDefaultAndHoursDerived(t *testing.T) {
 		t.Fatal("settings save stored removed Telegram credentials")
 	}
 }
+
+func TestReaderGenderSetting(t *testing.T) {
+	db, schema, cleanup := testTenantDB(t)
+	defer cleanup()
+	h := &Handler{mgr: &tenants.Manager{}}
+	call := func(method, body string) (int, clientapi.NotificationSettingsResponse) {
+		w := httptest.NewRecorder()
+		h.userSettings(w, requestWithTenant(method, body, db, schema))
+		var out clientapi.NotificationSettingsResponse
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	if _, got := call(http.MethodGet, ""); got.ReaderGender != "" {
+		t.Fatalf("a gender nobody chose: %q", got.ReaderGender)
+	}
+	if code, _ := call(http.MethodPost, `{"reader_gender":"other"}`); code != http.StatusBadRequest {
+		t.Fatalf("unknown value: %d", code)
+	}
+	for _, value := range []string{"feminine", ""} {
+		if code, _ := call(http.MethodPost, `{"reader_gender":"`+value+`"}`); code != http.StatusOK {
+			t.Fatalf("save %q: %d", value, code)
+		}
+		if _, got := call(http.MethodGet, ""); got.ReaderGender != value || db.GetAIConfig(storage.AIConfig{}).ReaderGender != value {
+			t.Fatalf("saved %q, read %q", value, got.ReaderGender)
+		}
+	}
+	cfg := storage.AIConfig{Provider: "gemini", Providers: map[string]storage.AIProviderSettings{"gemini": {APIKey: "k", Model: "m"}}}
+	chosen := cfg.Clone()
+	chosen.ReaderGender = "feminine"
+	if storage.AIInsightGenerationFingerprint(cfg, "en") != storage.AIInsightGenerationFingerprint(chosen, "en") ||
+		storage.AIInsightGenerationFingerprint(cfg, "ru") == storage.AIInsightGenerationFingerprint(chosen, "ru") {
+		t.Fatal("only texts that show a gender are written anew")
+	}
+}

@@ -108,7 +108,9 @@ var (
 	noteItself = regexp.MustCompile(`(?i)сам[аи]? (по себе|игра|тренировка|прогулка|ходьба|пробежка|нагрузка|интенсивность|поездка|ночь|длина|темп|пульс|сон|теннис|шаг|расход)`)
 	// noteTooFew is "one night is not enough to tell", which is no advice.
 	noteTooFew = regexp.MustCompile(`(?i)\bnot enough (?:to|for)\b`)
-	noteMade   = regexp.MustCompile(`(?i)((?:^|[^\p{L}])(?:темп|шаг|пульс|сон|отдых|теннис|перерыв|день|рост)(?:[^\p{L}.!?][^.!?]*)?[^\p{L}])сделал([^\p{L}])`)
+	// noteUnrested is "the body has not rested yet": no call to do without rest.
+	noteUnrested = regexp.MustCompile(`(?i)не (?:успел[оа]? )?отдохнул[оа]?`)
+	noteMade     = regexp.MustCompile(`(?i)((?:^|[^\p{L}])(?:темп|шаг|пульс|сон|отдых|теннис|перерыв|день|рост)(?:[^\p{L}.!?][^.!?]*)?[^\p{L}])сделал([^\p{L}])`)
 )
 
 // loadProblem finds a sentence that turns the server's conclusion round.
@@ -137,6 +139,9 @@ func freeNoteProblem(in dayfacts.Input, text, lang string) string {
 		return p
 	}
 	bare := freeCauses[lang].ReplaceAllString(noteMade.ReplaceAllString(noteItself.ReplaceAllString(text, "$1"), "$1$2"), " ")
+	if in.Load >= 0 {
+		bare = noteUnrested.ReplaceAllString(bare, " ")
+	}
 	if p := lineProblem(in, bare, lang, true); p != "" {
 		return p
 	}

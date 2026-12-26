@@ -13,6 +13,7 @@ import (
 
 	"health-receiver/internal/copylint"
 	"health-receiver/internal/dayfacts"
+	"health-receiver/internal/health"
 )
 
 const (
@@ -460,7 +461,7 @@ func lineProblem(in dayfacts.Input, s, lang string, told bool) string {
 	if word := dayMedical[lang].FindString(dayNotMedical[lang].ReplaceAllString(s, " ")); word != "" {
 		return "forbidden word (medicine or danger): " + strings.TrimSpace(word)
 	}
-	if found := dayGenderWord(s, lang); found != "" {
+	if found := dayGenderWord(s, lang, in.Gender); found != "" {
 		return "shows the reader's gender: " + found
 	}
 	if minus := dayMinus.FindString(s); minus != "" {
@@ -501,17 +502,25 @@ func lineProblem(in dayfacts.Input, s, lang string, told bool) string {
 	return ""
 }
 
-func dayGenderWord(s, lang string) string {
+// dayGenderWord finds a word that shows a gender the reader has not chosen.
+func dayGenderWord(s, lang, gender string) string {
 	if re := conclusionGender[lang]; re != nil {
 		for _, found := range re.FindAllStringSubmatch(conclusionBody.ReplaceAllString(s, ""), -1) {
 			if len(found) > 1 && slices.Contains(conclusionNotVerbs, strings.ToLower(found[1])) {
+				continue
+			}
+			if health.ReaderGenderAgrees(found[0], gender) {
 				continue
 			}
 			return strings.TrimSpace(found[0])
 		}
 	}
 	if re := dayGender[lang]; re != nil {
-		return strings.TrimSpace(re.FindString(s))
+		for _, found := range re.FindAllString(s, -1) {
+			if !health.ReaderGenderAgrees(found, gender) {
+				return strings.TrimSpace(found)
+			}
+		}
 	}
 	return ""
 }

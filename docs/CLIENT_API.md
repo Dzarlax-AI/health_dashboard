@@ -48,6 +48,10 @@ to English. The iOS app intentionally has two localization layers:
 - native chrome follows the iOS app locale;
 - health content follows the server `report_lang` returned by `/api/settings`
   and is forwarded as the `lang` query parameter.
+- `reader_gender` of `/api/settings` (`masculine`, `feminine` or empty) is the
+  grammatical gender of the AI texts in Russian and Serbian. Without it they avoid
+  showing one. `POST /api/settings` accepts the same values; the texts of today are
+  written anew after a change.
 
 ## Common reads
 

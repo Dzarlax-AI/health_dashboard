@@ -21,16 +21,19 @@ type NotificationSettingsResponse struct {
 	SleepSources         []string `json:"sleep_sources"`
 	ReportLang           string   `json:"report_lang"`
 	Timezone             string   `json:"timezone"`
-	MorningWeekday       int      `json:"report_morning_weekday"`
-	MorningWeekend       int      `json:"report_morning_weekend"`
-	EveningWeekday       int      `json:"report_evening_weekday"`
-	EveningWeekend       int      `json:"report_evening_weekend"`
-	DaytimeEnabled       bool     `json:"report_daytime_enabled"`
-	DaytimeStartHour     int      `json:"report_daytime_start_hour"`
-	DaytimeEndHour       int      `json:"report_daytime_end_hour"`
-	Username             string   `json:"username,omitempty"`
-	Tenant               string   `json:"tenant,omitempty"`
-	IsAdmin              *bool    `json:"is_admin,omitempty"`
+	// ReaderGender is the grammatical gender of the texts: masculine, feminine, or
+	// absent when they avoid showing one.
+	ReaderGender     string `json:"reader_gender,omitempty" jsonschema:"enum=masculine,enum=feminine"`
+	MorningWeekday   int    `json:"report_morning_weekday"`
+	MorningWeekend   int    `json:"report_morning_weekend"`
+	EveningWeekday   int    `json:"report_evening_weekday"`
+	EveningWeekend   int    `json:"report_evening_weekend"`
+	DaytimeEnabled   bool   `json:"report_daytime_enabled"`
+	DaytimeStartHour int    `json:"report_daytime_start_hour"`
+	DaytimeEndHour   int    `json:"report_daytime_end_hour"`
+	Username         string `json:"username,omitempty"`
+	Tenant           string `json:"tenant,omitempty"`
+	IsAdmin          *bool  `json:"is_admin,omitempty"`
 	// DeviceID is the id of the device key that made the request, absent for
 	// a shared key or a browser. A phone registers for push under this id.
 	DeviceID string `json:"device_id,omitempty" jsonschema:"format=uuid"`

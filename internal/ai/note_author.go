@@ -110,7 +110,7 @@ func notePrompt(subject, lang string) (string, bool) {
 	}
 	language, gender := "English", ""
 	if lang == "sr" {
-		language, gender = "Serbian, Latin script, ekavian", `: no past tense or adjectives about the reader that show gender, such as "spavao si" or "umorna"`
+		language, gender = "Serbian, Latin script, ekavian", serbianNoGender
 	}
 	return strings.NewReplacer("{limit}", "550", "{subject}", text, "{language}", language, "{gender}", gender).Replace(prompt), ok
 }
@@ -132,6 +132,7 @@ type NoteResult struct {
 func WriteNote(ctx context.Context, p Provider, c ProviderConfig, in dayfacts.Input, subject, lang string) (NoteResult, error) {
 	var out NoteResult
 	prompt, ok := notePrompt(subject, lang)
+	prompt = addressed(prompt, lang, in.Gender)
 	if !ok {
 		return out, errors.New("note author: unsupported subject or language")
 	}

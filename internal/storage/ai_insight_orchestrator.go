@@ -27,6 +27,23 @@ func (cfg AIConfig) useLetter(lang string) bool {
 	return (cfg.lab != nil && lang == "ru") || cfg.LetterEnabled && lang == "ru" && cfg.ReviewProvider == ""
 }
 
+// readerGender is the gender a text of this language shows. English shows none, so a
+// choice there changes no text and asks for none anew.
+func readerGender(cfg AIConfig, lang string) string {
+	if lang == "ru" || lang == "sr" {
+		return cfg.ReaderGender
+	}
+	return ""
+}
+
+// genderKey is empty without a choice, so the stored texts keep their keys.
+func genderKey(cfg AIConfig, lang string) string {
+	if g := readerGender(cfg, lang); g != "" {
+		return "|reader=" + g
+	}
+	return ""
+}
+
 // AIInsightGenerationFingerprint has a new contract identity. Historical B1
 // approvals and cached explanatory prose can never authorize/render this mode.
 func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
@@ -37,7 +54,7 @@ func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 				history = append(history, rule.Days)
 			}
 		}
-		return labDigest([]any{"insight-lab-v1", history, cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang, cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.NotePromptRevision, ai.AIInsightReviewFingerprint()})
+		return labDigest([]any{"insight-lab-v1", history, cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang + genderKey(cfg, lang), cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.NotePromptRevision, ai.AIInsightReviewFingerprint()})
 	}
 	if !cfg.Enabled() {
 		return "disabled|ai-second-opinion|" + lang
@@ -60,7 +77,7 @@ func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 	return ai.HashForGeneration(review, ai.GenerationFingerprint{
 		Provider: cfg.Provider, Model: resolved.Model, ReasoningEffort: resolved.ReasoningEffort,
 		MaxOutputTokens: resolved.MaxOutputTokens,
-		PromptRevision:  ai.AIInsightPromptRevision + "|" + ai.NotePromptRevision + "|" + ai.AIInsightReviewFingerprint() + "|" + lang,
+		PromptRevision:  ai.AIInsightPromptRevision + "|" + ai.NotePromptRevision + "|" + ai.AIInsightReviewFingerprint() + "|" + lang + genderKey(cfg, lang),
 	})
 }
 

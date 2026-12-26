@@ -317,11 +317,11 @@ func TestAIInsightRejectsUnexpectedScriptInSerbian(t *testing.T) {
 func TestAIInsightPulseUnitsAreNotGenderAlternatives(t *testing.T) {
 	for _, locale := range []string{"ru", "sr"} {
 		unit := localizedNarrativeUnit(locale, "bpm")
-		if err := validateAIInsightReaderCopy("72 "+unit+".", locale); err != nil {
+		if err := validateAIInsightReaderCopy("72 "+unit+".", locale, ""); err != nil {
 			t.Errorf("%s: %v", locale, err)
 		}
 		for _, s := range []string{"72 " + unit + " готов/готова", "72 " + unit + " spavao/la", "72 " + unit + "abc"} {
-			if validateAIInsightReaderCopy(s, locale) == nil {
+			if validateAIInsightReaderCopy(s, locale, "") == nil {
 				t.Errorf("unexpected shorthand accepted: %s", s)
 			}
 		}
@@ -676,11 +676,11 @@ func TestOverviewSyncOrderAndCorrections(t *testing.T) {
 
 func TestReaderCopyRejectsSourceLetters(t *testing.T) {
 	for _, s := range []string{"Утром выше обычного (A, B).", "Запас сил уменьшился (A)."} {
-		if validateAIInsightReaderCopy(s, "ru") == nil {
+		if validateAIInsightReaderCopy(s, "ru", "") == nil {
 			t.Fatal(s)
 		}
 	}
-	if err := validateAIInsightReaderCopy("Утром выше обычного.", "ru"); err != nil {
+	if err := validateAIInsightReaderCopy("Утром выше обычного.", "ru", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -789,6 +789,24 @@ func TestPartialEvidenceRequiresCitedDomain(t *testing.T) {
 		b, err := json.Marshal(got)
 		if err != nil || strings.Contains(string(b), "partial_evidence") != want {
 			t.Fatal(string(b), err)
+		}
+	}
+}
+
+func TestReaderGenderIsTheChosenOne(t *testing.T) {
+	for _, c := range []struct{ locale, text, gender string }{
+		{"ru", "Ты хорошо спал этой ночью.", ReaderGenderMasculine},
+		{"ru", "Ты хорошо спала этой ночью.", ReaderGenderFeminine},
+		{"ru", "Ты сегодня устала.", ReaderGenderFeminine},
+		{"sr", "Noćas si dobro spavao.", ReaderGenderMasculine},
+		{"sr", "Spavala si 6 sati.", ReaderGenderFeminine},
+		{"sr", "Danas si umoran.", ReaderGenderMasculine},
+	} {
+		for _, gender := range []string{"", ReaderGenderMasculine, ReaderGenderFeminine} {
+			err := validateAIInsightReaderCopy(c.text, c.locale, gender)
+			if (err == nil) != (gender == c.gender) {
+				t.Errorf("%q for %q: %v", c.text, gender, err)
+			}
 		}
 	}
 }

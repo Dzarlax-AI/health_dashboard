@@ -136,6 +136,8 @@ type AIInsightSlotResponse struct {
 	// Values are the ready values a note was given beside those of its facts, such
 	// as earlier nights or workouts. The server writes them, never a model.
 	Values []string `json:"values,omitempty"`
+	// ReaderGender is the gender the text was written for, also set by the server.
+	ReaderGender string `json:"reader_gender,omitempty"`
 }
 
 // AIInsightValidationError exposes a stable, content-free reason for offline
@@ -599,7 +601,7 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 	// synthetic sentence spanning the text/action boundary.
 	for _, field := range []string{text, action} {
 		if field != "" {
-			if err := validateAIInsightLocale(field, input.Locale); err != nil {
+			if err := validateAIInsightLocale(field, input.Locale, candidate.ReaderGender); err != nil {
 				return nil, err
 			}
 			if aiInsightPartialSleepClaimsCompletion(input, field) {
@@ -700,7 +702,7 @@ var partialSleepAffirmativeCompletionPattern = regexp.MustCompile(`(?i)(?:^|[.!?
 	`|(?:prošla|ova|ta)\s+noć\s+je\s+(?:bila\s+)?(?:cela|završena)(?:\s+noć)?` +
 	`)`)
 
-func validateAIInsightLocale(text, locale string) error {
+func validateAIInsightLocale(text, locale, gender string) error {
 	if err := validateDailyInsightNarrativeLocale(text, locale); err != nil {
 		return &AIInsightValidationError{Code: "wrong_script", Err: err}
 	}
@@ -719,7 +721,7 @@ func validateAIInsightLocale(text, locale string) error {
 		}
 		return aiInsightValidationError("wrong_script", "AI insight contains a letter outside the requested writing system")
 	}
-	if err := validateAIInsightReaderCopy(text, normalizeDailyInsightLocale(locale)); err != nil {
+	if err := validateAIInsightReaderCopy(text, normalizeDailyInsightLocale(locale), gender); err != nil {
 		return err
 	}
 	return nil
@@ -759,7 +761,12 @@ var (
 // handles implicit subjects and novel forms. Do not grow these word lists.
 var editorialCitation = regexp.MustCompile(`\(\s*[A-Z]{1,2}(?:\s*[,;]\s*[A-Z]{1,2})*\s*\)`)
 
-func validateAIInsightReaderCopy(text, locale string) error {
+func validateAIInsightReaderCopy(text, locale, gender string) error {
+	shows := func(patterns ...*regexp.Regexp) bool {
+		return slices.ContainsFunc(patterns, func(re *regexp.Regexp) bool {
+			return slices.ContainsFunc(re.FindAllString(text, -1), func(found string) bool { return !ReaderGenderAgrees(found, gender) })
+		})
+	}
 	if locale == "ru" && editorialCitation.MatchString(text) {
 		return aiInsightValidationError("editorial_citation", "source letters belong only in fact_ids")
 	}
@@ -788,10 +795,10 @@ func validateAIInsightReaderCopy(text, locale string) error {
 			return aiInsightValidationError("formal_address", "AI insight uses formal address instead of informal singular")
 		}
 	}
-	if (locale == "ru" && (aiInsightRussianPastAddress.MatchString(text) || aiInsightRussianSecondPersonGenderedState.MatchString(text) || aiInsightRussianInvertedSecondPersonGenderedState.MatchString(text) || aiInsightRussianReadyGenderAlternative.MatchString(text))) || (locale == "sr" && aiInsightSerbianPastAddress.MatchString(text)) {
+	if (locale == "ru" && (shows(aiInsightRussianPastAddress, aiInsightRussianSecondPersonGenderedState, aiInsightRussianInvertedSecondPersonGenderedState) || aiInsightRussianReadyGenderAlternative.MatchString(text))) || (locale == "sr" && shows(aiInsightSerbianPastAddress)) {
 		return aiInsightValidationError("gender_assumption", "AI insight assumes the reader's grammatical gender")
 	}
-	if locale == "sr" && (aiInsightSerbianFirstPersonPast.MatchString(text) || aiInsightSerbianFirstPersonConditional.MatchString(text) || aiInsightSerbianSecondPersonGenderedState.MatchString(text)) {
+	if locale == "sr" && (aiInsightSerbianFirstPersonPast.MatchString(text) || aiInsightSerbianFirstPersonConditional.MatchString(text) || shows(aiInsightSerbianSecondPersonGenderedState)) {
 		return aiInsightValidationError("gender_assumption", "AI insight assumes Serbian grammatical gender")
 	}
 	return nil
