@@ -18,6 +18,8 @@ const (
 )
 
 var (
+	// notePerMinute is the unit of the pulse in words, not a length.
+	notePerMinute = regexp.MustCompile(`(?i)(ударов|удара|удар|otkucaja|otkucaj|beats)\s+(?:в минуту|u minuti|u minutu|per minute|a minute)`)
 	noteDigits = regexp.MustCompile(`\d+`)
 	// noteRange joins the two ends of a range, which share the unit of the second.
 	noteRange = regexp.MustCompile(`(?i)^\s*(?:[-–—]|до|to|do)\s*$`)
@@ -45,6 +47,7 @@ func measureWords(energy, peak, mean, pulse, distance, pace, speed, duration str
 		{[]string{dayfacts.MeasurePace}, re(pace)},
 		{[]string{dayfacts.MeasureSpeed}, re(speed)},
 		{[]string{dayfacts.MeasureDuration}, re(duration)},
+		{[]string{dayfacts.MeasureEnergy, dayfacts.MeasureDuration}, re(`took`)}, // kilocalories or minutes
 	}
 }
 
@@ -52,7 +55,7 @@ var noteMeasureWords = map[string][]measureWord{
 	"ru": measureWords(`ккал|калори*|энерги*|расход*|сожг*|сгор*|ушло|забрал[аои]?`,
 		`пик*|максим*|выше всего|сам(?:ый|ого|ым) высок*|доход*|дош[её]л|добира*|добрал*|забрал(?:ся|ась|ось)|забирал(?:ся|ась)|подн[ия]*|подскоч*|верхн*`,
 		`средн*`, `пульс*|удар*`, `километр*|дистанц*|расстояни*|прошл[оаи]сь|путь`, `темп*`, `скорост*`, `минут*|длил*|продолж*|дольше|длинн*|короче|коротк*|по времени`),
-	"en": measureWords(`kcal|calori*|energy|took|burn*`,
+	"en": measureWords(`kcal|calori*|energy|burn*`,
 		`peak*|maxim*|highest|topped|reach*|climb*|rose|up to|high of|hit`,
 		`mean|average*|averaging`, `pulse|heart rate|beats?|bpm`, `kilomet*|distance|far|farther`, `pace`, `speed`, `minutes?|lasted|long|longer|longest|short*|duration`),
 	"sr": measureWords(`kcal|kalorij*|energij*|potroš*|odne*|otišlo|uze*`,
@@ -88,6 +91,8 @@ func measureProblem(in dayfacts.Input, text, lang string) string {
 	}
 	counts := in.StoryCounts()
 	used := map[string]bool{}
+	text = notePerMinute.ReplaceAllString(text, "$1")
+	var told []string // the measure of the sentence before
 	for _, sentence := range daySentenceEnd.Split(text, -1) {
 		s, numbers := dayfacts.NumbersAt(sentence, lang)
 		var current []string
@@ -130,6 +135,9 @@ func measureProblem(in dayfacts.Input, text, lang string) string {
 				current = firstMeasure(s[n.End:until], lang)
 			}
 			if current == nil {
+				current = told
+			}
+			if current == nil {
 				return "say what the number is: " + n.Value
 			}
 			id, problem := measureHolds(in, current, n.Number, before, s[:n.Start], clauseAfter(s, n.End), lang)
@@ -137,7 +145,7 @@ func measureProblem(in dayfacts.Input, text, lang string) string {
 				return problem
 			}
 			used[id] = true
-			end = n.End
+			end, told = n.End, current
 		}
 	}
 	limit := noteMeasures

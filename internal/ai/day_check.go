@@ -731,14 +731,15 @@ func trainingProblem(in dayfacts.Input, s, lang string, told bool) string {
 			return "suggests moving beside the restricted action: " + found
 		}
 	}
-	if !in.Decision.TrainingAllowed {
+	finished := len(in.Measures) > 0 // the note of a workout speaks of its sport; orders stay banned
+	if !in.Decision.TrainingAllowed && !finished {
 		if found := sportOffered(in, s, lang, told); found != "" {
 			return "no training or sport today unless it is put off, or finished and in workouts (\"after tennis\"): " + found
 		}
 	}
 	for _, sentence := range daySentenceEnd.Split(s, -1) {
 		found := conclusionOrder(sentence, lang)
-		if found == "" && in.Decision.TrainingAllowed {
+		if found == "" && in.Decision.TrainingAllowed && !finished {
 			found = sportOffered(in, sentence, lang, told)
 		}
 		if found == "" {

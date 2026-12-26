@@ -120,20 +120,20 @@ var noteRules = map[string]noteRule{
 var workoutRules = map[string]noteRule{
 	"ru": {
 		" Числа самой тренировки человек видит рядом, но не видит, много это или мало. Это и расскажи.",
-		"Длина зависит от материала. Если есть о чём рассказать, напиши три-четыре предложения: чем эта тренировка выделяется, сколько длилась и сколько забрала рядом с прошлыми, как шёл пульс.",
+		"Длина зависит от материала. Главное в заметке — понятный вывод: какой эта тренировка вышла рядом с прошлыми. Его даёт takeaway. Сначала одно-три предложения о том, на чём он держится: чем тренировка выделяется, с нужными числами. Последним предложением скажи сам вывод своими простыми словами, без чисел, не меняя смысла, не усиливая и без совета. Читатель должен понять, что эти числа значат. Если takeaway нет, своего вывода не придумывай.",
 		"500", `- Числа бери только из measures и переписывай как есть: this — эта тренировка, last_time — прошлая такая же, range_before — от и до за последние такие же, stands — где эта рядом с ними. Не округляй, не считай разницу и проценты, минуты не переводи в часы.
 - Единицу пиши так, как её говорят: «71 минута», «ушло 610 ккал», «пульс поднимался до 178», «6:10 на километр», а не «71 мин», «178 уд/мин», «мин/км». Слово «ккал» стоит только при числе.
-- Число нужно, только если оно что-то объясняет: «ушло 610 ккал, раньше было 460–570», «средний пульс 138, в прошлый раз 139». Скажи о двух-четырёх measures, самых заметных, о прогулке — не больше двух. Одно measure не упоминай дважды. То, что почти как обычно, пропусти или скажи одним словом.
+- Число нужно, только если оно что-то объясняет: «ушло 610 ккал, раньше было 460–570», «средний пульс 138, в прошлый раз 139». Бери в первую очередь те, на которых держится takeaway, всего две-три measures, о прогулке — не больше двух. Одно measure не упоминай дважды. То, что почти как обычно, пропусти или скажи одним словом.
 - Рядом с числом всегда ясно, о чём оно: о минутах, ккал, среднем пульсе или самом высоком. Прошлое число отмечай словами «раньше», «в прошлый раз», «обычно». Если тренировка и длиннее, и забрала больше, свяжи это в одной фразе своими словами.
 - Сравнивай с range_before: он показывает обычное. last_time бери, когда важна именно прошлая тренировка, и не в каждом предложении. Не строй предложения одно за другим по образцу «столько-то, а в прошлый раз столько-то». Дат не называй.
 - Без перечня через запятую: это рассказ, а не сводка. Считать недели словами можно, если это есть в story.`,
 	},
 	"en": {
 		" The reader sees the numbers of the workout itself nearby, but not whether they are much or little. Tell that.",
-		"The length follows the material. If there is something to tell, write three or four sentences: what makes this workout stand out, how long it was and what it took beside the earlier ones, how the pulse went.",
+		"The length follows the material. The point of the note is a clear conclusion: what this workout was like beside the earlier ones. takeaway gives it. First one to three sentences on what it rests on: what makes the workout stand out, with the numbers that matter. In the last sentence say the conclusion itself in your own plain words, without numbers, with the same meaning, no stronger and without advice. The reader should understand what the numbers mean. Without takeaway make no conclusion of your own.",
 		"500", `- Take numbers only from measures and copy them as they are: this is this workout, last_time the previous one of the kind, range_before from and to over the latest ones, stands where this one is beside them. Do not round, do not compute differences or percentages, do not turn minutes into hours.
 - Write a unit the way people say it: "71 minutes", "it took 610 kcal", "the pulse rose to 178", "6:10 per kilometre", not "71 min", "178 bpm", "min/km".
-- A number belongs there only when it explains something: "it took 610 kcal, earlier ones took 460–570", "the mean pulse was 138, last time 139". Speak of two to four measures, the most noticeable; no more than two for a walk. Do not mention a measure twice. Leave out what is about as usual or say it in a word.
+- A number belongs there only when it explains something: "it took 610 kcal, earlier ones took 460–570", "the mean pulse was 138, last time 139". Take first those the takeaway rests on, two or three measures in all; no more than two for a walk. Do not mention a measure twice. Leave out what is about as usual or say it in a word.
 - It is always clear what a number is: minutes, kcal, the mean pulse or the highest one. Mark an earlier number with "earlier", "last time" or "usually". When the workout was longer and took more, tie the two together in one phrase of your own.
 - Compare with range_before: it shows what is usual. Take last_time when the previous workout itself matters, and not in every sentence. Do not build sentence after sentence on the pattern "so much, last time so much". Name no dates.
 - No list of values: this is a story, not a summary. Counting weeks in words is fine when story does.`,
@@ -194,11 +194,12 @@ func WriteNote(ctx context.Context, p Provider, c ProviderConfig, in dayfacts.In
 			Finished bool                   `json:"day_finished"`
 			Facts    []dayfacts.Item        `json:"facts,omitempty"`
 			Story    []string               `json:"story,omitempty"`
+			Takeaway string                 `json:"takeaway,omitempty"`
 			Workouts []dayfacts.WorkoutItem `json:"workouts,omitempty"`
 			Measures []dayfacts.Measure     `json:"measures,omitempty"`
 			Said     []string               `json:"said,omitempty"`
 			Fix      string                 `json:"fix,omitempty"`
-		}{in.Part, in.DayFinished, in.Items(), in.Story, in.Workouts, in.Measures, in.Said, fix})
+		}{in.Part, in.DayFinished, in.Items(), in.Story, in.Takeaway, in.Workouts, in.Measures, in.Said, fix})
 		if err != nil {
 			return out, err
 		}
@@ -250,10 +251,13 @@ func NoteProblem(in dayfacts.Input, text, lang string) string {
 		if p := measureProblem(in, text, lang); p != "" {
 			return p
 		}
+		if p := takeawayProblem(in, text, lang); p != "" {
+			return p
+		}
 	} else if n := dayfacts.Numbers(text, lang); len(n) > 0 {
 		return "no numbers in a note: " + n[0].Value
 	}
-	if p := lineProblem(in, text, lang, true); p != "" {
+	if p := lineProblem(in, noteItself.ReplaceAllString(text, "$1"), lang, true); p != "" {
 		return p
 	}
 	if p := voiceProblem(DayCard{Text: noteDigits.ReplaceAllString(text, "")}, lang); p != "" {

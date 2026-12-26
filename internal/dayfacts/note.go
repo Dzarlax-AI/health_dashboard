@@ -322,7 +322,8 @@ func BuildSession(date string, s Workout, past []PastSession, shape *PulseShape,
 		}
 	}
 	measures := l.measures(s, past, lang)
-	return Input{Story: story, Measures: measures, Walk: s.Name == "Walking", Workouts: []WorkoutItem{{Name: label, Duration: whole(s.Minutes) + " " + l.minute}}}, true
+	takeaway, load := sessionTakeaway(measures, lang)
+	return Input{Story: story, Takeaway: takeaway, Load: load, Measures: measures, Walk: s.Name == "Walking", Workouts: []WorkoutItem{{Name: label, Duration: whole(s.Minutes) + " " + l.minute}}}, true
 }
 
 func nightBefore(nights map[int]float64, w noteWords) string {

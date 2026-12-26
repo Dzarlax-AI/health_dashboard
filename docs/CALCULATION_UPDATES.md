@@ -1481,6 +1481,12 @@ sleep, recovery and energy keep their rule of no numbers.
   one stands. Duration, energy and mean pulse for every kind, the highest pulse
   except for calm kinds, distance only for kinds that aim at one, pace on foot and
   speed on a bicycle. A range needs three earlier values.
+- Every note ends with a conclusion, and the server draws it (`sessionTakeaway`):
+  length, mean pulse and pace beside the usual ones, or beside the previous workout
+  while there are fewer than three, say whether it was a bigger load, more intense,
+  calmer, easier at the same pace or the same as ever. The mean pulse stands for
+  intensity. Without a value to compare there is no conclusion. `takeawayProblem`
+  requires it in the last sentence, in words, and rejects the opposite direction.
 - The model copies, it computes nothing. `measureProblem`
   (`internal/ai/note_measures.go`) rejects a number that was not given, one told of
   another measure, an earlier value told as this one, minutes turned into hours,

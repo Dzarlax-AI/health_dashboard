@@ -38,6 +38,8 @@ type Input struct {
 	// may hold numbers.
 	Measures []Measure `json:"measures,omitempty"`
 	Walk     bool      `json:"-"` // a walk has less to tell
+	// Load is the direction of the takeaway of a workout: 1 harder, -1 easier.
+	Load int `json:"-"`
 	// Said are the cards of the last days, so that the writer does not repeat them.
 	Said []string `json:"said,omitempty"`
 

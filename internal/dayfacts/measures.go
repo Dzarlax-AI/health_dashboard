@@ -30,6 +30,10 @@ type Measure struct {
 	Stands string `json:"stands,omitempty"`
 
 	ends []string // of the range, each with its unit
+	// side is where the value stands beside the usual one, or beside the last one
+	// while there is no usual one: -1, 0 (near it) or 1.
+	side     int
+	compared bool
 }
 
 // Past lists the values of the earlier sessions.
@@ -133,6 +137,12 @@ func (l *languageWords) measures(s Workout, past []PastSession, lang string) []M
 		}
 		text := func(v float64) string { n, u := show(v); return n + u }
 		m := Measure{ID: id, This: text(*now)}
+		beside := func(v float64) {
+			m.compared = true
+			if d := *now - v; math.Abs(d) > near(v) {
+				m.side = int(math.Copysign(1, d))
+			}
+		}
 		var had []float64
 		for _, p := range past {
 			if v := of(p); v != nil && *v > 0 {
@@ -142,6 +152,7 @@ func (l *languageWords) measures(s Workout, past []PastSession, lang string) []M
 		if len(past) > 0 {
 			if v := of(past[0]); v != nil && *v > 0 {
 				m.Last = text(*v)
+				beside(*v)
 			}
 		}
 		if len(had) >= 3 {
@@ -156,6 +167,8 @@ func (l *languageWords) measures(s Workout, past []PastSession, lang string) []M
 				m.Before = to + u
 			}
 			w, usual := stands[lang], sum/float64(len(had))
+			m.side = 0
+			beside(usual)
 			more, less, most, least := w.more, w.less, w.most, w.least
 			if id == MeasurePace { // fewer minutes for a kilometre are faster
 				more, less, most, least = w.slower, w.faster, w.slowest, w.fastest

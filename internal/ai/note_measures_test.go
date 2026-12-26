@@ -52,8 +52,11 @@ func TestNumbersOfAWorkoutNote(t *testing.T) {
 		{"en", "It took 540 kcal.", false},
 		{"sr", "Trajalo je 71 minut, ranije od 57 do 66. Otišlo je 610 kcal, ranije 460–570.", true},
 		{"sr", "Prosečan puls je bio 178.", false},
+		{"sr", "Prosečan puls bio je 138 otkucaja u minutu, a prošli put 139.", true},
+		{"ru", "Средний пульс был 138 ударов в минуту, в прошлый раз 139.", true},
+		{"ru", "Средний пульс вышел почти прежним, 138. Раньше бывало от 132 до 142.", true},
 	} {
-		if p := NoteProblem(match(t, c.lang), c.text, c.lang); (p == "") != c.good {
+		if p := measureProblem(match(t, c.lang), c.text, c.lang); (p == "") != c.good {
 			t.Errorf("%s %q: %q", c.lang, c.text, p)
 		}
 	}
@@ -62,7 +65,7 @@ func TestNumbersOfAWorkoutNote(t *testing.T) {
 func TestWalkKeepsFewNumbers(t *testing.T) {
 	in := match(t, "ru")
 	in.Walk = true
-	if p := NoteProblem(in, "Вышла 71 минута, ушло 610 ккал, средний пульс 138.", "ru"); p == "" {
+	if p := measureProblem(in, "Вышла 71 минута, ушло 610 ккал, средний пульс 138.", "ru"); p == "" {
 		t.Fatal("three measures for a walk")
 	}
 }
