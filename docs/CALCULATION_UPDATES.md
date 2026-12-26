@@ -1470,6 +1470,35 @@ formula, the insight formula and the schema contract do not change; the inputs d
   last 14 days, so the readings may arrive later. Older workouts are not touched.
 - Contract 49: redeploy the tenant dbt workers with the release.
 
+## Free notes of a night, a recovery and a workout (2026-12-26)
+
+No schema contract, grid rule or calculation changes. These three notes are written
+anew (`note-author-v5`, `workout-note-v2`); the note of the energy keeps its rules
+and holds no numbers. The morning report shows the same texts.
+
+- The rule of these notes is a clear conclusion. The writer sees the whole picture:
+  the values beside the usual ones and the mean of 7 days, the lengths of up to seven
+  latest nights, yesterday's day, the sports of the last two days and an answer of
+  the person that speaks against the night.
+- The server draws the conclusion (`internal/dayfacts/night_takeaway.go`). Rest is
+  judged by the length and the pulse in sleep together: a single short night with an
+  ordinary pulse proves nothing, a run of them does; pulse and variability that
+  disagree give no conclusion. A night counts as short or long from 45 minutes, the
+  pulse as different from 3 beats, the variability from 10 %. A night that is not
+  over is not judged by its length. The writer may say it in its own words and
+  anywhere in the text.
+- A likely cause may be named, and numbers support the conclusion.
+- The language is plain and neutral: short sentences with sleep, the pulse or the
+  workout as the subject, no imitation of small talk.
+- The checks (`internal/ai/note_free.go`) guard the truth: numbers that were given
+  and belong to their measure, the direction of every comparison and of the
+  conclusion, periods, illness and danger, advice, the gender of the reader. They no
+  longer look for words of a report, words of a cause or a conclusion in the last
+  sentence. A walk may tell of three measures.
+- The stored answer keeps the values it was given (`values` of
+  `AIInsightSlotResponse`, written by the server), so every reader accepts them.
+- The note is written anew when a value it can show changes.
+
 ## Numbers in a workout note (2026-12-26)
 
 No schema contract, grid rule or calculation changes. The notes of recent workouts

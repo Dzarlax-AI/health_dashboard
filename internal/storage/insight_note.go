@@ -38,21 +38,22 @@ func (s *DB) writeSectionNote(ctx context.Context, cfg AIConfig, input health.AI
 		note.Lab = labState(input, s.dailyInsightNow())
 		note.Lab.Event = cfg.labEvent
 	}
-	text, err := s.noteText(ctx, cfg, input.Date, input.Locale, input.Slot)
+	text, values, err := s.noteText(ctx, cfg, input.Date, input.Locale, input.Slot)
 	if err != nil {
 		return note, err
 	}
+	note.Values = values
 	return sectionNote(note, input, text), nil
 }
 
 // noteText returns the note of a section, written once for its meaning: the slot of
 // the app and the morning report share it, and a sync that changes only numbers
 // does not ask again. An empty note is an answer too.
-func (s *DB) noteText(ctx context.Context, cfg AIConfig, date, lang, slot string) (string, error) {
+func (s *DB) noteText(ctx context.Context, cfg AIConfig, date, lang, slot string) (string, []string, error) {
 	cfg = cfg.ForInsight(slot, lang)
 	provider, active, err := ResolveInsightProviders(cfg)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	lock, _ := s.noteLocks.LoadOrStore(date+"|"+lang+"|"+slot, &sync.Mutex{})
 	mu := lock.(*sync.Mutex)
@@ -60,17 +61,17 @@ func (s *DB) noteText(ctx context.Context, cfg AIConfig, date, lang, slot string
 	defer mu.Unlock()
 	m, err := s.DayFacts(ctx, s.dailyInsightNow())
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	in, ok := dayfacts.BuildNote(m, lang, slot, workoutNames(lang))
 	if !ok {
-		return "", nil
+		return "", nil, nil
 	}
 	block, key := noteBlock+slot, labDigest([]string{AIInsightGenerationFingerprint(cfg, lang), in.Meaning()})
 	var text string
 	err = s.pool.QueryRow(ctx, `select text from ai_briefing_blocks where date=$1 and lang=$2 and block=$3 and inputs_hash=$4`, date, lang, block, key).Scan(&text)
 	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-		return text, err
+		return text, in.NoteValues(), err
 	}
 	rows, err := s.pool.Query(ctx, `select text from ai_briefing_blocks where lang=$1 and block=$2 and date<$3 and date>=$4 and text<>''
 		order by date desc limit $5`, lang, block, date, subtractDays(date, noteRepeatDays), noteMemory)
@@ -78,16 +79,16 @@ func (s *DB) noteText(ctx context.Context, cfg AIConfig, date, lang, slot string
 		in.Said, err = pgx.CollectRows(rows, pgx.RowTo[string])
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	written, err := ai.WriteNote(ctx, provider, active, in, slot, lang)
 	if err != nil && !errors.Is(err, ai.ErrNoteNotWritten) {
-		return "", err
+		return "", nil, err
 	}
 	// A rejected note is final for this material: the server's text stays.
 	_, err = s.pool.Exec(ctx, `insert into ai_briefing_blocks (date, lang, block, text, inputs_hash, created_at) values ($1,$2,$3,$4,$5,now())
 		on conflict (date, lang, block) do update set text=excluded.text, inputs_hash=excluded.inputs_hash, created_at=now()`, date, lang, block, written.Text, key)
-	return written.Text, err
+	return written.Text, in.NoteValues(), err
 }
 
 // writeMorningBlocks makes the blocks of the morning report. A block left empty has
@@ -95,7 +96,7 @@ func (s *DB) noteText(ctx context.Context, cfg AIConfig, date, lang, slot string
 func (s *DB) writeMorningBlocks(ctx context.Context, cfg AIConfig, evidence health.MorningInsightEvidence, date, lang string) (map[string]string, error) {
 	blocks := ai.ServerBlocks(evidence)
 	for _, b := range [][2]string{{ai.BlockSleep, "sleep"}, {ai.BlockRecovery, "recovery"}} {
-		text, err := s.noteText(ctx, cfg, date, lang, b[1])
+		text, _, err := s.noteText(ctx, cfg, date, lang, b[1])
 		if err != nil {
 			return nil, err
 		}

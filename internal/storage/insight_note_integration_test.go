@@ -60,7 +60,7 @@ func TestSectionNoteLifecycle(t *testing.T) {
 	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "test", Model: "m"}}}
 	var calls atomic.Int32
 	var payload, answer atomic.Value
-	answer.Store("There has been no night this short for weeks.")
+	answer.Store("At 4 h 30 min, there has been no night this short for weeks.")
 	setTestNarrativeSlotGenerate(t, func(_ context.Context, _ ai.ProviderConfig, r ai.GenerationRequest) (ai.GenerationResult, error) {
 		if !isNote(r) {
 			return ai.GenerationResult{Text: `{}`}, nil
@@ -120,7 +120,7 @@ func TestSectionNoteLifecycle(t *testing.T) {
 		t.Fatalf("notes among the blocks of the report: %v %v", stored, err)
 	}
 	// Another model writes anew; an answer that breaks the rules leaves no note.
-	answer.Store("You slept 4 h 30 min.")
+	answer.Store("You slept 9 h 30 min.")
 	other := cfg.Clone()
 	other.SetSettingsFor(testNarrativeSlotProviderID, AIProviderSettings{APIKey: "test", Model: "other"})
 	if got := refresh(other, sleepSnapshot("Sleep is observed")); got != "" || calls.Load() != 4 {

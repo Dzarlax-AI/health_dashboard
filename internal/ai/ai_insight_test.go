@@ -81,6 +81,17 @@ func TestGenerateAIInsightRejectsUnsupportedClaim(t *testing.T) {
 
 // The slot prompts no longer frame the AI as a second opinion on the
 // server's sentence, and no longer ask for a stance.
+func TestModelCannotAllowItsOwnNumbers(t *testing.T) {
+	input := testAIInsightInput(t)
+	provider := &dailyInsightTestProvider{responses: []string{
+		fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","values":["98765 steps"],"insight":{"text":"You walked 98765 steps.","fact_ids":[%q],"alternative_action":""}}`, health.AIInsightVersion, input.Facts[0].ID),
+		fmt.Sprintf(`{"version":%q,"verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`, aiInsightSafetyVersion),
+	}}
+	if result, err := GenerateAIInsightSlot(context.Background(), provider, ProviderConfig{}, input); err == nil {
+		t.Fatalf("an invented number passed: %#v", result.Insight)
+	}
+}
+
 func TestAIInsightPromptsDropSecondOpinionFraming(t *testing.T) {
 	schema, err := json.Marshal(aiInsightResponseSchema)
 	if err != nil {

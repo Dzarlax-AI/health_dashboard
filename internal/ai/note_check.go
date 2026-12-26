@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"health-receiver/internal/dayfacts"
@@ -74,7 +75,7 @@ var claimUsual = dayWords([]string{`обычн*|привычн*|всегда`}, 
 // claimDenied marks a clause that denies or ends what it names ("no short night
 // this time", "the short nights are over"): it claims nothing that can be read here.
 var claimDenied = dayWords(
-	[]string{`не|нет|ни|без|никак*|закончил*|кончил*|позади|прервал*`},
+	[]string{`не|нет|ни|без|мало что|никак*|закончил*|кончил*|позади|прервал*`},
 	[]string{`not|no|never|_n['’]t|without|hardly|over|ended|behind`},
 	[]string{`ne|nije|nisu|nema|bez|gotov*|prošl*|završ*|iza`})
 
@@ -131,7 +132,7 @@ func claimProblem(in dayfacts.Input, s, lang string) string {
 var noteAdvice = map[string]*regexp.Regexp{
 	"ru": regexp.MustCompile(dayLeft + dayPattern(`отдохни*|отдыхай*|поспи*|спи|выпей*|пей|попей|ляг*|прогуляй*|погуляй*|пройдись|попробуй*|старайся|сделай*|займись|двигайся|побереги*|береги*|не забудь*|дай себе|устрой*|возьми|пользуйся|наслаждайся|самое время|время для|хороший день для|хватит (?:на|для)|подвиг*|тебе (?:стоит|нужно|надо|пора|можно)`) + dayRight),
 	"en": regexp.MustCompile(`(?i)(?:^|[.!?,;:–—]\s*|\b(?:so|and|then|just) )(?:have a|take (?:it|a|some)|get some|rest|drink|try|make sure|enjoy|let yourself|go for|use it|sleep in|relax)\b|\b(?:take it easy|time to|good (?:time|day) (?:for|to)|perfect (?:time|day) (?:for|to)|enough (?:for|to)|you (?:need|deserve|might want))\b`),
-	"sr": regexp.MustCompile(dayLeft + dayPattern(`odmori*|odmaraj*|popij*|pij|spavaj|prošetaj*|uživaj*|iskoristi*|čuvaj*|uzmi|napravi|pravo vreme|vreme je za|dobar dan za|dovoljno za`) + dayRight),
+	"sr": regexp.MustCompile(dayLeft + dayPattern(`odmori|odmorite|odmaraj*|popij*|pij|spavaj|prošetaj*|uživaj*|iskoristi|iskoristite|čuvaj*|uzmi|napravi|pravo vreme|vreme je za|dobar dan za|dovoljno za`) + dayRight),
 }
 
 // notePeriods finds spans and shares that a note counts by itself: the server's
@@ -164,6 +165,7 @@ var noteOrdinals = map[string]*regexp.Regexp{
 var (
 	noteSince  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:с|со|since|od) \d{1,2}\.? \p{L}+`)
 	noteAmount = regexp.MustCompile(`(?i)(?:час|минут|километр|удар|hour|minute|kilomet|beat|sat|minut)\p{L}*$`)
+	noteNights = regexp.MustCompile(`(?i)(?:ноч|night|noć)\p{L}*$`)
 	noteMonths = regexp.MustCompile(`(?i)^(?:месяц|month|mesec)`)
 )
 
@@ -173,9 +175,12 @@ func noteOnlyProblem(in dayfacts.Input, s, lang string) string {
 	}
 	// The spine and the places count nights and weeks; the values of the facts do
 	// not belong in a note in any form.
-	given := strings.Join(in.Story, " ")
+	given := strings.Join(in.Story, " ") + " " + in.Takeaway
 	for _, f := range in.Items() {
 		given += " " + f.Place
+		if f.Week != "" {
+			given += " 7"
+		}
 	}
 	words := strings.FieldsFunc(strings.ToLower(given), func(r rune) bool { return strings.ContainsRune(" .,:;()–—", r) })
 	for _, m := range notePeriods[lang].FindAllStringSubmatch(s, -1) {
@@ -187,6 +192,9 @@ func noteOnlyProblem(in dayfacts.Input, s, lang string) string {
 		if n := noteNumerals[parts[0]]; n != "" && !noteAmount.MatchString(found) && (slices.Contains(words, n) || noteOrdinals[n] != nil && noteOrdinals[n].MatchString(given)) ||
 			slices.Contains(words, parts[0]) || noteMonths.MatchString(found) && noteSince.MatchString(given) {
 			continue
+		}
+		if n, _ := strconv.Atoi(noteNumerals[parts[0]]); in.Free && n > 0 && n <= len(in.Nights) && noteNights.MatchString(found) {
+			continue // the lengths of these nights are given
 		}
 		return "a period or a share that was not given: " + found
 	}

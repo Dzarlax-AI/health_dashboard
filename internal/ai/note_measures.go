@@ -14,7 +14,7 @@ import (
 
 const (
 	noteMeasures    = 4
-	noteMeasuresOut = 2 // for a walk, of which there are many
+	noteMeasuresOut = 3 // for a walk, of which there are many
 )
 
 var (
@@ -29,7 +29,7 @@ var (
 var noteCounted = regexp.MustCompile(`^[\s-]+\p{L}`)
 
 // noteAmong stands before the count of the earlier sessions.
-var noteAmong = regexp.MustCompile(`(?i)(?:^|\s)(?:из|из последних|из прошлых|среди последних|среди прошлых|за последние|of|of the|of the last|of your last|of the past|od|od poslednjih|od prethodnih)\s+$`)
+var noteAmong = regexp.MustCompile(`(?i)(?:^|\s)(?:из|из последних|из прошлых|среди последних|среди прошлых|за последние|of|of the|of the last|of the previous|of your previous|of your last|of the past|od|od poslednjih|od prethodnih)\s+$`)
 
 type measureWord struct {
 	ids []string
