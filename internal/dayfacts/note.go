@@ -207,7 +207,7 @@ func (in Input) meaning(notableOnly bool) string {
 		for _, f := range facts {
 			if f.ID == "sleep" || strings.HasPrefix(f.ID, "night_") {
 				i := slices.IndexFunc(in.Items(), func(x Item) bool { return x.ID == f.ID })
-				key = append(key, in.Items()[i].Value, in.Items()[i].Usual)
+				key = append(key, in.Items()[i].Value, in.Items()[i].Usual, in.Items()[i].Week)
 			}
 		}
 	}

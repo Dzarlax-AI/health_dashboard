@@ -120,11 +120,14 @@ func loadProblem(in dayfacts.Input, text, lang string) string {
 		harder, easier = restBad[lang], restGood[lang]
 	}
 	sentences := daySentenceEnd.Split(strings.TrimRight(text, ".!?… "), -1)
-	last := sentences[len(sentences)-1]
-	if in.Load > 0 && easier.MatchString(last) && !freeDenied.MatchString(last) ||
-		in.Load < 0 && harder.MatchString(last) && len(in.Measures) == 0 ||
-		in.Load < 0 && harder.MatchString(last) && !freeDenied.MatchString(last) {
-		return "says the opposite of the takeaway: " + in.Takeaway
+	if len(in.Measures) > 0 { // a workout may be harder in one way and easier in all
+		sentences = sentences[len(sentences)-1:]
+	}
+	for _, s := range sentences {
+		if in.Load > 0 && easier.MatchString(s) && !freeDenied.MatchString(s) ||
+			in.Load < 0 && harder.MatchString(s) && (len(in.Measures) == 0 || !freeDenied.MatchString(s)) {
+			return "says the opposite of the takeaway: " + in.Takeaway
+		}
 	}
 	return ""
 }
