@@ -1469,3 +1469,24 @@ formula, the insight formula and the schema contract do not change; the inputs d
 - It is filled when the workout is saved and by every dirty-date repair for the
   last 14 days, so the readings may arrive later. Older workouts are not touched.
 - Contract 49: redeploy the tenant dbt workers with the release.
+
+## What a workout note tells (2026-12-26)
+
+No schema contract, grid rule or stored value changes; the notes of recent
+workouts are written anew (`note-author-v4`).
+
+- `workout_pulse_shape_v1`, read when a note is written: a calm start, where the
+  pulse stood highest and whether it fell quickly after that. It needs dense
+  readings of one watch (two a minute in four fifths of the minutes, at least 20
+  minutes) and does not look at the kind of sport. Walks and calm kinds (yoga,
+  stretching, cooldown) do not tell of it. The note waits up to 30 minutes after
+  the workout for the readings.
+- Pace and distance are compared only for kinds whose aim is a distance
+  (`covers` in `internal/dayfacts/note.go`), so never for a game on a court.
+- Weeks in a row are counted (second to seventh); a break is told of only in the
+  first two weeks after it. A sport other than walking is "the longest" from four
+  earlier sessions and 10 % above the usual length.
+- Steps of the hours a sport touched do not make a day of much walking: the steps
+  fact is left out unless the rest of the day is above the usual as well.
+- Every HealthKit workout type has a label. A name without one (`Workout`,
+  `Other`) may cover several sports and is compared with nothing.

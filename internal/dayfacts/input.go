@@ -83,6 +83,18 @@ type DecisionItem struct {
 	ActiveRestriction bool `json:"active_restriction,omitempty"`
 }
 
+// withoutSportSteps leaves the steps out when only a workout makes them many: the
+// steps of a match are not walking on top of it. Many steps beside the workout,
+// and a day of few steps, stay.
+func withoutSportSteps(m Material) Material {
+	if m.SportSteps > 0 {
+		m.Facts = slices.DeleteFunc(slices.Clone(m.Facts), func(f Fact) bool {
+			return f.Metric == "steps" && f.Value > f.Usual && f.Value-m.SportSteps <= 1.1*f.Usual
+		})
+	}
+	return m
+}
+
 // Build turns the day into the writer's input; ok is false when there is nothing
 // to say: an ordinary day without a notable fact, a link with the days before,
 // a shift of the week or a night to compare.
@@ -91,6 +103,7 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 	if !ok {
 		return Input{}, false
 	}
+	m = withoutSportSteps(m)
 	restriction := b.Restricted || len(m.Decision.Restrictions) > 0
 	in := Input{
 		Time: fmt.Sprintf("%02d:%02d", m.Hour, m.Minute), Part: m.Decision.Part, DayFinished: m.Hour >= finishedHour,
@@ -145,7 +158,7 @@ func (l *languageWords) workout(w Workout, name, lang string) WorkoutItem {
 	if w.HR != nil {
 		item.HeartRate = whole(*w.HR) + " " + l.bpm
 	}
-	if w.KM != nil && *w.KM > 0 {
+	if w.KM != nil && *w.KM > 0 && covers[w.Name] {
 		km := strconv.FormatFloat(math.Round(*w.KM*10)/10, 'f', -1, 64)
 		if lang != "en" {
 			km = strings.Replace(km, ".", ",", 1)

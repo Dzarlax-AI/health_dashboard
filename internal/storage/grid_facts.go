@@ -127,6 +127,13 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if m.Workouts, err = s.workoutsBefore(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: workouts: %w", err)
 	}
+	// Steps are kept by the hour, so an hour touched by the workout counts whole.
+	err = s.pool.QueryRow(ctx, `select coalesce(sum(g.steps),0)::float8 from grid_hourly_measured g where g.date = $1 and exists (
+		select 1 from workouts w where w.name not in ('Walking','Hiking') and w.end_time > w.start_time and w.duration_sec > 0
+			and w.end_time <= $2 and w.start_time < g.hour_utc + interval '1 hour' and w.end_time > g.hour_utc)`, date, at).Scan(&m.SportSteps)
+	if err != nil {
+		return m, fmt.Errorf("day facts: steps of workouts: %w", err)
+	}
 	if m.Stress, err = s.stressBefore(ctx, date, hour); err != nil {
 		return m, fmt.Errorf("day facts: stress: %w", err)
 	}
@@ -219,6 +226,8 @@ func (s *DB) dayStory(ctx context.Context, date string, at time.Time) (dayfacts.
 	story.Workouts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (w dayfacts.PastWorkout, err error) {
 		return w, r.Scan(&w.Name, &w.DaysAgo)
 	})
+	// Workouts of an unknown kind may be different sports under one name.
+	story.Workouts = slices.DeleteFunc(story.Workouts, func(w dayfacts.PastWorkout) bool { return !knownWorkout(w.Name) })
 	return story, err
 }
 
@@ -295,6 +304,11 @@ func (s *DB) workoutsBefore(ctx context.Context, date string, at time.Time) ([]d
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (w dayfacts.Workout, err error) {
 		return w, r.Scan(&w.Name, &w.Minutes, &w.HR, &w.KM, &w.UsualMinutes, &w.UsualHR)
 	})
+	for i := range list {
+		if !knownWorkout(list[i].Name) {
+			list[i].UsualMinutes, list[i].UsualHR = nil, nil
+		}
+	}
 	return slices.Clip(list), err
 }
 

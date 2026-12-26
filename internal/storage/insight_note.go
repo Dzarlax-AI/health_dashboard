@@ -168,8 +168,12 @@ func (s *DB) workoutNoteInput(ctx context.Context, w session, sessions []session
 	if partial {
 		delete(story.Nights, 0)
 	}
+	shape, _, err := s.workoutPulseShape(ctx, w.card.ID)
+	if err != nil {
+		return dayfacts.Input{}, false, err
+	}
 	in, ok := dayfacts.BuildSession(w.card.Date, dayfacts.Workout{Name: w.name, Minutes: w.minutes, HR: w.pulse, KM: w.km},
-		past, story.Nights, lang, workoutNames(lang)(w.name))
+		past, shape, story.Nights, lang, workoutNames(lang)(w.name))
 	return in, ok, nil
 }
 

@@ -15,7 +15,7 @@ import (
 // three when the day has a story.
 
 // NotePromptRevision is part of the cache identity of a written note.
-const NotePromptRevision = "note-author-v3"
+const NotePromptRevision = "note-author-v4"
 
 // NoteMaxTokens includes the writer's reasoning.
 const NoteMaxTokens = 3000
@@ -85,13 +85,13 @@ var noteSubjects = map[string]map[string]string{
 		"sleep":    "Блок о прошедшей ночи. Расскажи, какой она была рядом с прошлыми ночами или после вчерашнего дня.",
 		"recovery": "Блок о том, каким тело вышло из ночи: сон, пульс и вариабельность пульса во сне. Скажи обычными словами, каким был пульс во сне, спокойнее или выше обычного, и как это сочетается с длиной сна. Говори о пульсе, не о сердце. Если recovery ниже обычного, не называй ночь спокойной.",
 		"energy":   "Блок о силах прямо сейчас. Скажи, много их или мало для этого времени, и на что они ушли за день, если это видно.",
-		"workout":  "Блок об одной завершённой тренировке. Расскажи, чем она отличалась от прошлых таких же. Не пиши «сегодня»: заметку могут прочитать позже.",
+		"workout":  "Блок об одной завершённой тренировке. Расскажи, чем она отличалась от прошлых таких же и, если это есть в story, как шёл пульс. О скорости и расстоянии говори, только если они есть в story. Не пиши «сегодня»: заметку могут прочитать позже.",
 	},
 	"en": {
 		"sleep":    "The block is about last night. Tell what it was like next to the nights before or after yesterday.",
 		"recovery": "The block is about how the body came out of the night: sleep, pulse and pulse variability in sleep. Say in plain words what the pulse was like in sleep, calmer or higher than usual, and how that goes with the length of the night. Speak of the pulse, not of the heart. If recovery is below the usual, do not call the night calm.",
 		"energy":   "The block is about energy right now. Say whether there is much or little of it for this time and what the day has spent it on, if that is visible.",
-		"workout":  `The block is about one finished workout. Tell how it differed from earlier ones of the same kind. Do not write "today": the note may be read later.`,
+		"workout":  `The block is about one finished workout. Tell how it differed from earlier ones of the same kind and, when story has it, how the pulse went. Speak of speed and distance only when story does. Do not write "today": the note may be read later.`,
 	},
 }
 

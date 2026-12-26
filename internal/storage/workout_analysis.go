@@ -168,6 +168,16 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		if old == hash || (!exists && !w.recent) {
 			continue
 		}
+		if w.recent && w.pulse != nil && w.name != "Walking" {
+			// The readings of the pulse may reach the server after the workout.
+			shape, ended, err := s.workoutPulseShape(ctx, w.card.ID)
+			if err != nil {
+				return err
+			}
+			if shape == nil && now.Sub(ended) < workoutPulseWait {
+				continue
+			}
+		}
 		if cfg.labActive() {
 			if !w.recent {
 				continue

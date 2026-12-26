@@ -32,6 +32,7 @@ type noteWords struct {
 	longest, shortest, farthest, muchLonger, muchShort string // one workout
 	faster, slower, pulseUp, pulseDown                 string
 	nightShort, nightLong                              string
+	calmStart, highEarly, highMiddle, highLate, fell   string // the pulse through a workout
 }
 
 var noteLines = map[string]noteWords{
@@ -42,6 +43,8 @@ var noteLines = map[string]noteWords{
 		muchLonger: "заметно дольше обычного", muchShort: "заметно короче обычного",
 		faster: "темп быстрее обычного", slower: "темп медленнее обычного", pulseUp: "пульс выше, чем обычно на таких занятиях", pulseDown: "пульс ниже, чем обычно на таких занятиях",
 		nightShort: "ночь перед этим была короткой", nightLong: "ночь перед этим была длинной",
+		calmStart: "начало было спокойным, пульс вырос позже", highEarly: "пульс был выше всего в начале", highMiddle: "пульс был выше всего в середине", highLate: "пульс был выше всего ближе к концу",
+		fell: "после этого пульс быстро снизился",
 	},
 	"en": {
 		usualRun: "nights of the usual length in a row: %d", longer: "the night was clearly longer than the one before", shorter: "the night was clearly shorter than the one before",
@@ -50,6 +53,8 @@ var noteLines = map[string]noteWords{
 		muchLonger: "clearly longer than usual", muchShort: "clearly shorter than usual",
 		faster: "a faster pace than usual", slower: "a slower pace than usual", pulseUp: "a higher pulse than usual for this kind", pulseDown: "a lower pulse than usual for this kind",
 		nightShort: "the night before it was short", nightLong: "the night before it was long",
+		calmStart: "the start was calm, the pulse rose later", highEarly: "the pulse was highest at the start", highMiddle: "the pulse was highest in the middle", highLate: "the pulse was highest towards the end",
+		fell: "after that the pulse came down quickly",
 	},
 	"sr": {
 		usualRun: "noći uobičajene dužine zaredom: %d", longer: "noć je bila primetno duža od prethodne", shorter: "noć je bila primetno kraća od prethodne",
@@ -58,6 +63,8 @@ var noteLines = map[string]noteWords{
 		muchLonger: "primetno duže nego obično", muchShort: "primetno kraće nego obično",
 		faster: "brži tempo nego obično", slower: "sporiji tempo nego obično", pulseUp: "puls viši nego obično na takvim treninzima", pulseDown: "puls niži nego obično na takvim treninzima",
 		nightShort: "noć pre toga je bila kratka", nightLong: "noć pre toga je bila duga",
+		calmStart: "početak je bio miran, puls je porastao kasnije", highEarly: "puls je bio najviši na početku", highMiddle: "puls je bio najviši u sredini", highLate: "puls je bio najviši pred kraj",
+		fell: "posle toga je puls brzo pao",
 	},
 }
 
@@ -68,6 +75,7 @@ func BuildNote(m Material, lang, section string, workoutName func(string) string
 	if l == nil || noteFacts[section] == nil || section == "sleep" && m.NightPartial {
 		return Input{}, false
 	}
+	m = withoutSportSteps(m)
 	in := Input{Part: m.Decision.Part, DayFinished: m.Hour >= finishedHour,
 		Decision: DecisionItem{ActiveRestriction: len(m.Decision.Restrictions) > 0}}
 	notable, usual := false, 0.0
@@ -178,15 +186,62 @@ const (
 	sessionsUsual = 5    // the sessions the usual is taken from, at least 3
 	sessionsBest  = 5    // to be the longest, among at least so many
 	sessionLonger = 0.25 // the share of the usual length worth telling
+	sportBest     = 4    // a sport is not played daily: fewer sessions and a smaller
+	sportLonger   = 0.1  // difference make the longest one
+	pulseFell     = 25.0 // beats lost within three minutes that make a quick fall
 	sessionPace   = 0.07
 	sessionPulse  = 8.0
 	nightsUsual   = 7
 )
 
+// covers names the kinds whose aim is to cover a distance. Only there do a pace and
+// a distance say anything: on a court they are a by-product of the game.
+var covers = map[string]bool{"Walking": true, "Hiking": true, "Outdoor Run": true, "Indoor Run": true, "Outdoor Cycling": true,
+	"Indoor Cycling": true, "Hand Cycling": true, "Swimming": true, "Rowing": true, "Cross Country Skiing": true,
+	"Wheelchair Walk Pace": true, "Wheelchair Run Pace": true}
+
+// still names the kinds in which nobody looks for a hard stretch.
+var still = map[string]bool{"Yoga": true, "Pilates": true, "Barre": true, "Flexibility": true, "Mind and Body": true, "Mind And Body": true, "Tai Chi": true,
+	"Cooldown": true, "Preparation And Recovery": true, "Transition": true, "Fishing": true, "Walking": true}
+
+// PulseShape is how the pulse went through a workout (workout_pulse_shape_v1).
+// PeakAt is where it stood highest, as a share of the workout, nil when it was
+// even; Fell is how many beats it lost soon after.
+type PulseShape struct {
+	CalmStart    bool
+	PeakAt, Fell *float64
+}
+
+func (w noteWords) pulseShape(name string, p *PulseShape) []string {
+	if p == nil || still[name] {
+		return nil
+	}
+	var out []string
+	if p.CalmStart {
+		out = append(out, w.calmStart)
+	}
+	if p.PeakAt == nil {
+		return out
+	}
+	switch {
+	case *p.PeakAt < 1.0/3:
+		out = append(out, w.highEarly)
+	case *p.PeakAt < 2.0/3:
+		out = append(out, w.highMiddle)
+	default:
+		out = append(out, w.highLate)
+	}
+	if p.Fell != nil && *p.Fell >= pulseFell {
+		out = append(out, w.fell)
+	}
+	return out
+}
+
 // BuildSession is what the writer of the note of one workout sees. past holds the
-// earlier sessions of the sport, the newest first; nights are the hours of sleep
+// earlier sessions of the sport, the newest first; shape is nil without dense
+// readings of the pulse; nights are the hours of sleep
 // by days before that day. ok is false for a session like the others.
-func BuildSession(date string, s Workout, past []PastSession, nights map[int]float64, lang, label string) (Input, bool) {
+func BuildSession(date string, s Workout, past []PastSession, shape *PulseShape, nights map[int]float64, lang, label string) (Input, bool) {
 	l, w := words[lang], noteLines[lang]
 	day, err := time.Parse("2006-01-02", date)
 	if l == nil || err != nil {
@@ -206,7 +261,7 @@ func BuildSession(date string, s Workout, past []PastSession, nights map[int]flo
 	minutes := func(p PastSession) *float64 { return &p.Minutes }
 	distance := func(p PastSession) *float64 { return p.KM }
 	pace := func(p PastSession) *float64 {
-		if p.KM == nil || *p.KM <= 0 || p.Minutes <= 0 {
+		if !covers[s.Name] || p.KM == nil || *p.KM <= 0 || p.Minutes <= 0 {
 			return nil
 		}
 		v := *p.KM / p.Minutes
@@ -220,6 +275,8 @@ func BuildSession(date string, s Workout, past []PastSession, nights map[int]flo
 		switch {
 		case more && best >= sessionsBest:
 			story = append(story, fmt.Sprintf(w.longest, best))
+		case s.Name != "Walking" && best >= sportBest && s.Minutes >= *usual*(1+sportLonger):
+			story = append(story, fmt.Sprintf(w.longest, best))
 		case less && least >= sessionsBest:
 			story = append(story, fmt.Sprintf(w.shortest, least))
 		case more:
@@ -227,7 +284,7 @@ func BuildSession(date string, s Workout, past []PastSession, nights map[int]flo
 		case less:
 			story = append(story, w.muchShort)
 		}
-		if km := meanOf(recent, distance); km != nil && !more && s.KM != nil && *s.KM >= *km*(1+sessionLonger) {
+		if km := meanOf(recent, distance); km != nil && covers[s.Name] && !more && s.KM != nil && *s.KM >= *km*(1+sessionLonger) {
 			if n := ahead(this, past, distance, 1); n >= sessionsBest {
 				story = append(story, fmt.Sprintf(w.farthest, n))
 			}
@@ -250,6 +307,7 @@ func BuildSession(date string, s Workout, past []PastSession, nights map[int]flo
 			story = append(story, w.pulseDown)
 		}
 	}
+	story = append(story, w.pulseShape(s.Name, shape)...)
 	if len(story) == 0 {
 		return Input{}, false
 	}

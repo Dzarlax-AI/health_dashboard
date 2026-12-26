@@ -57,3 +57,14 @@ func WorkoutPulseSQL(sessions, points string) string {
 	return strings.NewReplacer("{{ sessions }}", sessions, "{{ points }}", points).
 		Replace(macroBody(stripJinjaComments(workoutPulseMacro)))
 }
+
+//go:embed macros/workout_pulse_shape_v1.sql
+var workoutPulseShapeMacro string
+
+// WorkoutPulseShapeSQL renders how the pulse went through sessions (id,
+// start_time, end_time) from points (id, instant, qty, source):
+// id, calm_start, peak_at, fell.
+func WorkoutPulseShapeSQL(sessions, points string) string {
+	return strings.NewReplacer("{{ sessions }}", sessions, "{{ points }}", points).
+		Replace(macroBody(stripJinjaComments(workoutPulseShapeMacro)))
+}
