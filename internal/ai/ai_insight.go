@@ -399,6 +399,7 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 	if err := json.Unmarshal([]byte(generated.Text), &candidate); err != nil {
 		return AIInsightSlotResult{GenerationResult: dailyInsightNarrativeRejectedGenerationResult(generated)}, &DailyInsightNarrativeSemanticError{Err: fmt.Errorf("decode AI insight: %w", err)}
 	}
+	candidate.Values = nil // only the server says which numbers were given
 	if repair != nil && repair.editor != nil {
 		repair.editor.expand(candidate.Insight)
 	}

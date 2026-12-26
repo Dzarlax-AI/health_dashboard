@@ -23,7 +23,7 @@ var noteFacts = map[string][]string{
 // belong to the sleep note alone, so that three blocks do not say one thing.
 var noteStory = map[string][]string{
 	"sleep":    {aboutAfter, aboutNight},
-	"recovery": {aboutFelt},
+	"recovery": {aboutFelt, aboutNight},
 	"energy":   {aboutSport, aboutFelt},
 }
 
@@ -114,6 +114,37 @@ func BuildNote(m Material, lang, section string, workoutName func(string) string
 			in.Workouts = append(in.Workouts, l.workout(t, workoutName(t.Name), lang))
 		}
 	}
+	if section == "sleep" || section == "recovery" {
+		in.Free = true
+		in.Takeaway, in.Load = nightTakeaway(m, section, lang)
+		in.Nights = l.nights(m)
+		if section == "sleep" { // the conclusion rests on it
+			for _, f := range m.Facts {
+				if f.Metric == "night_hr" {
+					in.Other = append(in.Other, l.item(f, lang))
+				}
+			}
+		}
+		for i, f := range in.Other {
+			for _, fact := range m.Facts {
+				if fact.Metric == f.ID && fact.Week != nil {
+					in.Other[i].Week = l.value(f.ID, *fact.Week, lang)
+				}
+			}
+		}
+		for _, w := range m.Story.Workouts {
+			if w.DaysAgo >= 1 && w.DaysAgo <= 2 && w.Name != "Walking" {
+				in.Sports = append(in.Sports, workoutName(w.Name)+": "+l.ago(w.DaysAgo))
+			}
+		}
+		for _, a := range m.Answers {
+			// Only an answer that speaks against the night adds something to it.
+			poor := a.Answer == "sick" || a.Answer == "meh"
+			if felt := l.felt[a.Answer]; felt != "" && a.DaysAgo == 0 && poor == (in.Load <= 0) {
+				in.Answers = append(in.Answers, AnswerItem{When: l.ago(a.DaysAgo), Words: felt})
+			}
+		}
+	}
 	return in, notable || len(in.Story) > 0
 }
 
@@ -168,8 +199,17 @@ func (in Input) meaning(notableOnly bool) string {
 		sports = append(sports, w.Name)
 	}
 	key := []any{in.Part, in.DayFinished, facts, in.Story, sports, in.Decision.ActiveRestriction}
-	if in.Takeaway != "" { // notes have none and keep their key
+	if in.Takeaway != "" {
 		key = append(key, in.Takeaway)
+	}
+	if in.Free { // its text holds the values
+		key = append(key, in.Nights, in.Answers, in.Sports)
+		for _, f := range facts {
+			if f.ID == "sleep" || strings.HasPrefix(f.ID, "night_") {
+				i := slices.IndexFunc(in.Items(), func(x Item) bool { return x.ID == f.ID })
+				key = append(key, in.Items()[i].Value, in.Items()[i].Usual)
+			}
+		}
 	}
 	raw, _ := json.Marshal(key)
 	return string(raw)
@@ -323,7 +363,7 @@ func BuildSession(date string, s Workout, past []PastSession, shape *PulseShape,
 	}
 	measures := l.measures(s, past, lang)
 	takeaway, load := sessionTakeaway(measures, lang)
-	return Input{Story: story, Takeaway: takeaway, Load: load, Measures: measures, Walk: s.Name == "Walking", Workouts: []WorkoutItem{{Name: label, Duration: whole(s.Minutes) + " " + l.minute}}}, true
+	return Input{Story: story, Takeaway: takeaway, Load: load, Free: true, Measures: measures, Walk: s.Name == "Walking", Workouts: []WorkoutItem{{Name: label, Duration: whole(s.Minutes) + " " + l.minute}}}, true
 }
 
 func nightBefore(nights map[int]float64, w noteWords) string {

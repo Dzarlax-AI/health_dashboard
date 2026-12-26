@@ -65,7 +65,7 @@ func TestNumbersOfAWorkoutNote(t *testing.T) {
 func TestWalkKeepsFewNumbers(t *testing.T) {
 	in := match(t, "ru")
 	in.Walk = true
-	if p := measureProblem(in, "Вышла 71 минута, ушло 610 ккал, средний пульс 138.", "ru"); p == "" {
-		t.Fatal("three measures for a walk")
+	if p := measureProblem(in, "Вышла 71 минута, ушло 610 ккал, средний пульс 138, выше всего он забрался до 178.", "ru"); p == "" {
+		t.Fatal("four measures for a walk")
 	}
 }

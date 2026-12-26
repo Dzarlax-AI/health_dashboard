@@ -50,13 +50,16 @@ func TestBuildNote(t *testing.T) {
 	}
 }
 
-func TestNoteMeaningIgnoresNumbers(t *testing.T) {
+func TestNoteMeaningFollowsShownValues(t *testing.T) {
 	meaning := func(hours float64) string {
 		in, _ := BuildNote(night(Fact{Metric: "sleep", Value: hours, Usual: 7.5, Notable: true}), "en", "sleep", plainName)
 		return in.Meaning()
 	}
-	if meaning(9) != meaning(9.1) {
-		t.Error("a small correction changes the meaning")
+	if meaning(9) == meaning(9.1) {
+		t.Error("the text holds the value, so a corrected night needs a new one")
+	}
+	if meaning(9) != meaning(9.001) {
+		t.Error("a correction no text can show changes the meaning")
 	}
 	if meaning(9) == meaning(5) {
 		t.Error("a short and a long night mean the same")

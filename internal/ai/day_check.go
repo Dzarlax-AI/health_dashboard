@@ -540,10 +540,19 @@ func sentenceProblem(in dayfacts.Input, sentence, lang string) string {
 	own := []string{in.Time}
 	for _, f := range in.Items() {
 		if f.ID == named[0] {
-			own = append(own, f.Value, f.Usual, f.Place)
+			own = append(own, f.Value, f.Usual, f.Place, f.Week)
 		}
 	}
 	own = append(own, in.Story...)
+	own = append(own, in.Takeaway)
+	if in.Free { // "the longest night in 23 days, and the pulse was lower"
+		for _, f := range in.Items() {
+			own = append(own, f.Place)
+		}
+	}
+	if named[0] == "sleep" {
+		own = append(own, in.Nights...)
+	}
 	for _, w := range in.Workouts {
 		own = append(own, w.Duration, w.HeartRate, w.Distance, w.UsualMinutes, w.UsualHR)
 	}
@@ -629,6 +638,9 @@ func comparisonProblem(in dayfacts.Input, id, clause string, numbers []dayfacts.
 	i := slices.IndexFunc(in.Items(), func(f dayfacts.Item) bool { return f.ID == id })
 	if i < 0 {
 		return ""
+	}
+	if in.Free && !claimUsual[lang].MatchString(clause) {
+		return "" // it may compare with the night before
 	}
 	clause = dayNegated[lang].ReplaceAllString(clause, " ")
 	f := in.Items()[i]
@@ -731,7 +743,7 @@ func trainingProblem(in dayfacts.Input, s, lang string, told bool) string {
 			return "suggests moving beside the restricted action: " + found
 		}
 	}
-	finished := len(in.Measures) > 0 // the note of a workout speaks of its sport; orders stay banned
+	finished := in.Free // a free note speaks of sports that are over; orders stay banned
 	if !in.Decision.TrainingAllowed && !finished {
 		if found := sportOffered(in, s, lang, told); found != "" {
 			return "no training or sport today unless it is put off, or finished and in workouts (\"after tennis\"): " + found
