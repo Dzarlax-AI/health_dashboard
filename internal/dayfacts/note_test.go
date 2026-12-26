@@ -69,7 +69,7 @@ func TestBuildSession(t *testing.T) {
 		past[i] = PastSession{DaysAgo: i + 1, Minutes: 20}
 	}
 	build := func(minutes float64) (Input, bool) {
-		return BuildSession("2026-06-30", Workout{Name: "Walking", Minutes: minutes}, past, nil, "en", "Walking")
+		return BuildSession("2026-06-30", Workout{Name: "Walking", Minutes: minutes}, past, nil, nil, "en", "Walking")
 	}
 	if in, ok := build(20); ok {
 		t.Errorf("an ordinary walk: %v", in.Story)
@@ -90,5 +90,42 @@ func TestMeaningIgnoresOrder(t *testing.T) {
 	}
 	if a.Side = 0; one.CardMeaning() == two.CardMeaning() {
 		t.Fatal("a changed side must count")
+	}
+}
+
+func TestBuildSessionOfAGame(t *testing.T) {
+	km := func(v float64) *float64 { return &v }
+	past := []PastSession{{DaysAgo: 7, Minutes: 55, KM: km(2.5)}, {DaysAgo: 14, Minutes: 58, KM: km(1.9)}, {DaysAgo: 35, Minutes: 53, KM: km(2.2)}, {DaysAgo: 42, Minutes: 50, KM: km(1.4)}}
+	build := func(name string, minutes, distance float64, shape *PulseShape) string {
+		in, _ := BuildSession("2026-06-30", Workout{Name: name, Minutes: minutes, KM: km(distance)}, past, shape, nil, "en", name)
+		return strings.Join(in.Story, "; ")
+	}
+	late, fell := 0.93, 34.0
+	got := build("Tennis", 62, 2.0, &PulseShape{CalmStart: true, PeakAt: &late, Fell: &fell})
+	want := "tennis for the third week in a row, again on Tuesday; longer than any of the last sessions of this kind, and there were 4; " +
+		"the start was calm, the pulse rose later; the pulse was highest towards the end; after that the pulse came down quickly"
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	if got := build("Badminton", 54, 4, nil); strings.Contains(got, "pace") || strings.Contains(got, "distance") {
+		t.Errorf("a distance on a court: %q", got)
+	}
+	if got := build("Outdoor Run", 54, 1.5, nil); !strings.Contains(got, "a slower pace than usual") {
+		t.Errorf("a slow run: %q", got)
+	}
+	if got := build("Yoga", 54, 0, &PulseShape{PeakAt: &late, Fell: &fell}); strings.Contains(got, "pulse") {
+		t.Errorf("a peak in yoga: %q", got)
+	}
+}
+
+func TestStepsOfAWorkoutAreNotWalking(t *testing.T) {
+	for _, c := range []struct {
+		steps, sport float64
+		want         bool
+	}{{5000, 0, true}, {5000, 2500, false}, {9000, 2500, true}, {1000, 900, true}} {
+		m := withoutSportSteps(Material{SportSteps: c.sport, Facts: []Fact{{Metric: "steps", Value: c.steps, Usual: 3000}, {Metric: "load"}}})
+		if got := len(m.Facts) == 2; got != c.want {
+			t.Errorf("%v of %v: kept %v", c.sport, c.steps, got)
+		}
 	}
 }

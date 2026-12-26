@@ -41,7 +41,10 @@ var (
 )
 
 type storyWords struct {
-	weekly, weeklyLong, back, afterLong, yesterdayLong, yesterdayShort    string
+	weekly, weeklyLong string
+	// ordinals count the weeks of weekly, from the second one on; weeklyLong is for more.
+	ordinals                                                              []string
+	back, afterLong, yesterdayLong, yesterdayShort                        string
 	streak, afterShort, secondShort, shortSince, longSince, twoLong, debt string
 	better, worse, again, activeLong, activeShort                         string
 	pulseHigh, pulseLow, felt                                             string
@@ -52,7 +55,8 @@ type storyWords struct {
 
 var stories = map[string]storyWords{
 	"ru": {
-		weekly: "%s вторую неделю подряд, и снова %s", weeklyLong: "%s уже которую неделю подряд, и снова %s", back: "%s: до этого был перерыв в %d %s, вернулся %s",
+		weekly: "%s %s неделю подряд, и снова %s", ordinals: []string{"вторую", "третью", "четвёртую", "пятую", "шестую", "седьмую"},
+		weeklyLong: "%s уже которую неделю подряд, и снова %s", back: "%s: до этого был перерыв в %d %s, вернулся %s",
 		afterLong:     "%s: после последних %d раз ночь каждый раз была длинной",
 		yesterdayLong: "вчера был %s, и ночь после него длинная", yesterdayShort: "вчера был %s, а ночь после него короткая",
 		streak: "коротких ночей подряд: %d", afterShort: "до прошедшей ночи было %d коротких подряд, эта наконец не короткая",
@@ -68,7 +72,8 @@ var stories = map[string]storyWords{
 		date:     "%d %s",
 	},
 	"en": {
-		weekly: "%s for the second week in a row, again %s", weeklyLong: "%s week after week, again %s", back: "%s: before that there was a break of %d %s, it came back %s",
+		weekly: "%s for the %s week in a row, again %s", ordinals: []string{"second", "third", "fourth", "fifth", "sixth", "seventh"},
+		weeklyLong: "%s week after week, again %s", back: "%s: before that there was a break of %d %s, it came back %s",
 		afterLong:     "%s: after each of the last %d times the night was long",
 		yesterdayLong: "yesterday there was %s, and the night after it was long", yesterdayShort: "yesterday there was %s, but the night after it was short",
 		streak: "short nights in a row: %d", afterShort: "before last night there were %d short ones in a row, this one at last is not short",
@@ -85,7 +90,8 @@ var stories = map[string]storyWords{
 		date:     "%d %s",
 	},
 	"sr": {
-		weekly: "%s drugu nedelju zaredom, opet %s", weeklyLong: "%s iz nedelje u nedelju, opet %s", back: "%s: pre toga je bila pauza od %d %s, ponovo je tu %s",
+		weekly: "%s %s nedelju zaredom, opet %s", ordinals: []string{"drugu", "treću", "četvrtu", "petu", "šestu", "sedmu"},
+		weeklyLong: "%s iz nedelje u nedelju, opet %s", back: "%s: pre toga je bila pauza od %d %s, ponovo je tu %s",
 		afterLong:     "%s: posle svakog od poslednjih %d puta noć je bila duga",
 		yesterdayLong: "juče je na redu bio %s, a noć posle toga je bila duga", yesterdayShort: "juče je na redu bio %s, a noć posle toga je bila kratka",
 		streak: "kratkih noći zaredom: %d", afterShort: "pre prošle noći bilo je %d kratkih zaredom, ova konačno nije kratka",
@@ -390,8 +396,14 @@ func (l *languageWords) habit(w storyWords, day time.Time, label string, before 
 	for slices.Contains(before, 7*weeks) {
 		weeks++
 	}
-	if weeks > 1 {
-		out = append(out, fmt.Sprintf(map[bool]string{true: w.weeklyLong, false: w.weekly}[weeks > 2], label, w.weekdays[day.Weekday()]))
+	switch on := w.weekdays[day.Weekday()]; {
+	case weeks > len(w.ordinals)+1:
+		out = append(out, fmt.Sprintf(w.weeklyLong, label, on))
+	case weeks > 1:
+		out = append(out, fmt.Sprintf(w.weekly, label, w.ordinals[weeks-2], on))
+	}
+	if weeks > 2 {
+		return out // a break before a run this long is old news
 	}
 	// The break may have ended on this day or with this run of weeks.
 	started := 7 * (weeks - 1)

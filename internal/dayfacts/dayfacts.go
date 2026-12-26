@@ -10,9 +10,12 @@ type Material struct {
 	// Facts are ordered, the most important first.
 	Facts    []Fact
 	Workouts []Workout
-	Answers  []Answer
-	Decision Decision
-	Story    Story
+	// SportSteps are the steps of the hours in which a sport other than walking
+	// took place: at most so many of the day's steps belong to it.
+	SportSteps float64
+	Answers    []Answer
+	Decision   Decision
+	Story      Story
 	// Stress is set when Today marks the daytime stress as above the usual.
 	Stress *Stress
 	// Hindsight: the stored decision knows an answer given after this moment, so

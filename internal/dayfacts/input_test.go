@@ -23,7 +23,7 @@ func TestBuildStrings(t *testing.T) {
 		{Metric: "energy", Value: 68, Usual: 70, Importance: 0.4},
 		{Metric: "night_hrv", Value: 42, Usual: 40, Importance: 0.3, Held: "single_sign"},
 		{Metric: "recovery", Value: 78, Usual: 70, Importance: 0},
-	}, Workouts: []Workout{{Name: "Tennis", Minutes: 90, HR: ptr(142.4), KM: ptr(5.24), UsualMinutes: ptr(61.0), UsualHR: ptr(138.0)}},
+	}, Workouts: []Workout{{Name: "Outdoor Run", Minutes: 90, HR: ptr(142.4), KM: ptr(5.24), UsualMinutes: ptr(61.0), UsualHR: ptr(138.0)}},
 		Answers: []Answer{{DaysAgo: 0, Answer: "great"}, {DaysAgo: 2, Answer: "meh"}}}
 	in, ok := Build(m, conclusion.Brief{Kind: "room", Conclusion: "c", Action: "a"}, "ru", name)
 	if !ok {
@@ -197,7 +197,7 @@ func TestStory(t *testing.T) {
 	}{
 		{"nothing", Material{Story: Story{Nights: sleep(7.5, 7.5)}}, nil},
 		{"weekly", Material{Workouts: tennis, Story: Story{Workouts: played(7)}}, []string{"tennis for the second week in a row, again on Tuesday"}},
-		{"many weeks", Material{Workouts: tennis, Story: Story{Workouts: played(7, 14)}}, []string{"tennis week after week, again on Tuesday"}},
+		{"many weeks", Material{Workouts: tennis, Story: Story{Workouts: played(7, 14)}}, []string{"tennis for the third week in a row, again on Tuesday"}},
 		{"back", Material{Workouts: tennis, Story: Story{Workouts: played(30)}}, []string{"tennis: before that there was a break of 4 weeks, it came back today"}},
 		{"long after", Material{Workouts: tennis, Story: Story{Workouts: played(3, 5), Nights: sleep(0, 7.5, 9, 7.5, 9)}},
 			[]string{"tennis: after each of the last 2 times the night was long"}},

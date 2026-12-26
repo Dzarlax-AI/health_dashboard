@@ -60,8 +60,48 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	if read() == "" || calls != 1 {
 		t.Fatal("missing review or repeated generation", calls)
 	}
+	// Dense readings that arrive later change what the note can tell; more of the
+	// same do not.
+	exec(`update workouts set avg_hr_bpm=120 where external_id='private-0'`)
+	refresh := func(want int, what string) {
+		t.Helper()
+		for range 2 {
+			if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil {
+				t.Fatal(what, err)
+			}
+		}
+		if read() == "" || calls != want {
+			t.Fatal(what, calls)
+		}
+	}
+	refresh(2, "pulse of the workout")
+	record, err := db.InsertRaw(Record{Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readings := func(second int) {
+		t.Helper()
+		var batch []MetricPoint
+		for m := range 64 {
+			hr := 120.0
+			if m >= 50 && m < 53 {
+				hr = 165
+			}
+			for i := range 2 {
+				batch = append(batch, MetricPoint{MetricName: "heart_rate", Units: "count/min", Source: "Apple Watch", Qty: hr,
+					Date: time.Date(2026, 1, 9, 11, m, second+30*i, 0, time.UTC).Format("2006-01-02 15:04:05 -0700")})
+			}
+		}
+		if err := db.InsertPoints(record, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readings(0)
+	refresh(3, "late readings")
+	readings(10)
+	refresh(3, "more of the same")
 	page, err := db.InsightJournal(ctx, "owner", InsightJournalQuery{Slot: "workout"})
-	if err != nil || len(page.Items) != 1 || page.Items[0].Outcome != "saved" || len(page.Items[0].WorkoutID) != 64 {
+	if err != nil || len(page.Items) != 3 || page.Items[0].Outcome != "saved" || len(page.Items[0].WorkoutID) != 64 {
 		t.Fatal("expected one workout attempt", err)
 	}
 	if got := db.WorkoutAnalysisLocales("ru", now); len(got) != 2 || got[1] != "en" {
@@ -73,7 +113,7 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	if read() != "" {
 		t.Fatal("late metrics must invalidate previous review")
 	}
-	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || read() == "" || calls != 2 {
+	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || read() == "" || calls != 4 {
 		t.Fatal("late session review", err, calls)
 	}
 	exec(`update workouts set received_at='2026-01-15 14:59+00' where external_id='private-1'`)
@@ -82,7 +122,7 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	exec("ALTER TABLE ai_insight_attempts RENAME TO unavailable_attempts")
 	defer exec("ALTER TABLE unavailable_attempts RENAME TO ai_insight_attempts")
 	before := journalWriteFailures.Load()
-	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 3 {
+	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 5 {
 		t.Fatal("late import", err, calls)
 	}
 	var stored int

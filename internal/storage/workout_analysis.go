@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"health-receiver/internal/dayfacts"
 	"health-receiver/internal/health"
 )
 
@@ -136,18 +137,19 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 	fp := AIInsightGenerationFingerprint(cfg, lang)
 	// Include newly ingested historical workouts and existing analyses whose
 	// comparison changed. Avoid backfilling the entire history on first use.
-	rows, err := s.pool.Query(ctx, `select block,inputs_hash,text<>'' or created_at>now()-interval '30 minutes',case when text<>'' then created_at end
+	rows, err := s.pool.Query(ctx, `select block,inputs_hash,text<>'' or created_at>now()-interval '30 minutes',case when text<>'' then created_at end,
+        case when text like '{%' then coalesce(text::jsonb->>'pulse','') else '' end
         from ai_briefing_blocks where lang=$1 and block like 'WORKOUT:%' and date >= $2`, lang, now.AddDate(0, 0, -91).Format(time.DateOnly))
 	if err != nil {
 		return err
 	}
-	cached := map[string]string{}
+	cached, told := map[string]string{}, map[string]string{}
 	var lastAccepted time.Time
 	for rows.Next() {
-		var key, hash string
+		var key, hash, pulse string
 		var skip bool
 		var accepted *time.Time
-		if err := rows.Scan(&key, &hash, &skip, &accepted); err != nil {
+		if err := rows.Scan(&key, &hash, &skip, &accepted, &pulse); err != nil {
 			rows.Close()
 			return err
 		}
@@ -157,7 +159,7 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		if !skip {
 			hash = ""
 		}
-		cached[key] = hash
+		cached[key], told[key] = hash, pulse
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -165,7 +167,19 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 	for _, w := range sessions {
 		key, hash := w.cacheIdentity(lang, fp)
 		old, exists := cached[key]
-		if old == hash || (!exists && !w.recent) {
+		pulse := told[key]
+		if w.recent && w.pulse != nil && w.name != "" && w.name != "Walking" {
+			// The readings of the pulse may reach the server after the workout.
+			shape, ended, err := s.workoutPulseShape(ctx, w.card.ID)
+			if err != nil {
+				return err
+			}
+			if shape == nil && now.Sub(ended) < workoutPulseWait {
+				continue
+			}
+			pulse = dayfacts.PulseKey(w.name, shape)
+		}
+		if old == hash && pulse == told[key] || !exists && !w.recent {
 			continue
 		}
 		if cfg.labActive() {
@@ -183,8 +197,9 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
     values($1,$2,$3,$4,'',now())
     on conflict(date,lang,block) do update set inputs_hash=excluded.inputs_hash,text='',created_at=now()
     where ai_briefing_blocks.inputs_hash<>excluded.inputs_hash or
+     (ai_briefing_blocks.text like '{%' and coalesce(ai_briefing_blocks.text::jsonb->>'pulse','')<>$5) or
      (ai_briefing_blocks.text='' and ai_briefing_blocks.created_at<now()-interval '30 minutes')
-    returning created_at`, w.card.Date, lang, key, hash).Scan(&lease)
+    returning created_at`, w.card.Date, lang, key, hash, pulse).Scan(&lease)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -204,7 +219,10 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 				candidate.Insight = nil
 			}
 		}
-		payload, err := json.Marshal(candidate)
+		payload, err := json.Marshal(struct {
+			health.AIInsightSlotResponse
+			Pulse string `json:"pulse,omitempty"`
+		}{candidate, pulse})
 		if err != nil {
 			journal.publication(false, err)
 			return err
