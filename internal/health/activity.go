@@ -17,6 +17,26 @@ func usualBefore(vals []float64) (float64, bool) {
 	return medianOf(before), true
 }
 
+// FinishedActivity is d without the steps, calories and exercise of today: the
+// Activity section judges whole days, and a day that has only begun would pull
+// the mean of the last three down.
+func (d RawMetrics) FinishedActivity(today string) RawMetrics {
+	if d.LastDate != today || len(d.Daily) == 0 || d.Daily[0].Date != today {
+		return d
+	}
+	drop := func(series []float64, v *float64) []float64 {
+		if v == nil || len(series) == 0 {
+			return series
+		}
+		return series[1:]
+	}
+	row := d.Daily[0]
+	d.Steps, d.Cal, d.Exercise = drop(d.Steps, row.Steps), drop(d.Cal, row.Calories), drop(d.Exercise, row.Exercise)
+	row.Steps, row.Calories, row.Exercise = nil, nil, nil
+	d.Daily = append([]DailyHealthMetrics{row}, d.Daily[1:]...)
+	return d
+}
+
 func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 	if len(d.Steps) == 0 && len(d.Cal) == 0 {
 		return nil
@@ -37,7 +57,7 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 				score += 1
 			}
 		}
-		// Display today's value, score uses 3-day avg.
+		// Display the latest finished day, score uses 3-day avg.
 		stepsToday = d.Steps[0]
 		note := ls["steps_note_normal"]
 		if !known {
@@ -73,7 +93,7 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 		} else if pct < -15 {
 			calNote = ls["cal_note_low"]
 		}
-		// Display today's value.
+		// Display the latest finished day.
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_active_cal"], Value: fmtFloat(d.Cal[0], 0) + " kcal",
 			Note: calNote, Trend: trend(pct, false), AsOf: d.LatestDate("active_energy"),
@@ -100,7 +120,7 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 		} else if exRecent >= 15 {
 			exTrend = "stable"
 		}
-		// Display today's value.
+		// Display the latest finished day.
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_exercise"], Value: fmt.Sprintf(ls["unit_min_day"], fmtFloat(d.Exercise[0], 0)),
 			Note: exNote, Trend: exTrend, AsOf: d.LatestDate("apple_exercise_time"),
@@ -121,7 +141,7 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 	}
 	if status != "" {
 		// Summary text says "averaging X steps" — feed it the 3-day average,
-		// not today's count. Falls back to today only if we never set stepsRecent
+		// not one day's count. Falls back to it only if we never set stepsRecent
 		// (no steps data was available, which can't happen here since maxScore>0
 		// implies at least one branch ran, but guard anyway).
 		stepsForLabel := stepsRecent

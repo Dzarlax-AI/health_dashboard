@@ -183,7 +183,7 @@ var ru = LangStrings{
 	"energy_current_label":  "Доступно сейчас",
 	"energy_drain_label":    "Уже потрачено",
 	"trend_vs_7d":           "к 7 дн.",
-	"trend_vs_30d":          "к 30 дн.",
+	"trend_vs_usual":        "к обычному",
 
 	"energy_verdict_push_hard":         "Можно интенсивно",
 	"energy_availability_preliminary":  "предварительно",

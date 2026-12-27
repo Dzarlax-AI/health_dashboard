@@ -10,7 +10,7 @@ import (
 )
 
 var briefingMetricsQuery = `with series as (
-    select ''::text as profile,0 as capture,s.metric,x.ordinal,x.value
+    select ''::text as profile,0 as capture,s.metric,x.ordinal,x.value,$14::float8 as usual
     from (values ('step_count',$1::float8[]),('resting_heart_rate',$2::float8[]),
        ('heart_rate_variability',$3::float8[]),('respiratory_rate',$4::float8[]),
        ($5::text,$6::float8[])) s(metric,observations)
@@ -25,7 +25,7 @@ section_result as (` + dbtmetrics.BriefingSectionsSQL + `), section_notes_inputs
 ), notes_result as (` + dbtmetrics.BriefingSectionNotesSQL + `), quality_result as (` + dbtmetrics.DashboardSleepQualitySQL + `)
 select (select coalesce(jsonb_object_agg(metric,jsonb_build_object(
     'Pct7',pct7,'Pct30',pct30,'Status7',status7,'Status30',status30,
-    'Has7',coalesce(baseline7<>0,false),'Has30',coalesce(baseline30<>0,false))),'{}'::jsonb) from trends where current_value is not null),
+    'Has7',coalesce(baseline7<>0,false),'Has30',coalesce(usual<>0,false))),'{}'::jsonb) from trends where current_value is not null),
     weekly_sleep, quality,sections,overall,details,summaries,steps
     from weekly cross join quality_result cross join section_result cross join notes_result`
 
@@ -34,7 +34,12 @@ select (select coalesce(jsonb_object_agg(metric,jsonb_build_object(
 // recovery status is made coherent with.
 func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline string) (map[string]health.MetricTrend, *health.SleepAnalysis, *health.SleepQualityBreakdown, *health.SectionResults, error) {
 	metric, _ := d.SleepCardSeries()
-	steps, rhr, hrv, resp, cardSleep := d.CardTrendSeries(s.TodayContext(ctx))
+	today := s.TodayContext(ctx)
+	steps, rhr, hrv, resp, cardSleep := d.CardTrendSeries(today)
+	var usualSleep *float64
+	if v, ok := d.SleepUsual[d.LastDate]; ok {
+		usualSleep = &v
+	}
 	var trends map[string]health.MetricTrend
 	var weekly *health.SleepAnalysis
 	var quality health.SleepQualityBreakdown
@@ -42,7 +47,7 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	sectionInput, err := json.Marshal(health.SectionInputs(*d))
+	sectionInput, err := json.Marshal(health.SectionInputs(d.FinishedActivity(today)))
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -54,12 +59,12 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline
 		// No observation in the window: the evidence holds no date but its own,
 		// so the result does not depend on it.
 		undated := strings.ReplaceAll(string(evidence), `"`+d.LastDate+`"`, `""`)
-		key = evalMemoKey("briefing", steps, rhr, hrv, resp, metric, cardSleep, sleep, deep, rem, awake, undated, json.RawMessage(sectionInput), headline)
+		key = evalMemoKey("briefing", steps, rhr, hrv, resp, metric, cardSleep, usualSleep, sleep, deep, rem, awake, undated, json.RawMessage(sectionInput), headline)
 	}
 	if m, ok := gridEvalMemoGet[briefingMetricResults](ctx, s, key); ok {
 		return m.trends, m.weekly, &m.quality, &m.sections, nil
 	}
-	err = s.pool.QueryRow(ctx, briefingMetricsQuery, steps, rhr, hrv, resp, metric, cardSleep, sleep, deep, rem, awake, json.RawMessage(evidence), json.RawMessage(sectionInput), headline).
+	err = s.pool.QueryRow(ctx, briefingMetricsQuery, steps, rhr, hrv, resp, metric, cardSleep, sleep, deep, rem, awake, json.RawMessage(evidence), json.RawMessage(sectionInput), headline, usualSleep).
 		Scan(&trends, &weekly, &quality, &results.Statuses, &results.Overall, &results.Details, &results.Summaries, &results.Steps)
 	if err == nil {
 		gridEvalMemoPut(ctx, s, key, briefingMetricResults{trends, weekly, quality, results})

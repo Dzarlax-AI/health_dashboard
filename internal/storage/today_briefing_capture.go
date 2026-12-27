@@ -39,6 +39,9 @@ func todayBriefingCapture(b *health.BriefingResponse, today string) (json.RawMes
 	metric, _ := d.SleepCardSeries()
 	steps, rhr, hrv, resp, sleep := d.CardTrendSeries(today)
 	trends := map[string]any{"Steps": steps, "RHR": rhr, "HRV": hrv, "Resp": resp}
+	if usual, ok := d.SleepUsual[d.LastDate]; ok {
+		trends["SleepUsual"] = usual
+	}
 	if metric == "night_sleep_total" {
 		trends["NightSleep"] = sleep
 	} else {
@@ -46,7 +49,7 @@ func todayBriefingCapture(b *health.BriefingResponse, today string) (json.RawMes
 	}
 	packet["trend_inputs_v2"] = trends
 	if max(len(d.Steps), len(d.Cal), len(d.Exercise), len(d.SpO2), len(d.VO2), len(d.Resp)) <= 30 {
-		packet["section_inputs_v1"] = briefingSectionInputs(d)
+		packet["section_inputs_v1"] = briefingSectionInputs(d.FinishedActivity(today))
 	}
 	inputs, err := json.Marshal(packet)
 	if err != nil {
@@ -70,6 +73,6 @@ func weeklyCaptureInputs(d health.RawMetrics) map[string]any {
 // briefingSectionInputs is the receipt's section_inputs_v1: the six series the
 // catalog replay scores. It is deliberately not the serving input
 // (health.SectionInputs), so captured receipts keep their content.
-func briefingSectionInputs(d *health.RawMetrics) map[string]any {
+func briefingSectionInputs(d health.RawMetrics) map[string]any {
 	return map[string]any{"Steps": d.Steps, "Cal": d.Cal, "Exercise": d.Exercise, "SpO2": d.SpO2, "VO2": d.VO2, "Resp": d.Resp}
 }

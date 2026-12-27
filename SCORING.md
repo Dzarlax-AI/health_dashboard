@@ -213,8 +213,9 @@ Max possible: 4 points (if both metrics available).
 ### Sleep section
 
 Inputs: sleep_total, sleep_deep, sleep_rem, sleep_awake (≥ 3 days required).
-Baseline here is `avg(all available days)` — the sleep section uses a simple
-duration-based point scale, not the ratio model.
+The points come from a fixed duration scale. The note beside the duration
+compares the latest night with the usual sleep (`usual_hours` of
+`grid_sleep_days`); without a usual value there is no note.
 
 **Night alignment.** The section reads calendar-aligned nights
 (`internal/health/aligned_daily.go`): each night's deep, REM and awake values
@@ -924,7 +925,7 @@ Documented rule: an alert when the HRV CV over the last 7 calendar days (≥ 4 d
 
 1. **Each readiness component requires a minimum of data** — sleep at least 9 values; in formula 5 heart rate and HRV need the night of D and at least 7 baseline nights of the same cohort. With less, the component is skipped and the remaining weights are renormalised. Formula 3 (old receipts) gives a neutral 70 when every component is skipped (`neutral_no_components`) and caps a missing same-day measurement at 65; formulas 4 and 5 have neither (fewer than two components means no score).
 
-2. **Section windows differ by design** — Recovery uses the nights and the norm of Readiness; Activity uses 3-day recent / the median of 28 days; Sleep / Cardio use 3-day recent / all-30-day baseline. The 3-day window makes these sections more responsive to acute changes, while the full-window baseline is acceptable because they use point-based or absolute-value scoring rather than ratio-based.
+2. **Section windows differ by design** — Recovery uses the nights and the norm of Readiness; Activity uses the last 3 finished days / the median of 28 days, and today joins only when it is over; Sleep scores the last 3 nights on a fixed scale and compares the latest night with the usual sleep. In Cardio, SpO₂ and breathing have fixed bounds, and VO₂max (a few values a month, too few for a usual value) compares its last 3 values with the mean of the 30-day window as a trend. The 3-day window makes these sections more responsive to acute changes.
 
 3. **Recovery % = Readiness score** — they are literally the same number, displayed twice (score and progress bar).
 

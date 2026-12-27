@@ -201,7 +201,7 @@ var en = LangStrings{
 	"energy_current_label":  "Available now",
 	"energy_drain_label":    "Used so far",
 	"trend_vs_7d":           "vs 7d",
-	"trend_vs_30d":          "vs 30d",
+	"trend_vs_usual":        "vs usual",
 
 	"energy_verdict_push_hard":         "Push hard",
 	"energy_availability_preliminary":  "preliminary",

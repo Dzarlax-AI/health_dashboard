@@ -22,7 +22,7 @@ func TestBriefingCardTrendStatusFollowsGoodDirection(t *testing.T) {
 	}
 	for _, night := range []bool{false, true} {
 		d := health.RawMetrics{LastDate: "2026-03-31", Steps: rise(8000), RHR: rise(55), HRV: rise(45), Resp: rise(14),
-			Sleep: rise(7)}
+			Sleep: rise(7), SleepUsual: map[string]float64{"2026-03-31": 7}}
 		sleepMetric := "sleep_total"
 		if night {
 			d.NightSleep, sleepMetric = rise(7), "night_sleep_total"
@@ -52,7 +52,7 @@ func TestBriefingCardCalendarGaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := trends["heart_rate_variability"]
-	if _, stale := trends["resting_heart_rate"]; stale || h.Has7 || !h.Has30 || h.Pct30 != 100 || trends["step_count"].Pct30 != -100 {
+	if _, stale := trends["resting_heart_rate"]; stale || h.Has7 || h.Has30 {
 		t.Fatal(trends)
 	}
 }
@@ -104,6 +104,39 @@ func TestBriefingCardColoursOnlyAChangeOverTheSpread(t *testing.T) {
 		}
 		if tr := trends["heart_rate_variability"]; tr.Status7 != c.want || tr.Status30 != c.want || tr.Pct7 == 0 {
 			t.Errorf("%s: %+v, want %s", c.name, tr, c.want)
+		}
+	}
+}
+
+// The second comparison of a card is the usual value every other reader shows: the median of the 28 days before,
+// at least 10 of them, and for sleep the stored usual hours, never a mean of the card's own series.
+func TestBriefingCardComparesWithTheUsualValue(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	hrv := []float64{60, 90, 90, 90}
+	for len(hrv) < 29 {
+		hrv = append(hrv, 40)
+	}
+	hrv = append(hrv, 500, 500) // days 29 and 30 before are outside the window
+	sleep := make([]float64, 20)
+	for i := range sleep {
+		sleep[i] = 5
+	}
+	d := health.RawMetrics{LastDate: "2026-03-31", HRV: hrv, RHR: hrv[:10], NightSleep: sleep}
+	for _, usual := range []map[string]float64{nil, {"2026-03-31": 8}} {
+		d.SleepUsual = usual
+		trends, _, _, _, err := db.briefingMetrics(t.Context(), &d, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tr := trends["heart_rate_variability"]; !tr.Has30 || tr.Pct30 != 50 {
+			t.Errorf("HRV: %+v, want +50 %% against the median 40", tr)
+		}
+		if tr := trends["resting_heart_rate"]; tr.Has30 || tr.Pct30 != 0 || tr.Status30 != "neutral" || !tr.Has7 {
+			t.Errorf("nine days before are no usual value: %+v", tr)
+		}
+		if tr := trends["night_sleep_total"]; tr.Has30 != (usual != nil) || usual != nil && tr.Pct30 != -37.5 {
+			t.Errorf("sleep with usual %v: %+v", usual, tr)
 		}
 	}
 }

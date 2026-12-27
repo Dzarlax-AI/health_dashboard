@@ -181,7 +181,7 @@ var sr = LangStrings{
 	"energy_current_label":  "Dostupno sada",
 	"energy_drain_label":    "Već potrošeno",
 	"trend_vs_7d":           "prema 7 d",
-	"trend_vs_30d":          "prema 30 d",
+	"trend_vs_usual":        "prema uobičajenom",
 
 	"energy_verdict_push_hard":         "Može jače",
 	"energy_availability_preliminary":  "preliminarno",

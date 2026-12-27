@@ -101,6 +101,7 @@ var rules = []rule{
 	{"the raw total of a night", regexp.MustCompile(`["']night_sleep_total["']`), map[string]string{
 		"cmd/seed_review_tenant/main.go":                               "writes the demo profile",
 		"experiments/dbt_metrics/macros/metric_lists.sql":              schema,
+		"experiments/dbt_metrics/macros/briefing_metric_trends.sql":    "names the series it was given",
 		"experiments/dbt_metrics/models/briefing_metric_trends_v1.sql": offline,
 		"internal/handler/health.go":                                   "receives the record of the phone",
 		"internal/handler/stand_worker.go":                             "offline test stand",

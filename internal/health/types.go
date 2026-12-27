@@ -28,6 +28,9 @@ type RawMetrics struct {
 	// `Sleep` in that case.
 	NightSleep       []float64
 	NightSleepByDate []DatedSample `json:"-"`
+	// SleepUsual is the usual sleep in hours by wake date (usual_hours of
+	// grid_sleep_days); a date without one has no entry.
+	SleepUsual map[string]float64 `json:"-"`
 	// A published sleep block explicitly owns presence and absence of each
 	// current-night stage in ReadinessEvidence.
 	SleepStagesDateAligned bool `json:"-"`

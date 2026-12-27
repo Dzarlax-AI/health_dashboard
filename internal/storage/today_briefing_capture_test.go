@@ -55,7 +55,7 @@ func TestInstalledBriefingSeriesReplay(t *testing.T) {
 	}
 	var actual map[string]health.MetricTrend
 	if err := tx.QueryRow(ctx, `select jsonb_object_agg(metric,jsonb_build_object('Pct7',pct7,'Pct30',pct30,'Status7',status7,'Status30',status30,
-		'Has7',coalesce(baseline7<>0,false),'Has30',coalesce(baseline30<>0,false))) from `+g("briefing_metric_trends_v1")+` where profile=current_user and capture=to_jsonb($1::text)`, key).Scan(&actual); err != nil || len(actual) != 5 || !reflect.DeepEqual(actual, trends) {
+		'Has7',coalesce(baseline7<>0,false),'Has30',coalesce(usual<>0,false))) from `+g("briefing_metric_trends_v1")+` where profile=current_user and capture=to_jsonb($1::text)`, key).Scan(&actual); err != nil || len(actual) != 5 || !reflect.DeepEqual(actual, trends) {
 		t.Fatalf("card trends: %v, got %+v want %+v", err, actual, trends)
 	}
 	exec("insert into daily_scores(date) values($1) on conflict do nothing", d.LastDate)

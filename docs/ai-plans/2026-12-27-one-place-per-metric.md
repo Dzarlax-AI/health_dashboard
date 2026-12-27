@@ -205,8 +205,8 @@ All steps go as commits of one branch, not as separate PRs: there is one deploy,
 
 **Left as is, known**
 
-- The "Sleep" and "Heart" sections compare the last 3 days with the 30-day average; the cards show the change against the 30-day average.
-- Steps for the last 3 days include today's incomplete day, so in the morning the "Activity" section may look worse. Not checked on data.
+- VO₂max in the "Heart" section is a trend: the last 3 values against the mean of 30 days. It is measured too rarely for a usual value.
+- Fixed afterwards (guidance rule 4): the "Sleep" section and the cards compared with the 30-day average, and "Activity" counted today's incomplete day.
 - The main page query weights heart rate and temperature by the number of measurements of different devices.
 - The "the record is not confirmed yet" texts remain in the code, but can no longer reach the reader.
 
