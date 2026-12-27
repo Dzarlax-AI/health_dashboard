@@ -358,6 +358,12 @@ func (r renderer) findingName(f ResultFinding) string {
 
 func (r renderer) stateWord(direction string) string { return r.text("monitor.state." + direction) }
 
+// weekShiftText is the alert text of a week shift. A rise and a fall have different
+// ordinary causes, so each direction has its own words.
+func (r renderer) weekShiftText(key, direction string) string {
+	return r.text("insight." + key + "." + direction)
+}
+
 // findingText renders the fact line and the personal norm of one finding.
 func (r renderer) findingText(f ResultFinding) (string, string) {
 	short := strings.HasSuffix(f.TextKey, ".short")
@@ -387,7 +393,7 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 		return r.text("insight.sleep_debt_3n."+form, "total", Duration(r.lang, math.Abs(total)/60)), detail
 	case IsWeekShift(f.FindingKey):
 		// The former alert text, in full on every day it holds.
-		return r.text("insight." + f.FindingKey + ".full"), ""
+		return r.weekShiftText(f.FindingKey, f.Direction), ""
 	case f.Kind == "trend_positive":
 		now, _ := Float(f.Values, "now")
 		before, _ := Float(f.Values, "before")
@@ -435,7 +441,7 @@ func (r renderer) line(l ResultLine) (health.InsightFinding, bool) {
 	var text string
 	switch {
 	case IsWeekShift(l.FindingKey):
-		text = r.text("insight." + l.FindingKey + ".full")
+		text = r.weekShiftText(l.FindingKey, l.Direction)
 	case l.FindingKey == "recovery_strain":
 		text = r.text("insight.chronic.recovery_strain", "days", fmt.Sprint(l.Streak))
 	default:
@@ -613,7 +619,7 @@ func Render(in RenderInput) *View {
 		}
 		for _, o := range res.Omitted {
 			if IsWeekShift(o.FindingKey) {
-				if text := r.text("insight." + o.FindingKey + ".full"); text != "" {
+				if text := r.weekShiftText(o.FindingKey, o.Direction); text != "" {
 					view.omittedShifts = append(view.omittedShifts, health.InsightFinding{Key: o.FindingKey, Kind: o.Kind, Direction: o.Direction, Text: text})
 				}
 			}

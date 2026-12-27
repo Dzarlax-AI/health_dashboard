@@ -57,7 +57,8 @@ import (
 const chronicLoadFormulaVersion = 2
 
 // Feature version 3: z45 uses a prior-only baseline window (chip_feature_windows_v1).
-const chronicLoadFeatureVersion = 3
+// Feature version 4: z45 needs at least 14 earlier days, not 2.
+const chronicLoadFeatureVersion = 4
 
 // Per-tenant settings keys for Chronic Load calibration. Both default
 // to the values calibrated on the `health` tenant in PR #97; other

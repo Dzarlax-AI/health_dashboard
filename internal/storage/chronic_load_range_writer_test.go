@@ -327,8 +327,10 @@ func runChronicRangeIn(t *testing.T, db *DB, from, to string, batch, brokenEpoch
 }
 
 // Golden digest of the full output set, produced by the per-date writer on
-// origin/main (43c266e) before the range writer existed, from the fixture above.
-const chronicRangeGoldenDigest = "f2a5cbf0f560e7630fd62469322cd754"
+// origin/main (43c266e) before the range writer existed, from the fixture above,
+// then once more for feature version 4 (z45 from 14 earlier days): with the limit
+// and the version put back the digest is the original f2a5cbf0f560e7630fd62469322cd754.
+const chronicRangeGoldenDigest = "457f243ee5af5fc3bf38fef6e32e0267"
 
 func TestChronicLoadRangeWriterMatchesPerDate(t *testing.T) {
 	if testing.Short() {

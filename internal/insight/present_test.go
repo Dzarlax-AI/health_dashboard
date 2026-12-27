@@ -514,9 +514,9 @@ func TestNightAndPreliminaryTextsInEveryLanguage(t *testing.T) {
 
 func TestWeekShiftFindingsRenderAsAlertsInEveryLanguage(t *testing.T) {
 	want := map[string][2]string{
-		"en": {"Your breathing rate is well outside your usual.", "Your wrist temperature is well outside your usual."},
-		"ru": {"Частота дыхания заметно отличается от обычной.", "Температура запястья заметно отличается от обычной."},
-		"sr": {"Frekvencija disanja je primetno drugačija nego obično.", "Temperatura zgloba je primetno drugačija nego obično."},
+		"en": {"Your breathing rate is well above your usual.", "Your wrist temperature is well below your usual."},
+		"ru": {"Частота дыхания заметно выше обычной.", "Температура запястья заметно ниже обычной."},
+		"sr": {"Frekvencija disanja je primetno viša nego obično.", "Temperatura zgloba je primetno niža nego obično."},
 	}
 	for lang, texts := range want {
 		res := syntheticResult()
@@ -545,7 +545,7 @@ func TestWeekShiftFindingsRenderAsAlertsInEveryLanguage(t *testing.T) {
 	// A week shift the card limit omitted is still an alert.
 	res := syntheticResult()
 	res.Findings, res.Lines = nil, nil
-	res.Omitted = []ResultOmitted{{FindingKey: "wrist_temp_week_shift", Kind: "multiday", Direction: "above"}, {FindingKey: "hrv_below", Kind: "signal", Direction: "below"}}
+	res.Omitted = []ResultOmitted{{FindingKey: "wrist_temp_week_shift", Kind: "multiday", Direction: "below"}, {FindingKey: "hrv_below", Kind: "signal", Direction: "below"}}
 	omitted := renderLang(t, "en", SourceExact, res).Alerts()
 	if len(omitted) != 1 || omitted[0].Metric != "wrist_temperature" || !strings.HasPrefix(omitted[0].Text, want["en"][1]) {
 		t.Fatalf("omitted week shift alerts = %+v", omitted)
