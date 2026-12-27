@@ -106,13 +106,13 @@ const sleepOnsetEndHour = 18
 // (stage_night_v1).
 func isSleepSegmentMetric(metric string) bool {
 	switch metric {
-	case "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified":
-		return true
+	case "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified", "sleep_awake":
+		return true // time awake is taken out of the sleep, so it moves its ends too
 	}
 	return false
 }
 
-// sleepSegmentMetricsSQL lists the metrics of isSleepSegmentMetric.
+// sleepSegmentMetricsSQL lists the metrics that record time asleep.
 const sleepSegmentMetricsSQL = `('sleep_deep','sleep_rem','sleep_core','sleep_unspecified')`
 
 // daysBefore returns the day before each date: the days whose onset the sleep

@@ -73,14 +73,7 @@ func (s *DB) historicalSnapshot(ctx context.Context, date, lang string, enrich f
 	if err != nil {
 		return nil, err
 	}
-	if resp.Sleep != nil && data.ReadinessEvidence != nil {
-		latest := data.ReadinessEvidence.SleepDuration
-		if latest.Present && latest.Value != nil && latest.SourceDate == date {
-			value := *latest.Value
-			resp.Sleep.LatestTotal = &value
-			resp.Sleep.LatestDate = latest.SourceDate
-		}
-	}
+	setLatestNight(resp.Sleep, data, date)
 	if err := s.applyHistoricalEnergySnapshot(ctx, resp, date, lang); err != nil {
 		return nil, err
 	}

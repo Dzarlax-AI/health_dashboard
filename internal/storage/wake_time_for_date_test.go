@@ -56,12 +56,41 @@ func TestWakeTimesLateNight(t *testing.T) {
 		{"an evening nap before a late night", []sleepSegment{run(-4, -2.5), run(3, 9.5), usual}, 9.5, 0.5, false},
 		{"a short early night still counts", []sleepSegment{run(1, 3), usual}, 3, 0.5, false},
 		{"awake for a day and more: a night is missing", []sleepSegment{run(1, 7), run(24+7.5, 24+12)}, 7, 22, true},
+		{"the next night is not there yet", []sleepSegment{run(1, 9)}, 9, 22, true},
 		{"awake just under a day", []sleepSegment{run(1, 7.5), run(24+7, 24+12)}, 7.5, 7, false},
 	} {
 		wake, onset, imputed := storedWakeTimes(t, db, c.runs, d)
 		if math.Abs(wake-c.wake) > 0.001 || math.Abs(onset-c.onset) > 0.001 || imputed != c.imputed {
 			t.Errorf("%s: %v %v imputed=%v, want %v %v imputed=%v", c.name, wake, onset, imputed, c.wake, c.onset, c.imputed)
 		}
+	}
+}
+
+// A night recorded in another offset than the profile's belongs to the local date it ends.
+func TestWakeTimesStagesStampedInUTC(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	loc, err := time.LoadLocation("Australia/Brisbane")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
+	night := func(day int) sleepSegment {
+		return sleepSegment{Start: d.AddDate(0, 0, day).Add(-time.Hour).UTC(), End: d.AddDate(0, 0, day).Add(7 * time.Hour).UTC()}
+	}
+	wake, onset, imputed := storedWakeTimes(t, db, []sleepSegment{night(0), night(1)}, d)
+	if math.Abs(wake-7) > 0.001 || math.Abs(onset-23) > 0.001 || imputed {
+		t.Fatalf("%v %v imputed=%v", wake, onset, imputed)
+	}
+}
+
+// Time awake moves the falling asleep, so it reaches the day before as a stage does.
+func TestAwakeStageReachesTheDayBefore(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	got := db.gridPointSpillDates([]MetricPoint{{MetricName: "sleep_awake", Date: "2026-05-13 00:30:00 +0000", Source: "Watch", Units: "hr", Qty: 0.5}})
+	if len(got) != 1 || got[0] != "2026-05-12" {
+		t.Fatalf("dates %v", got)
 	}
 }
 

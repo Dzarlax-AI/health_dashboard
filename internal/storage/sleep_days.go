@@ -46,20 +46,20 @@ func (s *DB) rebuildSleepDays(ctx context.Context, from, last string) error {
 }
 
 // sentSleepSQL is what each device sent for the dates first..last (SQL text): the main
-// night (night_sleep_total) and the day totals of the stages.
+// night (night_sleep_total), the day total with its naps, and the day totals of the stages.
 func sentSleepSQL(first, last string) string {
 	stage := func(name string) string {
 		return "sum(qty) filter (where metric_name = 'sleep_" + name + "')::float8 as " + name
 	}
-	return `(select date, source, max(night) as hours, max(deep) as deep, max(rem) as rem, max(core) as core, max(unspecified) as unspecified, max(awake) as awake from (
-		select c.wake_date as date, c.source, m.qty::float8 as night, null::float8 as deep, null::float8 as rem, null::float8 as core, null::float8 as unspecified, null::float8 as awake
+	return `(select date, source, max(night) as hours, max(total) as total, max(deep) as deep, max(rem) as rem, max(core) as core, max(unspecified) as unspecified, max(awake) as awake from (
+		select c.wake_date as date, c.source, m.qty::float8 as night, null::float8 as total, null::float8 as deep, null::float8 as rem, null::float8 as core, null::float8 as unspecified, null::float8 as awake
 		  from night_sleep_coverage_commitments c
 		  join metric_points m on m.metric_name = 'night_sleep_total' and m.date = c.metric_date and m.source = c.source and m.quality = 'ok' and m.qty > 0
 		 where c.wake_date between ` + first + ` and ` + last + `
 		union all
-		select substring(date,1,10), source, null, ` + stage("deep") + `, ` + stage("rem") + `, ` + stage("core") + `, ` + stage("unspecified") + `, ` + stage("awake") + `
+		select substring(date,1,10), source, null, ` + stage("total") + `, ` + stage("deep") + `, ` + stage("rem") + `, ` + stage("core") + `, ` + stage("unspecified") + `, ` + stage("awake") + `
 		  from metric_points
-		 where metric_name in ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake') and qty > 0 and quality = 'ok'
+		 where metric_name in ('sleep_total','sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake') and qty > 0 and quality = 'ok'
 		   and substring(date,1,10) between ` + first + ` and ` + last + ` and ` + dbtmetrics.KeepSleepPointSQL() + `
 		 group by 1, 2) q group by date, source)`
 }
@@ -201,4 +201,102 @@ func nightsOfSleepDays(sent []health.DatedSample, days map[string]sleepDay) []he
 	}
 	slices.SortFunc(out, func(a, b health.DatedSample) int { return strings.Compare(b.Date, a.Date) })
 	return out[:min(len(out), storedInputsWindowDays)]
+}
+
+// latestSleepDay replaces the latest value of a sleep metric by the one of
+// grid_sleep_days, as the day series does (withSleepDays): a date with a row is that row
+// and nothing else. date and value are what the caller found over the points up to
+// through; a zero date is none.
+func (s *DB) latestSleepDay(ctx context.Context, metric, through, date string, value float64) (string, float64, error) {
+	column := sleepDayColumn(metric)
+	if column == "" {
+		return date, value, nil
+	}
+	var told bool
+	var latest *string
+	var stored *float64
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM grid_sleep_days WHERE date = $2), d.date, d.value
+		FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT date, `+column+` AS value FROM grid_sleep_days
+			WHERE date <= $1 AND `+column+` > 0 ORDER BY date DESC LIMIT 1) d ON true`, through, date).Scan(&told, &latest, &stored)
+	if err != nil {
+		return "", 0, fmt.Errorf("latest sleep day: %w", err)
+	}
+	switch {
+	case latest != nil && (told || *latest > date):
+		return *latest, *stored, nil
+	case told:
+		return "", 0, nil
+	}
+	return date, value, nil
+}
+
+// applySleepDayCards gives the sleep cards the values of grid_sleep_days.
+func (s *DB) applySleepDayCards(ctx context.Context, cards []dashboardCardInput) error {
+	for i := range cards {
+		c := &cards[i]
+		if sleepDayColumn(c.Metric) == "" {
+			continue
+		}
+		on := func(day string, value float64) (*float64, error) {
+			date, v, err := s.latestSleepDay(ctx, c.Metric, day, day, value)
+			if err != nil || date != day {
+				return nil, err
+			}
+			return &v, nil
+		}
+		if c.Measured != nil {
+			v, err := on(c.Today, *c.Measured)
+			if err != nil {
+				return err
+			}
+			c.Measured = v
+		} else if date, v, err := s.latestSleepDay(ctx, c.Metric, c.Today, "", 0); err != nil {
+			return err
+		} else if date == c.Today {
+			c.Measured = &v
+		}
+		if c.Previous != nil {
+			v, err := on(*c.Previous, c.PreviousValue)
+			if err != nil {
+				return err
+			}
+			c.PreviousValue = 0
+			if v != nil {
+				c.PreviousValue = *v
+			}
+		}
+		carried, value := "", 0.0
+		if c.CarryDate != nil && c.CarryValue != nil {
+			carried, value = *c.CarryDate, *c.CarryValue
+		}
+		carried, value, err := s.latestSleepDay(ctx, c.Metric, subtractDays(c.Today, 1), carried, value)
+		if err != nil {
+			return err
+		}
+		c.CarryDate, c.CarryValue = nil, nil
+		if carried != "" {
+			c.CarryDate, c.CarryValue = &carried, &value
+		}
+	}
+	return nil
+}
+
+// setLatestNight puts the night of date into the sleep section. It is the night itself
+// where that is known: the report and its updates compare this number with the night,
+// and a nap would keep them apart.
+func setLatestNight(sleep *health.SleepAnalysis, data *health.RawMetrics, date string) {
+	if sleep == nil || data.ReadinessEvidence == nil {
+		return
+	}
+	latest := data.ReadinessEvidence.SleepDuration
+	if !latest.Present || latest.Value == nil || latest.SourceDate != date {
+		return
+	}
+	value := *latest.Value
+	for _, night := range data.NightSleepByDate {
+		if night.Date == date && night.Val > 0 {
+			value = night.Val
+		}
+	}
+	sleep.LatestTotal, sleep.LatestDate = &value, date
 }

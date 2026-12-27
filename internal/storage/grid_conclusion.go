@@ -80,7 +80,7 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 		case when g.date = %s then %f else 1 end::float8 as now_part
 		from (select to_char(x,'YYYY-MM-DD') as date from generate_series(%s::date, %s::date, interval '1 day') x) g)`,
 		today, now.Hour(), today, float64(now.Minute())/60, sqlTextLiteral(first), sqlTextLiteral(last))
-	days := `(select r.date, r.display_score as score, n.night_hours as sleep, i.confidence as illness,
+	days := `(select r.date, r.display_score as score, n.night_hours as sleep, n.usual_hours as sleep_usual, i.confidence as illness,
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'sick' and k.status in ('answered','late_answered'))
 			or exists (select 1 from person_facts f where f.code='cold'
 				and f.starts_on <= r.date::date and (f.expires_on is null or f.expires_on >= r.date::date)

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -21,7 +22,9 @@ func TestNightIngestPrecedence(t *testing.T) {
 		hours    float64
 		deep     float64
 		deepAt   string
-		sequence int // receipt order; the steps below give the processing order
+		sequence int    // receipt order; the steps below give the processing order
+		more     string // "summary": a day total without stages; "nap": deep sleep at 15:00 the day before
+		same     int    // the receipt whose night this one repeats
 	}
 	complete, partial := health.NightCaptureComplete, health.NightCapturePartial
 	for _, tc := range []struct {
@@ -32,26 +35,50 @@ func TestNightIngestPrecedence(t *testing.T) {
 		deep   map[string]float64 // stored deep sleep of the watch
 	}{
 		{"history finishes a partial night of the same device",
-			[]receipt{{false, watch, partial, 5, 1, "01:00", 1}, {true, watch, complete, 7, 1.5, "01:00", 2}},
+			[]receipt{{false, watch, partial, 5, 1, "01:00", 1, "", 0}, {true, watch, complete, 7, 1.5, "01:00", 2, "", 0}},
 			watch, 7, map[string]float64{"01:00": 1.5}},
 		{"history of one device keeps the complete ordinary night of another",
-			[]receipt{{false, watch, partial, 3, 0, "", 1}, {false, ring, complete, 8, 0, "", 2}, {true, watch, complete, 7, 0, "", 3}},
+			[]receipt{{false, watch, partial, 3, 0, "", 1, "", 0}, {false, ring, complete, 8, 0, "", 2, "", 0}, {true, watch, complete, 7, 0, "", 3, "", 0}},
 			ring, 8, nil},
 		{"history of a device without a night keeps the ordinary night of another",
-			[]receipt{{false, ring, complete, 8, 0, "", 1}, {true, watch, complete, 7, 0, "", 2}},
+			[]receipt{{false, ring, complete, 8, 0, "", 1, "", 0}, {true, watch, complete, 7, 0, "", 2, "", 0}},
 			ring, 8, nil},
 		{"an ordinary correction processed after a later history receipt wins",
-			[]receipt{{true, watch, complete, 7, 1, "01:00", 2}, {false, watch, complete, 6, 2, "02:00", 1}},
+			[]receipt{{true, watch, complete, 7, 1, "01:00", 2, "", 0}, {false, watch, complete, 6, 2, "02:00", 1, "", 0}},
 			watch, 6, map[string]float64{"02:00": 2}},
 		{"partial, then history, then the delayed ordinary correction",
-			[]receipt{{false, watch, partial, 5, 0, "", 1}, {true, watch, complete, 7, 0, "", 3}, {false, watch, complete, 6, 0, "", 2}},
+			[]receipt{{false, watch, partial, 5, 0, "", 1, "", 0}, {true, watch, complete, 7, 0, "", 3, "", 0}, {false, watch, complete, 6, 0, "", 2, "", 0}},
 			watch, 6, nil},
 		{"history brings no stages into an ordinary night that has its own",
-			[]receipt{{false, watch, complete, 6, 2, "02:00", 1}, {true, watch, complete, 7, 1, "01:00", 2}},
+			[]receipt{{false, watch, complete, 6, 2, "02:00", 1, "", 0}, {true, watch, complete, 7, 1, "01:00", 2, "", 0}},
 			watch, 6, map[string]float64{"02:00": 2}},
 		{"history fills the stages an ordinary night came without",
-			[]receipt{{false, watch, complete, 6, 0, "", 1}, {true, watch, complete, 7, 1, "01:00", 2}},
+			[]receipt{{false, watch, complete, 6, 0, "", 1, "", 0}, {true, watch, complete, 7, 1, "01:00", 2, "", 0}},
 			watch, 6, map[string]float64{"01:00": 1}},
+		{"a partial history night adds no stages to a complete ordinary one",
+			[]receipt{{false, watch, complete, 6, 2, "02:00", 1, "", 0}, {true, watch, partial, 5, 1, "01:00", 2, "", 0}},
+			watch, 6, map[string]float64{"02:00": 2}},
+		{"an ordinary night equal to the history one protects it",
+			[]receipt{{true, watch, complete, 7, 1, "01:00", 1, "", 0}, {false, watch, complete, 7, 1, "01:00", 2, "", 1}, {true, watch, complete, 6, 2, "02:00", 3, "", 0}},
+			watch, 7, map[string]float64{"01:00": 1}},
+		{"a day total without stages keeps the stages of history",
+			[]receipt{{true, watch, complete, 7, 1, "01:00", 1, "", 0}, {false, watch, complete, 6, 0, "", 2, "summary", 0}},
+			watch, 6, map[string]float64{"01:00": 1}},
+		{"a correction of the night keeps the nap of history",
+			[]receipt{{true, watch, complete, 7, 1, "01:00", 1, "nap", 0}, {false, watch, complete, 6, 2, "02:00", 2, "", 0}},
+			watch, 6, map[string]float64{"02:00": 2, "15:00": 0.5}},
+		{"an ordinary partial night equal to the history one protects it",
+			[]receipt{{true, watch, partial, 5, 0, "", 1, "", 0}, {false, watch, partial, 5, 0, "", 2, "", 1}, {true, watch, partial, 3, 0, "", 3, "", 0}},
+			watch, 5, nil},
+		{"a losing history night still brings its nap",
+			[]receipt{{false, watch, complete, 6, 2, "02:00", 1, "", 0}, {true, watch, complete, 7, 1, "01:00", 2, "nap", 0}},
+			watch, 6, map[string]float64{"02:00": 2, "15:00": 0.5}},
+		{"history fills the stages an ordinary day total came without",
+			[]receipt{{false, watch, complete, 6, 0, "", 1, "summary", 0}, {true, watch, complete, 7, 1, "01:00", 2, "", 0}},
+			watch, 6, map[string]float64{"01:00": 1}},
+		{"a correction removes a long stage it overlaps",
+			[]receipt{{true, watch, complete, 7, 4, "00:10", 1, "", 0}, {false, watch, complete, 6, 2, "03:30", 2, "", 0}},
+			watch, 6, map[string]float64{"03:30": 2}},
 	} {
 		for _, replay := range []bool{false, true} {
 			t.Run(tc.name+map[bool]string{false: "", true: ", replayed"}[replay], func(t *testing.T) {
@@ -81,7 +108,16 @@ func TestNightIngestPrecedence(t *testing.T) {
 					if step.deep > 0 {
 						points = append(points, MetricPoint{MetricName: "sleep_deep", Date: day + " " + step.deepAt + ":00 +0000", Source: step.source, Units: "hr", Qty: step.deep})
 					}
+					switch step.more {
+					case "summary":
+						points = append(points, MetricPoint{MetricName: "sleep_total", Date: day + " 00:00:00 +0000", Source: step.source, Units: "hr", Qty: step.hours})
+					case "nap":
+						points = append(points, MetricPoint{MetricName: "sleep_deep", Date: noon.AddDate(0, 0, -1).Format(time.DateOnly) + " 15:00:00 +0000", Source: step.source, Units: "hr", Qty: 0.5})
+					}
 					generation := time.Duration(step.sequence).String()
+					if step.same != 0 {
+						generation = time.Duration(step.same).String()
+					}
 					coverage := NightSleepCoverageCommitment{
 						WakeDate: day, MetricDate: point.Date, Source: step.source, SourceEpoch: "fixture",
 						CaptureCompleteness: step.capture, CoverageGeneration: generation, InputHash: generation,
@@ -101,8 +137,12 @@ func TestNightIngestPrecedence(t *testing.T) {
 					Scan(&source, &capture, &hours); err != nil {
 					t.Fatal(err)
 				}
-				if source != tc.source || capture != complete || float32(hours) != float32(tc.hours) {
-					t.Fatalf("night = %s %s %g, want %s complete %g", source, capture, hours, tc.source, tc.hours)
+				want := partial
+				if slices.ContainsFunc(tc.steps, func(r receipt) bool { return r.capture == complete }) {
+					want = complete
+				}
+				if source != tc.source || capture != want || float32(hours) != float32(tc.hours) {
+					t.Fatalf("night = %s %s %g, want %s %s %g", source, capture, hours, tc.source, want, tc.hours)
 				}
 				rows, err := db.pool.Query(ctx, `SELECT substring(date,12,5), qty FROM metric_points WHERE metric_name='sleep_deep' AND source=$1`, watch)
 				if err != nil {

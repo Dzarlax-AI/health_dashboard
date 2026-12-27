@@ -67,7 +67,8 @@ func (s *DB) awakeAt(ctx context.Context, date string, at time.Time) (*factsWait
 // WakeTimes is one resolved day of WakeTimesForDatesContext.
 type WakeTimes struct {
 	WakeHour, OnsetHour float64
-	Imputed             bool
+	Imputed             bool // one of the two is a default
+	WakeKnown           bool // WakeHour is the waking of a recorded night
 }
 
 // WakeTimesForDatesContext reads the waking of each date and the falling asleep that
@@ -109,11 +110,15 @@ func (s *DB) WakeTimesForDatesContext(ctx context.Context, dates []time.Time, lo
 		// of a clock change resolveAwakeBounds would put an onset after 23 h 15 min
 		// awake on the date of the wake.
 		if !wakeOK || !onsetOK || wallClock(onset.Start, loc).Sub(wallClock(wake.End, loc)) >= 24*time.Hour {
-			// Both fall back together so that consumers don't mix real and fake.
+			// A recorded waking counts at once: the next night is hours away. Only a
+			// waking after the default evening leaves no such day.
 			out[i] = WakeTimes{WakeHour: 7, OnsetHour: 22, Imputed: true}
+			if hour := hourOfDay(wake.End.In(loc)); wakeOK && hour < out[i].OnsetHour {
+				out[i].WakeHour, out[i].WakeKnown = hour, true
+			}
 			continue
 		}
-		out[i] = WakeTimes{WakeHour: hourOfDay(wake.End.In(loc)), OnsetHour: hourOfDay(onset.Start.In(loc))}
+		out[i] = WakeTimes{WakeHour: hourOfDay(wake.End.In(loc)), OnsetHour: hourOfDay(onset.Start.In(loc)), WakeKnown: true}
 	}
 	return out, nil
 }

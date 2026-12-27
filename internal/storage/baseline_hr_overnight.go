@@ -51,11 +51,11 @@ func (s *DB) ComputeOvernightHRBaselineContext(ctx context.Context, date string,
 		return 0, false, false, err
 	}
 
-	wakeHour, _, wakeImputed, wakeOK, err := s.WakeTimeForDateContext(ctx, date, loc)
+	wakes, err := s.WakeTimesForDatesContext(ctx, []time.Time{d}, loc)
 	if err != nil {
 		return 0, false, false, err
 	}
-	start, end, imputed := resolveBaselineWindow(d, wakeHour, wakeImputed, wakeOK, loc)
+	start, end, imputed := resolveBaselineWindow(d, wakes[0].WakeHour, !wakes[0].WakeKnown, true, loc)
 
 	// metric_points.date is TEXT in "YYYY-MM-DD HH:MM:SS ±TZ" format —
 	// lexicographic compare is correct for ISO timestamps. Format the

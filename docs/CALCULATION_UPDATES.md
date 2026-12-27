@@ -39,9 +39,17 @@ The time comes from the data and never from the clock of the calculation, so eve
 
 **Usual sleep.** The median of the nights of the same device, from three hours up, over the 28 dates before, at least ten of them. The report, the comparison (`SleepComparisonRuleVersion` `night_state_v1`), the insights (optional `sleep_usual` in the receipt) and MCP read the stored value. An older insight receipt keeps the old rule, so its replay does not change. The view `sleep_duration_reference_v1` stays in the contract without a reader.
 
-**Phone record.** `completed_night_sleep` is what the phone sent. A complete record is final at once; the minute job that finalized nights at 18:00 is gone. An ordinary upload outranks history in any order; a complete history night finishes a partial one and never replaces a complete one.
+**Phone record.** `completed_night_sleep` is what the phone sent. A complete record is final at once; the minute job that finalized nights at 18:00 is gone. An ordinary upload outranks history in any order, also when it repeats the history night exactly; a complete history night finishes a partial one and never replaces a complete one. A history night that lost brings no stages into a sleep that has its own; its naps still arrive. An ordinary correction removes only the history points it replaces: the stages of the same sleep and the total, never a nap or stages it did not send.
 
-**Sleep balance** (`sleep-duration-balance-v3`). A finished night enters the current period at once as its provisional part, and the period closed at noon replaces it.
+**Sleep balance** (`sleep-duration-balance-v3`). A finished night enters the current period at once as its provisional part, and the period closed at noon replaces it. A correction of a date whose period is the night itself queues the balance again, old dates included.
+
+**Waking today.** A recorded waking counts at once, also while the next night is still ahead: the overnight pulse window and the awake window start from it. Only the falling asleep is a default then (`WakeTimes.WakeKnown`).
+
+**Devices without stages.** Readiness reads the main night the device sent, as the Sleep screen does; the day total, which counts naps, only where no night was sent apart. A night belongs to the local date it ends in the time zone of the profile, whatever offset its stages carry.
+
+**Day conclusion.** Short night and sleep debt use `usual_hours` of each night, so a change of device is neither. Debt: the last three nights were more than half an hour shorter than usual on average.
+
+**Dashboard cards and latest values** of the sleep metrics are the row of `grid_sleep_days`, as the charts are.
 
 **Readers moved.** Awake window (rule 3), night heart rate, Energy, day stress, recovery stability (formula and feature version 5; the recovery phase runs after baseline), day conclusion (rule 3), messages of the day, MCP.
 

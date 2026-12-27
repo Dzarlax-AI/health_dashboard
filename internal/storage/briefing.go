@@ -773,14 +773,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	}
 	resp.SleepRegularityIndex = data.SleepRegularityIndex
 	resp.SleepRegularityNights = data.SleepRegularityNights
-	if resp.Sleep != nil && data.ReadinessEvidence != nil {
-		latest := data.ReadinessEvidence.SleepDuration
-		if latest.Present && latest.Value != nil && latest.SourceDate == *lastDate {
-			value := *latest.Value
-			resp.Sleep.LatestTotal = &value
-			resp.Sleep.LatestDate = latest.SourceDate
-		}
-	}
+	setLatestNight(resp.Sleep, data, *lastDate)
 
 	// EnergyBank v2 half-cutover (PR #43): when a v2 snapshot exists
 	// for `lastDate`, override the displayed bank/capacity/drain with

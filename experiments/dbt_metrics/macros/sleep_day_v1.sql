@@ -23,7 +23,7 @@
 --    NULL when the device told no stage apart, because then it is not known.
 -- picks: date, source, value of the picked nights; nights: the sleep rows of
 -- grid_device_nights from three days around; points: metric_points; sent: date, source,
--- hours (the main night each device sent) and deep, rem, core, unspecified, awake (the
+-- hours (the main night each device sent), total (the day, naps included) and deep, rem, core, unspecified, awake (the
 -- totals it sent for the date).
 with chosen as materialized (
     select date, source, value from {{ picks }} p
@@ -122,8 +122,8 @@ cross join lateral (
       and substring(q.date, 1, 10) between to_char(part.date::date - 30, 'YYYY-MM-DD') and to_char(part.date::date - 1, 'YYYY-MM-DD')
 ) told
 union all
-select c.date, c.source, 'sent', null, null, s.hours, case when s.hours is not null then greatest(c.value - s.hours, 0) end,
-       greatest(c.value, s.hours), s.deep, s.rem, s.core, s.unspecified, s.awake, n.provisional
+select c.date, c.source, 'sent', null, null, s.hours, case when s.hours is not null then greatest(coalesce(s.total, c.value) - s.hours, 0) end,
+       greatest(c.value, s.hours, s.total), s.deep, s.rem, s.core, s.unspecified, s.awake, n.provisional
 from chosen c
 join {{ nights }} n on n.date = c.date and n.source = c.source
 left join {{ sent }} s on s.date = c.date and s.source = c.source

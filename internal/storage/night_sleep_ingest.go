@@ -288,8 +288,12 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 		) OR EXISTS (
 			SELECT FROM completed_night_sleep WHERE wake_date=$1 AND capture_completeness='complete'
 		)`, day, source, entry.coverage.InputHash == "").Scan(&protected)
-		if err != nil || protected {
+		if err != nil {
 			return none, err
+		}
+		if protected {
+			history, _, err := historyReceipts(ctx, tx, id, 0)
+			return nightIngestOutcome{outranked: history}, err
 		}
 	}
 	if entry.coverage.InputHash == "" {
@@ -336,13 +340,12 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 		}
 	}
 	fingerprint := nightIngestFingerprint(entry.coverage.InputHash, entry.point.Units, entry.point.Qty)
-	if version.Active == fingerprint || (full && version.FullSeen[fingerprint]) {
-		return none, nil
-	}
 	// An ordinary receipt outranks a history one, whatever the order they are
-	// processed in (plan O7 A3): history never replaces an ordinary version, and a
-	// complete ordinary night replaces a history one even when it is processed late.
+	// processed in (plan O7 A3): history never replaces an ordinary version, and an
+	// ordinary night no less complete replaces a history one even when it is processed late.
 	// A complete night finishes a partial one of the same device and corrects nothing.
+	// This comes before the check for a repeat: an ordinary night equal to the stored
+	// history one takes it over, so that later history cannot replace it.
 	finishes := full && prior.capture == health.NightCapturePartial
 	var corrects bool
 	if version.RecordID != 0 {
@@ -353,7 +356,10 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 		if incomingHistory && !activeHistory && !finishes {
 			return nightIngestOutcome{outranked: true}, nil
 		}
-		corrects = full && !incomingHistory && activeHistory
+		corrects = !incomingHistory && activeHistory && (full || prior.capture == health.NightCapturePartial)
+	}
+	if !corrects && (version.Active == fingerprint || (full && version.FullSeen[fingerprint])) {
+		return none, nil
 	}
 	olderReceipt := received.Before(version.ReceivedAt) || (received.Equal(version.ReceivedAt) && id <= version.RecordID)
 	if olderReceipt && !finishes && !corrects {
@@ -443,10 +449,11 @@ func historyReceipts(ctx context.Context, tx pgx.Tx, first, second int64) (bool,
 }
 
 // alignNightStages makes the sleep points of a night follow the decision about its
-// total. A history night an ordinary version outranked brings no stages where that
-// device already has ordinary ones; an ordinary night that replaced a history version
-// and brings its own stages removes the history ones first. It returns the points left
-// to write and the days it cleared.
+// total. A history night an ordinary version outranked brings no stages into a sleep
+// that device already has ordinary ones of, and no second total; an ordinary night that replaced a history version
+// first removes the history points it brings a replacement for: the stages of the same
+// sleep (less than three hours away, as in stage_night_v1) and the total. A nap of the
+// same day stays. It returns the points left to write and the days it cleared.
 func alignNightStages(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, outcome nightIngestOutcome, points []MetricPoint, loc *time.Location) ([]MetricPoint, []string, error) {
 	if !outcome.outranked && !outcome.corrects {
 		return points, nil, nil
@@ -463,7 +470,7 @@ func alignNightStages(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, ou
 		return points, nil, nil
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT p.id, p.date, COALESCE(h.processing_kind,'') = 'history'
+		SELECT p.id, p.metric_name, p.date, p.qty, COALESCE(h.processing_kind,'') = 'history'
 		  FROM metric_points p LEFT JOIN health_records h ON h.id = p.health_record_id
 		 WHERE p.metric_name = ANY($1) AND p.source = $2 AND p.origin = 'live' AND p.qty > 0
 		   AND substring(p.date,1,10) BETWEEN $3 AND $4`, sleepPointMetrics, entry.key.source,
@@ -472,41 +479,66 @@ func alignNightStages(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, ou
 		return nil, nil, err
 	}
 	defer rows.Close()
+	var ordinary, history []MetricPoint
 	var historyIDs []int64
-	var days []string
-	ordinaryStored := false
 	for rows.Next() {
 		var id int64
-		var stamp string
-		var history bool
-		if err := rows.Scan(&id, &stamp, &history); err != nil {
+		var p MetricPoint
+		var fromHistory bool
+		if err := rows.Scan(&id, &p.MetricName, &p.Date, &p.Qty, &fromHistory); err != nil {
 			return nil, nil, err
 		}
 		switch {
-		case !inNight(stamp):
-		case history:
-			historyIDs = append(historyIDs, id)
-			days = append(days, stamp[:len(time.DateOnly)])
+		case !inNight(p.Date):
+		case fromHistory:
+			history, historyIDs = append(history, p), append(historyIDs, id)
 		default:
-			ordinaryStored = true
+			ordinary = append(ordinary, p)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
 	if outcome.outranked {
-		if !ordinaryStored {
-			return points, nil, nil // the ordinary version came without stages
-		}
-		return slices.DeleteFunc(slices.Clone(points), incoming), nil, nil
+		told := toldBy(ordinary)
+		return slices.DeleteFunc(slices.Clone(points), func(p MetricPoint) bool { return incoming(p) && told(p) }), nil, nil
 	}
-	if len(historyIDs) == 0 {
+	told := toldBy(slices.DeleteFunc(slices.Clone(points), func(p MetricPoint) bool { return !incoming(p) }))
+	var replaced []int64
+	var days []string
+	for i, p := range history {
+		if told(p) {
+			replaced = append(replaced, historyIDs[i])
+			days = append(days, p.Date[:len(time.DateOnly)])
+		}
+	}
+	if len(replaced) == 0 {
 		return points, nil, nil
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM metric_points WHERE id = ANY($1)`, historyIDs); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM metric_points WHERE id = ANY($1)`, replaced); err != nil {
 		return nil, nil, err
 	}
 	return points, days, nil
+}
+
+// toldBy reports whether the sleep points by already tell what a point does: the total
+// by a total, a stage by any stage less than three hours away from it.
+func toldBy(by []MetricPoint) func(MetricPoint) bool {
+	const sameSleep = 3 * time.Hour
+	span := func(p MetricPoint) (time.Time, time.Time) {
+		at, _ := parseMetricDate(p.Date) // inNight has read it
+		return at, at.Add(time.Duration(p.Qty * float64(time.Hour)))
+	}
+	return func(p MetricPoint) bool {
+		from, to := span(p)
+		return slices.ContainsFunc(by, func(q MetricPoint) bool {
+			if q.Qty <= 0 || (p.MetricName == "sleep_total") != (q.MetricName == "sleep_total") {
+				return false
+			}
+			start, end := span(q)
+			return p.MetricName == "sleep_total" || from.Before(end.Add(sameSleep)) && to.After(start.Add(-sameSleep))
+		})
+	}
 }
 
 // sleepPointMetrics are the points that describe one sleep: its stages and its total.

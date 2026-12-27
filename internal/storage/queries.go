@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -298,6 +299,29 @@ func (s *DB) latestMetricValues(legacy bool) ([]LatestValue, error) {
 		return nil, err
 	}
 	out = append(out, signed...)
+	kept := out[:0]
+	for _, v := range out {
+		if v.Date, v.Value, err = s.latestSleepDay(ctx, v.Metric, "9999-12-31", v.Date, v.Value); err != nil {
+			return nil, err
+		}
+		if v.Date != "" {
+			kept = append(kept, v)
+		}
+	}
+	out = kept
+	// A device that sends only stages has no point of the total.
+	for _, c := range sleepDayColumns {
+		if slices.ContainsFunc(out, func(v LatestValue) bool { return v.Metric == c.metric }) {
+			continue
+		}
+		date, value, err := s.latestSleepDay(ctx, c.metric, "9999-12-31", "", 0)
+		if err != nil {
+			return nil, err
+		}
+		if date != "" {
+			out = append(out, LatestValue{Metric: c.metric, Date: date, Value: value})
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Metric < out[j].Metric })
 	return out, nil
 }
@@ -929,6 +953,9 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 	// every query shares a single connection and a second query cannot begin
 	// until the first result set has been explicitly closed.
 	rows.Close()
+	if err := s.applySleepDayCards(ctx, inputs); err != nil {
+		return err
+	}
 	// The carry-forward rule (a card without a value today shows its latest
 	// earlier value with that day's date) is the dbt macro
 	// dashboard_card_carry_v1.

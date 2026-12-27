@@ -23,6 +23,7 @@ type conclusionCase struct {
 	partial               string
 	nights                string // values rows (date, sleep) replacing the history
 	load, bank            string // expressions over h
+	usual                 string // usual sleep of tonight's device
 	untilHour             int
 }
 
@@ -37,10 +38,10 @@ func (c conclusionCase) kinds(t *testing.T, db *DB) ([24]string, [24][]string) {
 	if c.history == 0 {
 		c.history = 28
 	}
-	days := fmt.Sprintf(`(select to_char(d,'YYYY-MM-DD') as date, 70::float8 as score, case when d >= '%[1]s'::date - 2 then %[2]s::float8 else 7.5 end as sleep,
+	days := fmt.Sprintf(`(select to_char(d,'YYYY-MM-DD') as date, 70::float8 as score, case when d >= '%[1]s'::date - 2 then %[2]s::float8 else 7.5 end as sleep, 7.5::float8 as sleep_usual,
 		false as night_partial, case when d = '%[1]s'::date - 1 then %[7]s::text end as illness, false as sick, false as meh from generate_series('%[1]s'::date - %[9]d, '%[1]s'::date - 1, interval '1 day') d
-		union all select '%[1]s', %[3]s::float8, %[4]s::float8, %[5]s, %[6]s::text, %[8]s, %[10]s)`,
-		conclusionDay, or(c.nights, "7.5"), or(c.score, "70"), or(c.sleep, "7.5"), or(c.partial, "false"), or(c.illness, "null"), or(c.yesterday, "null"), or(c.sick, "false"), c.history, or(c.meh, "false"))
+		union all select '%[1]s', %[3]s::float8, %[4]s::float8, case when %[9]d >= 10 then %[11]s::float8 end, %[5]s, %[6]s::text, %[8]s, %[10]s)`,
+		conclusionDay, or(c.nights, "7.5"), or(c.score, "70"), or(c.sleep, "7.5"), or(c.partial, "false"), or(c.illness, "null"), or(c.yesterday, "null"), or(c.sick, "false"), c.history, or(c.meh, "false"), or(c.usual, "7.5"))
 	hours := fmt.Sprintf(`(select to_char(d,'YYYY-MM-DD') as date, h as local_hour, 4.0*h as load, 80.0-2*h as bank
 		from generate_series('%[1]s'::date - %[5]d, '%[1]s'::date - 1, interval '1 day') d, generate_series(0,23) h
 		union all select '%[1]s', h, (%[2]s)::float8, (%[3]s)::float8 from generate_series(0,%[4]d) h)`,
@@ -88,6 +89,7 @@ func TestDayConclusionRules(t *testing.T) {
 		{"a full day with sleep debt", conclusionCase{untilHour: 23, sleep: "6.9", nights: "6.8", load: "case when h >= 12 then 140 else 20 end"},
 			map[int]string{8: "catch_up", 12: "enough", 18: "recover_sleep"}},
 		{"short night", conclusionCase{untilHour: 23, sleep: "5.5"}, map[int]string{8: "easy", 14: "easy", 20: "bed"}},
+		{"a usual night of another device is not short", conclusionCase{untilHour: 23, sleep: "6.0", usual: "6.0"}, map[int]string{8: "usual", 20: "calm"}},
 		{"a partial night is not short", conclusionCase{untilHour: 23, sleep: "5.5", partial: "true"}, map[int]string{8: "usual", 20: "calm"}},
 		{"two hours of sleep are not a night", conclusionCase{untilHour: 23, sleep: "2.0"}, map[int]string{8: "usual", 20: "calm"}},
 		{"sleep debt", conclusionCase{untilHour: 23, sleep: "6.9", nights: "6.8"}, map[int]string{8: "catch_up", 20: "bed"}},

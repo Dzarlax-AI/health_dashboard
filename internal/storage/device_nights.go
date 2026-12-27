@@ -152,22 +152,25 @@ var deviceRestingHRSQL = deviceNightsInsert + `
 	"metric_name = 'resting_heart_rate' and substring(hour,1,10) between $1::text and $2::text") + `) r
 	 WHERE avg_val > 0`
 
-// The sleep total each device sent for a date, naps included, as the day chart sums
-// it, or none where it sent only stages. A date without a night of that device gets a row
+// The hours asleep each device sent for a date: the main night (night_sleep_total), as
+// sleep_day_v1 reads it, or the day total where it sent no night apart, or none where it
+// sent only stages. A date without a night of that device gets a row
 // that says so. $1..$2 dates,
-// $3 today, $4 rule version.
+// $3 today, $4 rule version, $5 time zone.
 var deviceSentSleepSQL = `
 	INSERT INTO grid_device_nights (date, channel, source, epoch, reason, provisional, rule_version, computed_at, sent_hours)
 	SELECT q.date, 'sleep', q.source, ` + profileEpochSQL("q.date") + `, 'no_night', q.date >= $3::text, $4::int, now(), q.hours
-	  FROM (SELECT date, source, sum(hours) AS hours FROM (
-	        SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours FROM metric_points
+	  FROM (SELECT date, source, coalesce(max(night), sum(hours)) AS hours FROM (
+	        SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours, NULL::float8 AS night FROM metric_points
 	         WHERE metric_name = 'sleep_total' AND qty > 0 AND quality = 'ok' AND substring(date,1,10) BETWEEN $1::text AND $2::text
 	           AND ` + dbtmetrics.KeepSleepPointSQL() + `
 	         GROUP BY 1, 2
 	        UNION
-	        SELECT to_char(substring(date,1,19)::timestamp + qty * interval '1 hour', 'YYYY-MM-DD'), source, NULL FROM metric_points
+	        SELECT date, source, NULL, hours FROM ` + sentSleepSQL("$1::text", "$2::text") + ` sent WHERE hours IS NOT NULL
+	        UNION
+	        SELECT to_char(((` + metricInstantSQL("date") + `) at time zone 'UTC' + qty * interval '1 hour') at time zone $5::text, 'YYYY-MM-DD'), source, NULL, NULL FROM metric_points
 	         WHERE metric_name IN ` + sleepSegmentMetricsSQL + ` AND qty > 0 AND qty < 24 AND quality = 'ok' AND length(date) > 10
-	           AND substring(date,1,10) BETWEEN to_char($1::text::date - 1, 'YYYY-MM-DD') AND $2::text) u
+	           AND substring(date,1,10) BETWEEN to_char($1::text::date - 2, 'YYYY-MM-DD') AND to_char($2::text::date + 1, 'YYYY-MM-DD')) u
 	        WHERE date BETWEEN $1::text AND $2::text GROUP BY date, source) q
 	ON CONFLICT (date, channel, source) DO UPDATE SET sent_hours = excluded.sent_hours`
 
@@ -237,6 +240,10 @@ func (s *DB) refreshRecentDeviceNights(ctx context.Context, date string) error {
 // rebuildDeviceNights writes grid_device_nights of from..last; the caller has
 // cleared the range.
 func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) error {
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return fmt.Errorf("device nights: %w", err)
+	}
 	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
 		if err := s.rebuildDeviceNightSpan(ctx, start, min(addDaysText(start, deviceNightSpanDates-1), last), today); err != nil {
 			return err
@@ -245,7 +252,7 @@ func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) 
 	if _, err := s.pool.Exec(ctx, deviceRestingHRSQL, from, last, today, deviceNightsRuleVersion); err != nil {
 		return fmt.Errorf("device resting heart rate: %w", err)
 	}
-	if _, err := s.pool.Exec(ctx, deviceSentSleepSQL, from, last, today, deviceNightsRuleVersion); err != nil {
+	if _, err := s.pool.Exec(ctx, deviceSentSleepSQL, from, last, today, deviceNightsRuleVersion, loc.String()); err != nil {
 		return fmt.Errorf("device sleep totals: %w", err)
 	}
 	if err := s.fillStageNights(ctx, from, last); err != nil {

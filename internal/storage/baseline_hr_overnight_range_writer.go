@@ -193,7 +193,7 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		his := make([]string, len(days))
 		for i, d := range days {
 			// A successful resolver answer is wakeOK=true, as in the per-date path.
-			start, end, _ := resolveBaselineWindow(d, wakes[i].WakeHour, wakes[i].Imputed, true, loc)
+			start, end, _ := resolveBaselineWindow(d, wakes[i].WakeHour, !wakes[i].WakeKnown, true, loc)
 			los[i], his[i] = start.In(loc).Format(dateLayout), end.In(loc).Format(dateLayout)
 		}
 
