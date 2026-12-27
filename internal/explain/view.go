@@ -72,7 +72,7 @@ const (
 	VitalRuleVersion      = "vital_explanation_v1"
 	SleepScoreRuleVersion = "sleep_score_explanation_v1"
 	SleepNeedRuleVersion  = "sleep_need_explanation_v1"
-	SectionRuleVersion    = "section_explanation_v1"
+	SectionRuleVersion    = "section_explanation_v2"
 )
 
 // ExplanationView is the response of GET /api/explanations/{key}.

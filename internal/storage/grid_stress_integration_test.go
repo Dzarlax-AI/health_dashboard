@@ -689,6 +689,9 @@ func TestWorkoutMarksGridStressDatesDirty(t *testing.T) {
 			Date: fmt.Sprintf("%s %02d:00:00 +0000", n.date, n.h), Qty: n.qty})
 	}
 	insertHRVRepairPoints(t, db, points)
+	if err := db.refreshDeviceNights(t.Context(), "2026-11-26", "2026-11-28"); err != nil {
+		t.Fatal(err)
+	}
 	if got := upsert("w5", "2026-11-27 00:30", "2026-11-27 00:40"); !reflect.DeepEqual(got, []string{"2026-11-26", "2026-11-27"}) {
 		t.Errorf("inside the window of the day before: dirty %v", got)
 	}

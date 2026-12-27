@@ -2,6 +2,21 @@ package health
 
 import "fmt"
 
+// usualBefore is the usual day of a daily total: the median of the 28 values before the
+// last three, known from 10 of them (briefing_sections).
+func usualBefore(vals []float64) (float64, bool) {
+	var before []float64
+	for _, v := range vals[min(3, len(vals)):min(31, len(vals))] {
+		if v > 0 {
+			before = append(before, v)
+		}
+	}
+	if len(before) < 10 {
+		return 0, false
+	}
+	return medianOf(before), true
+}
+
 func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 	if len(d.Steps) == 0 && len(d.Cal) == 0 {
 		return nil
@@ -12,9 +27,9 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 	var stepsToday, stepsRecent float64
 	if len(d.Steps) >= 3 {
 		stepsRecent = avg(d.Steps[:min(3, len(d.Steps))])
-		stepsBase := avg(d.Steps)
-		pct := pctChange(stepsRecent, stepsBase)
-		{
+		usual, known := usualBefore(d.Steps)
+		pct := pctChange(stepsRecent, usual)
+		if known {
 			maxScore += 2
 			if pct > -10 {
 				score += 2
@@ -25,7 +40,9 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 		// Display today's value, score uses 3-day avg.
 		stepsToday = d.Steps[0]
 		note := ls["steps_note_normal"]
-		if pct > 10 {
+		if !known {
+			note = ""
+		} else if pct > 10 {
 			note = ls["steps_note_good"]
 		} else if pct < -20 {
 			note = ls["steps_note_low"]
@@ -38,9 +55,9 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 
 	if len(d.Cal) >= 3 {
 		calRecent := avg(d.Cal[:min(3, len(d.Cal))])
-		calBase := avg(d.Cal)
-		pct := pctChange(calRecent, calBase)
-		{
+		usual, known := usualBefore(d.Cal)
+		pct := pctChange(calRecent, usual)
+		if known {
 			maxScore += 2
 			if pct > -10 {
 				score += 2
@@ -49,7 +66,9 @@ func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 			}
 		}
 		calNote := ls["cal_note_normal"]
-		if pct > 10 {
+		if !known {
+			calNote = ""
+		} else if pct > 10 {
 			calNote = ls["cal_note_high"]
 		} else if pct < -15 {
 			calNote = ls["cal_note_low"]

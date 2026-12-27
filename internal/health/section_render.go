@@ -17,6 +17,7 @@ type SectionDetailRow struct {
 	Extra struct {
 		SRI    bool `json:"sri"`
 		Nights int  `json:"nights"`
+		Night  bool `json:"night"`
 	} `json:"extra"`
 }
 
@@ -54,9 +55,10 @@ func SectionInputs(d RawMetrics) map[string]any {
 	for _, n := range recordedNights(alignedSleepSeries(d, alignedWindowDays)) {
 		nights = append(nights, SectionNight{Date: n.Date, Sleep: *n.Sleep, Deep: n.Deep, Awake: n.Awake})
 	}
+	recovery := recoveryInputs(d)
 	in := map[string]any{
 		"Steps": d.Steps, "Cal": d.Cal, "Exercise": d.Exercise, "SpO2": d.SpO2, "VO2": d.VO2, "Resp": d.Resp,
-		"HRV": d.HRV, "RHR": d.RHR, "SleepNights": nights,
+		"HRV": recovery.hrv, "RHR": recovery.rhr, "NightWindow": recovery.night, "SleepNights": nights,
 		"SleepRegularityIndex": d.SleepRegularityIndex, "SleepRegularityNights": d.SleepRegularityNights,
 	}
 	asOf := map[string]string{}
@@ -64,6 +66,7 @@ func SectionInputs(d RawMetrics) map[string]any {
 		"vo2_max", "respiratory_rate", "heart_rate_variability", "resting_heart_rate"} {
 		asOf[metric] = d.LatestDate(metric)
 	}
+	asOf["heart_rate_variability"], asOf["resting_heart_rate"] = recovery.hrvDate, recovery.rhrDate
 	in["AsOf"] = asOf
 	// The displayed night's stages: a published night owns them through the
 	// readiness evidence, an ordinary night through its own aligned values.
@@ -146,9 +149,9 @@ func renderSectionDetail(row SectionDetailRow, ls LangStrings) BriefingDetail {
 	case "resp":
 		detail.Label, detail.Value = ls["lbl_resp"], fmtFloat(v, 1)+" br/min"
 	case "hrv":
-		detail.Label, detail.Value = ls["lbl_hrv"], fmtFloat(v, 0)+" ms"
+		detail.Label, detail.Value = recoveryLabel(ls, "lbl_hrv", row.Extra.Night), fmtFloat(v, 0)+" ms"
 	case "rhr":
-		detail.Label, detail.Value = ls["lbl_resting_hr"], fmtFloat(v, 0)+" bpm"
+		detail.Label, detail.Value = recoveryLabel(ls, "lbl_resting_hr", row.Extra.Night), fmtFloat(v, 0)+" bpm"
 	case "duration":
 		detail.Label, detail.Value = ls["lbl_duration"], fmt.Sprintf(ls["unit_hrs_night"], FormatHoursLS(v, ls))
 	case "deep":

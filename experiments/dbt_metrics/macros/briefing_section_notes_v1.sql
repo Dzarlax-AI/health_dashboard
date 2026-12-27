@@ -4,7 +4,7 @@
   recovery, activity, cardio). `inputs` has one row per (profile,capture):
   inputs jsonb {raw:{Steps,Cal,Exercise,SpO2,VO2,Resp,HRV,RHR newest-first,
   SleepNights, LatestDeepH, LatestRemH, SleepRegularityIndex,
-  SleepRegularityNights, AsOf{metric: date}}, headline}, and the columns
+  SleepRegularityNights, NightWindow, AsOf{metric: date}}, headline}, and the columns
   sections, components, fractions, sleep of briefing_sections.
   Output: details jsonb {section: [{key,value,note,trend,as_of,extra}]} in display
   order, summaries jsonb {section: {key,value}}, steps jsonb {section: [{key,value,aux,points,max}]}.
@@ -21,7 +21,10 @@ with i as (
            (i.components->k.name->>'n')::int as n,(i.components->k.name->>'recent3')::float8 as recent3,
            (i.components->k.name->>'change3')::float8 as change3,(i.components->k.name->>'change7')::float8 as change7,
            (i.components->k.name->>'threshold')::float8 as threshold,(i.components->k.name->>'points')::int as points,
-           (i.raw->k.name->>0)::float8 as latest,i.raw->'AsOf'->>m.metric as as_of,m.section,m.ord
+           (i.components->k.name->>'ready')::boolean as ready,
+           (select x.v::float8 from jsonb_array_elements_text(nullif(i.raw->k.name,'null'::jsonb)) with ordinality x(v,ord)
+            where x.v is not null order by x.ord limit 1) as latest,
+           coalesce((i.raw->>'NightWindow')::boolean,false) and m.section='recovery' as night,i.raw->'AsOf'->>m.metric as as_of,m.section,m.ord
     from i cross join (values ('Steps','step_count','activity',1),('Cal','active_energy','activity',2),
          ('Exercise','apple_exercise_time','activity',3),('SpO2','blood_oxygen_saturation','cardio',1),
          ('VO2','vo2_max','cardio',2),('Resp','respiratory_rate','cardio',3),
@@ -31,8 +34,8 @@ with i as (
 ), series_details as (
     select profile,capture,section,ord,lower(name) as key,latest as value,as_of,
       case name
-        when 'Steps' then case when change3>10 then 'steps_note_good' when change3<-20 then 'steps_note_low' else 'steps_note_normal' end
-        when 'Cal' then case when change3>10 then 'cal_note_high' when change3<-15 then 'cal_note_low' else 'cal_note_normal' end
+        when 'Steps' then case when change3 is null then '' when change3>10 then 'steps_note_good' when change3<-20 then 'steps_note_low' else 'steps_note_normal' end
+        when 'Cal' then case when change3 is null then '' when change3>10 then 'cal_note_high' when change3<-15 then 'cal_note_low' else 'cal_note_normal' end
         when 'Exercise' then case when recent3>=30 then 'ex_note_good' else 'ex_note_low' end
         when 'SpO2' then case when latest<95 then 'spo2_note_low' else 'spo2_note_good' end
         when 'VO2' then case when change3>3 then 'vo2_note_good' when change3<-5 then 'vo2_note_decline' else 'vo2_note_stable' end
@@ -49,9 +52,10 @@ with i as (
         when 'Resp' then case when latest>=12 and latest<=20 then 'up' else 'down' end
         when 'HRV' then case when change7>3 then 'up' when change7<-3 then 'down' else 'stable' end
         when 'RHR' then case when change7<-3 then 'up' when change7>3 then 'down' else 'stable' end
-      end as trend
+      end as trend,
+      case when night then '{"night":true}'::jsonb else '{}'::jsonb end as extra
     from cmp
-    where (name in ('Steps','Cal','Exercise','SpO2','VO2','Resp') and n>=3) or (name in ('HRV','RHR') and n>=9)
+    where (name in ('Steps','Cal','Exercise','SpO2','VO2','Resp') and n>=3) or (name in ('HRV','RHR') and ready)
 ), sleep_details as (
     select i.profile,i.capture,'sleep'::text as section,d.ord,d.key,d.value,d.as_of,d.note,d.trend,d.extra
     from i join lateral (
@@ -85,7 +89,7 @@ with i as (
         where i.sleep is not null and (i.sleep->>'sri') is null and (i.sleep->>'nights')::int>=10
     ) d on true
 ), all_details as (
-    select profile,capture,section,ord,key,value,as_of,note,trend,'{}'::jsonb as extra from series_details
+    select profile,capture,section,ord,key,value,as_of,note,trend,extra from series_details
     union all select * from sleep_details
 ), details as (
     select profile,capture,jsonb_object_agg(section,items) as details from (
@@ -121,7 +125,7 @@ with i as (
     union all
     select profile,capture,'recovery',case name when 'HRV' then 1 else 2 end,lower(name),change7,
            case when name='HRV' then threshold end,points,2
-    from cmp where (name='HRV' or name='RHR') and n>=9
+    from cmp where (name='HRV' or name='RHR') and ready
 ), steps as (
     select profile,capture,jsonb_object_agg(section,items) as steps from (
         select profile,capture,section,jsonb_agg(jsonb_build_object('key',key,'value',value,'aux',aux,'points',points,'max',max) order by ord) as items

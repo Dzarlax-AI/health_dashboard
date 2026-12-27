@@ -15,7 +15,7 @@ import (
 // headline_v3/headline_v2, briefing_metrics (trends, weekly sleep, dashboard
 // sleep quality, sections) over the date's morning window with its wrist
 // temperature, exactly as computeBriefingSQL reads them.
-const gridGuidanceRuleVersion = 1
+const gridGuidanceRuleVersion = 2
 
 // gridGuidanceIdentityText is the briefing part of the grid phase identity.
 // Rules 1 to 6 had none and keep their exact text.

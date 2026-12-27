@@ -32,7 +32,7 @@ func (b *syncBuffer) count(s string) int {
 }
 
 // Before waking the texts of the day wait. The wait is told once and as a wait, ticks
-// do not repeat it, new data or the hour ends it, and a failure of AI stays a failure.
+// do not repeat it, new data or its time (the end of the night, else noon) ends it, and a failure of AI stays a failure.
 func TestTextsWaitForTheFactsOfTheDay(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
@@ -106,7 +106,7 @@ func TestTextsWaitForTheFactsOfTheDay(t *testing.T) {
 	expect("new data without the night", 2)
 	set(10, 0)
 	refresh("lifecycle")
-	expect("a new hour", 3)
+	expect("an hour later the night is still not on record", 2)
 	if n := logged.count("waits for the facts of the day"); n != 2 {
 		t.Errorf("the wait was told %d times, want once per text", n)
 	}
@@ -117,7 +117,11 @@ func TestTextsWaitForTheFactsOfTheDay(t *testing.T) {
 	set(10, 2)
 	gridExec(t, db, `with r as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
 		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
-		select 'sleep_core', '2026-06-30 03:00:00 +0000', 'Watch', 'hr', 6.5, 'live', 'ok', r.id from r`)
+		select v.name, v.at, 'Watch', v.unit, v.qty, 'live', 'ok', r.id from r,
+			(values ('sleep_core','2026-06-30 03:00:00 +0000','hr',6.5), ('step_count','2026-06-30 10:01:00 +0000','count',40)) v(name,at,unit,qty)`)
+	if err := db.refreshDeviceNights(ctx, factsDay, factsDay); err != nil {
+		t.Fatal(err)
+	}
 	gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, hr_n, source_mode, ingestion, rule_version, computed_at)
 		values ($1,10,$2,40,1,'live','live',1,now())`, factsDay, clock.Load())
 	refresh("derived_refresh")
@@ -130,7 +134,7 @@ func TestTextsWaitForTheFactsOfTheDay(t *testing.T) {
 			}
 			// The note has nothing to add to this night, which is an answer too.
 			o, s := entries["overall"], entries["sleep"]
-			if o.GenerationState == DailyInsightStateFailed && o.FailureCount == 4 && s.GenerationState == DailyInsightStateReady {
+			if o.GenerationState == DailyInsightStateFailed && o.FailureCount == 3 && s.GenerationState == DailyInsightStateReady {
 				return
 			}
 			if time.Now().After(deadline) {

@@ -125,8 +125,8 @@ models:
               more: {en: "{delta}% more than usual", ru: "На {delta} % больше обычного", sr: "{delta}% više nego obično"}
               less: {en: "{delta}% less than usual", ru: "На {delta} % меньше обычного", sr: "{delta}% manje nego obično"}
               same: {en: "About the same as usual", ru: "Примерно как обычно", sr: "Otprilike kao obično"}
-              hourly: {en: "Through the {caption}:00 hour your average was {value} steps across {days} days.", ru: "Последний час с данными — {caption}:00–{caption}:59. Обычно к этому времени — {value}. Дней для сравнения — {days}.", sr: "Poslednji sat sa podacima je {caption}:00–{caption}:59. Prosek do tada za {days} dana je {value} koraka."}
-              daily: {en: "Daily average over {days} previous days with data is {value} steps.", ru: "В среднем за день — {value}. Для сравнения взяты дни с записями ({days}).", sr: "Dnevni prosek je {value} koraka. Broj prethodnih dana sa podacima je {days}."}
+              hourly: {en: "Through the {caption}:00 hour you usually have {value} steps. Days compared: {days}.", ru: "Последний час с данными — {caption}:00–{caption}:59. Обычно к этому времени — {value}. Дней для сравнения — {days}.", sr: "Poslednji sat sa podacima je {caption}:00–{caption}:59. Do tada obično imaš {value} koraka. Dana za poređenje: {days}."}
+              daily: {en: "You usually take {value} steps a day. Days compared: {days}.", ru: "Обычно за день — {value}. Дней для сравнения — {days}.", sr: "Obično praviš {value} koraka dnevno. Dana za poređenje: {days}."}
               night: {en: "Sleeping heart rate", ru: "Пульс во сне", sr: "Puls tokom sna"}
               related: {en: "Related metric", ru: "Связанный показатель", sr: "Povezana mera"}
               resting: {en: "A separate chart shows your heart rate during sleep.", ru: "Для пульса во время сна есть отдельный график.", sr: "Puls tokom sna ima zaseban grafikon."}

@@ -11,9 +11,8 @@ import (
 	"health-receiver/internal/storage"
 )
 
-// webActivityComparison is a faithful port of activityComparison() in
-// apps/web/src/features/health-detail/model.ts (the oracle for
-// activity_vs_usual_v1). It returns the percent of usual and the newest point.
+// webActivityComparison is the oracle of activity_vs_usual_v1: the newest point against
+// the median of the 28 calendar days before it, at least 10 of them.
 func webActivityComparison(points []storage.DataPoint) (pct int, current storage.DataPoint, baseline float64, days int, ok bool) {
 	var pts []storage.DataPoint
 	for _, p := range points {
@@ -22,20 +21,24 @@ func webActivityComparison(points []storage.DataPoint) (pct int, current storage
 		}
 	}
 	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Date > pts[j].Date })
-	if len(pts) < 8 {
+	if len(pts) == 0 {
 		return
 	}
 	current = pts[0]
-	rest := pts[1:]
-	if len(rest) > 30 {
-		rest = rest[:30]
+	last, _ := time.Parse(time.DateOnly, current.Date[:10])
+	first := last.AddDate(0, 0, -28).Format(time.DateOnly)
+	var rest []float64
+	for _, p := range pts[1:] {
+		if p.Date[:10] >= first && p.Qty >= 0 {
+			rest = append(rest, p.Qty)
+		}
 	}
-	var sum float64
-	for _, p := range rest {
-		sum += p.Qty
-	}
-	baseline = sum / float64(len(rest))
 	days = len(rest)
+	if days < 10 {
+		return
+	}
+	sort.Float64s(rest)
+	baseline = (rest[(days-1)/2] + rest[days/2]) / 2
 	if !(baseline > 0) {
 		return
 	}
@@ -67,15 +70,16 @@ func TestActivityVsUsualMatchesWebRule(t *testing.T) {
 	cases := map[string][]storage.DataPoint{
 		"empty":            nil,
 		"seven-points":     stepSeries("2031-01-01", repeatQty(7, 100)...),
-		"eight-points":     stepSeries("2031-01-01", append(repeatQty(7, 100), 150)...),
-		"zero-baseline":    stepSeries("2031-01-01", append(repeatQty(7, 0), 50)...),
-		"window-capped-30": stepSeries("2030-11-01", long...),
-		"current-zero":     stepSeries("2031-01-01", append(repeatQty(9, 800), 0)...),
-		"over-100":         stepSeries("2031-01-01", append(repeatQty(9, 500), 2500)...),
-		"half-rounds-up":   stepSeries("2031-01-01", append(repeatQty(8, 200), 201)...),
-		"non-finite":       stepSeries("2031-01-01", append(repeatQty(8, 100), math.NaN(), 120)...),
+		"ten-days-before":  stepSeries("2031-01-01", append(repeatQty(10, 100), 150)...),
+		"nine-days-before": stepSeries("2031-01-01", append(repeatQty(9, 100), 150)...),
+		"zero-baseline":    stepSeries("2031-01-01", append(repeatQty(12, 0), 50)...),
+		"window-capped-28": stepSeries("2030-11-01", long...),
+		"current-zero":     stepSeries("2031-01-01", append(repeatQty(12, 800), 0)...),
+		"over-100":         stepSeries("2031-01-01", append(repeatQty(12, 500), 2500)...),
+		"half-rounds-up":   stepSeries("2031-01-01", append(repeatQty(12, 200), 201)...),
+		"non-finite":       stepSeries("2031-01-01", append(repeatQty(12, 100), math.NaN(), 120)...),
 		"datetime-dates": func() []storage.DataPoint {
-			p := stepSeries("2031-01-01", append(repeatQty(8, 100), 90)...)
+			p := stepSeries("2031-01-01", append(repeatQty(12, 100), 90)...)
 			for i := range p {
 				p[i].Date += " 00:00:00"
 			}
@@ -85,7 +89,7 @@ func TestActivityVsUsualMatchesWebRule(t *testing.T) {
 		"today-missing": stepSeries("2031-01-01", append(repeatQty(10, 6000), 7200)...),
 		// Rows arrive newest first (late correction of an older day does not reorder).
 		"unsorted": func() []storage.DataPoint {
-			p := stepSeries("2031-01-01", 100, 200, 300, 400, 500, 600, 700, 800, 900)
+			p := stepSeries("2031-01-01", 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200)
 			p[0], p[8] = p[8], p[0]
 			return p
 		}(),

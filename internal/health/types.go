@@ -330,8 +330,8 @@ const (
 	SleepQualityConfidenceLow     = "low"
 )
 
-// ActivityVsUsual compares the newest daily total with the mean of up to 30
-// prior days through the same observed hour for today. Date is the day of Value,
+// ActivityVsUsual compares the newest daily total with the median of the 28
+// prior days (BaselineAvg, at least 10 of them) through the same observed hour for today. Date is the day of Value,
 // which is the latest value, not necessarily today. Clients draw it as is.
 type ActivityVsUsual struct {
 	Value        float64 `json:"value"`

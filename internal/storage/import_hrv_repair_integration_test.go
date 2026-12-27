@@ -105,7 +105,8 @@ func TestAppleHealthXMLImportHRVRepairAuthoritativeSubset(t *testing.T) {
 	if err != nil || !repaired {
 		t.Fatalf("consume imported HRV repair: repaired=%v err=%v", repaired, err)
 	}
-	want, neighbor := 70.0, 55.0
+	// The watch alone, not its mean with the other device (daily_source_value).
+	want, neighbor := 60.0, 55.0
 	assertHRVRepairValue(t, db, importHRVDay, &want)
 	assertHRVRepairValue(t, db, "2026-07-02", &neighbor)
 	assertHRVRepairHours(t, db, importHRVDay, map[string]map[string]float64{"08:00": {"Watch": 60, "Other": 80}})
