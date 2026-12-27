@@ -1311,22 +1311,46 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "could not read metric quantities", http.StatusInternalServerError)
 			return
 		}
+		series := make([]storage.DataPoint, len(out.Points))
+		for i, p := range out.Points {
+			series[i] = storage.DataPoint{Date: p.Date, Qty: p.Qty}
+		}
+		summaries, err := metricSummaries(r.Context(), db, map[string][]storage.DataPoint{storage.SeriesSummaryGroupAll: series}, aggFunc)
+		if err != nil {
+			jsonError(w, "could not summarize metric data", http.StatusInternalServerError)
+			return
+		}
+		out.Summary = summaries[storage.SeriesSummaryGroupAll]
 		jsonResponse(w, out)
 		return
 	}
 	if q.Get("by_source") == "1" {
 		sourcePoints, serr := db.MetricDataBySourceForContractContext(r.Context(), metric, from, to+" 23:59:59", bucket, aggFunc, version == metriccontract.Legacy)
 		if serr == nil {
+			series := make(map[string][]storage.DataPoint, len(sourcePoints))
+			for _, group := range sourcePoints {
+				series[group.Source] = group.Points
+			}
+			summaries, err := metricSummaries(r.Context(), db, series, aggFunc)
+			if err != nil {
+				jsonError(w, "could not summarize metric data", http.StatusInternalServerError)
+				return
+			}
+			bySource := make(map[string]clientapi.MetricDataSummary, len(summaries))
+			for source, summary := range summaries {
+				bySource[source] = *summary
+			}
 			jsonResponse(w, clientapi.MetricDataResponse{
-				Metric:         metric,
-				Bucket:         bucket,
-				Agg:            aggFunc,
-				BySource:       true,
-				PointsBySource: sourcePoints,
-				From:           from,
-				To:             to,
-				AxisMin:        axisMin,
-				AxisMax:        axisMax,
+				Metric:          metric,
+				Bucket:          bucket,
+				Agg:             aggFunc,
+				BySource:        true,
+				PointsBySource:  sourcePoints,
+				SummaryBySource: bySource,
+				From:            from,
+				To:              to,
+				AxisMin:         axisMin,
+				AxisMax:         axisMax,
 			})
 			return
 		}
@@ -1342,27 +1366,38 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var summary *clientapi.MetricDataSummary
-	if len(points) > 0 {
-		sums, serr := db.SummarizeSeries(r.Context(), map[string][]storage.DataPoint{storage.SeriesSummaryGroupAll: points})
-		if serr != nil {
-			jsonError(w, "could not summarize metric data", http.StatusInternalServerError)
-			return
-		}
-		all, ok := sums[storage.SeriesSummaryGroupAll]
-		summary = clientapi.MetricDataSummaryFromSeries(all, ok, aggFunc)
+	summaries, err := metricSummaries(r.Context(), db, map[string][]storage.DataPoint{storage.SeriesSummaryGroupAll: points}, aggFunc)
+	if err != nil {
+		jsonError(w, "could not summarize metric data", http.StatusInternalServerError)
+		return
 	}
 	jsonResponse(w, clientapi.MetricDataResponse{
 		Metric:  metric,
 		Bucket:  bucket,
 		Agg:     aggFunc,
 		Points:  points,
-		Summary: summary,
+		Summary: summaries[storage.SeriesSummaryGroupAll],
 		From:    from,
 		To:      to,
 		AxisMin: axisMin,
 		AxisMax: axisMax,
 	})
+}
+
+// metricSummaries is the summary of each named series of a metric response;
+// a series without points is absent.
+func metricSummaries(ctx context.Context, db *storage.DB, series map[string][]storage.DataPoint, aggregation string) (map[string]*clientapi.MetricDataSummary, error) {
+	sums, err := db.SummarizeSeries(ctx, series)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*clientapi.MetricDataSummary, len(sums))
+	for name, sum := range sums {
+		if summary := clientapi.MetricDataSummaryFromSeries(sum, true, aggregation); summary != nil {
+			out[name] = summary
+		}
+	}
+	return out, nil
 }
 
 func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {

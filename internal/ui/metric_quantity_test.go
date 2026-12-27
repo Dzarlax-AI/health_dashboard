@@ -54,6 +54,9 @@ func TestMetricQuantityChartHTTP(t *testing.T) {
 		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Agg != "SUM" || got.Metric != "step_count" || got.Bucket != "day" || !slices.Equal(got.Points, partial.Points) {
 			t.Fatalf("invalid daily quantities: HTTP %d, points %+v", r.Code, got.Points)
 		}
+		if got.Summary == nil || got.Summary.Sum == nil || *got.Summary.Sum != 45 || got.Summary.Avg != 45 {
+			t.Fatalf("quantity summary: %+v", got.Summary)
+		}
 	}
 
 	full := request(base + "&from=" + day)
@@ -76,6 +79,14 @@ func TestMetricQuantityChartHTTP(t *testing.T) {
 	var split clientapi.MetricDataResponse
 	if source.Code != 200 || json.Unmarshal(source.Body.Bytes(), &split) != nil || !split.BySource || len(split.PointsBySource) != 2 {
 		t.Fatalf("source series lost: %+v", split)
+	}
+	if split.Summary != nil || len(split.SummaryBySource) != 2 {
+		t.Fatalf("want one summary per source and none across them: %+v %+v", split.Summary, split.SummaryBySource)
+	}
+	for _, group := range split.PointsBySource {
+		if got := split.SummaryBySource[group.Source]; got.Sum == nil || *got.Sum != group.Points[0].Qty {
+			t.Fatalf("summary of %s: %+v", group.Source, got)
+		}
 	}
 
 	for _, metric := range []string{"resting_heart_rate", "height", "active_energy", "sleep_total"} {

@@ -1000,10 +1000,21 @@ func (s *DB) SummarizeMetric(metric string, days int) (*MetricStats, error) {
 	if maxDate == "" {
 		return nil, fmt.Errorf("no data for %s", metric)
 	}
+	// A total of the running day does not count as one of the days: the window
+	// then ends with yesterday, and today is listed beside it.
+	today := s.UnfinishedDay(metric)
+	lastDay := maxDate
+	if today != "" && maxDate >= today {
+		day, err := time.Parse("2006-01-02", today)
+		if err != nil {
+			return nil, fmt.Errorf("parse today %s: %w", today, err)
+		}
+		lastDay = day.AddDate(0, 0, -1).Format("2006-01-02")
+	}
 	to := maxDate + " 23:59:59"
-	t, err := time.Parse("2006-01-02", maxDate)
+	t, err := time.Parse("2006-01-02", lastDay)
 	if err != nil {
-		return nil, fmt.Errorf("parse max date %s: %w", maxDate, err)
+		return nil, fmt.Errorf("parse max date %s: %w", lastDay, err)
 	}
 	from := t.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 
@@ -1014,17 +1025,21 @@ func (s *DB) SummarizeMetric(metric string, days int) (*MetricStats, error) {
 	}
 
 	// Compute stats from daily values (correct for both SUM and AVG metrics).
+	finished, unfinished := SplitUnfinishedDay(daily, today)
+	if len(finished) == 0 {
+		return nil, fmt.Errorf("no finished day of %s in last %d days: today's total is still growing", metric, days)
+	}
 	stats := MetricStats{
 		Metric: metric,
 		From:   daily[0].Date,
 		To:     daily[len(daily)-1].Date,
-		Count:  len(daily),
-		Min:    daily[0].Qty,
-		Max:    daily[0].Qty,
+		Count:  len(finished),
+		Min:    finished[0].Qty,
+		Max:    finished[0].Qty,
 		Daily:  daily,
 	}
 	sum := 0.0
-	for _, p := range daily {
+	for _, p := range finished {
 		sum += p.Qty
 		if p.Qty < stats.Min {
 			stats.Min = p.Qty
@@ -1033,7 +1048,11 @@ func (s *DB) SummarizeMetric(metric string, days int) (*MetricStats, error) {
 			stats.Max = p.Qty
 		}
 	}
-	stats.Avg = sum / float64(len(daily))
+	stats.Avg = sum / float64(len(finished))
+	// A maximum already reached today stands.
+	if unfinished != nil && unfinished.Qty > stats.Max {
+		stats.Max = unfinished.Qty
+	}
 
 	if usesMetricCompatibility(metric) || usesCurrentHourlyMetric(metric) {
 		stats.Units = CanonicalMetricUnit(metric)

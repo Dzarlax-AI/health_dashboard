@@ -43,9 +43,31 @@ func WorkoutZoneSecondsSQL() string {
 //go:embed macros/workout_day_context_v1.sql
 var workoutContextMacro string
 
+//go:embed macros/workout_valid_v1.sql
+var workoutValidMacro string
+
+//go:embed macros/workout_usual_v1.sql
+var workoutUsualMacro string
+
+// WorkoutValidSQL renders the finished sessions (workout_valid_v1) of a trusted
+// relation up to the cutoff expression.
+func WorkoutValidSQL(relation, cutoff string) string {
+	return workoutSQL(workoutValidMacro, "{{ sessions }}", relation, "{{ cutoff }}", cutoff)
+}
+
+// WorkoutUsualSQL renders the usual workout (workout_usual_v1) of the targets:
+// external_id, samples, minutes, pulse, kcal, km.
+func WorkoutUsualSQL(valid, targets string) string {
+	return workoutSQL(workoutUsualMacro, "{{ valid }}", valid, "{{ targets }}", targets)
+}
+
 // WorkoutContextSQL accepts only the storage layer's trusted tenant relation.
 func WorkoutContextSQL(relation string) string {
-	return workoutSQL(workoutContextMacro, "{{ sessions }}", relation, "{{ today }}", "$1::date", "{{ cutoff }}", "$2::timestamptz", "{{ zone }}", "$3::text", "{{ days }}", "$4::int", "{{ row_limit }}", "$5::int")
+	context := strings.NewReplacer(
+		"{{ workout_valid_v1(sessions, cutoff) }}", WorkoutValidSQL(relation, "$2::timestamptz"),
+		"{{ workout_usual_v1('valid', 'latest') }}", WorkoutUsualSQL("valid", "latest"),
+	).Replace(workoutContextMacro)
+	return workoutSQL(context, "{{ today }}", "$1::date", "{{ cutoff }}", "$2::timestamptz", "{{ zone }}", "$3::text", "{{ days }}", "$4::int", "{{ row_limit }}", "$5::int")
 }
 
 //go:embed macros/workout_pulse_v1.sql

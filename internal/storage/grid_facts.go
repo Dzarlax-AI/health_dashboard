@@ -288,18 +288,16 @@ func (s *DB) rankedFacts(ctx context.Context, date string, hour int, partial boo
 	})
 }
 
-// workoutsBefore lists the workouts of the date finished by at, each with the mean
-// of up to five earlier ones of the same type (at least three, and three with a pulse for the pulse).
+// workoutsBefore lists the workouts of the date finished by at, each with the usual
+// one of its sport (workout_usual_v1). Sessions, filters and the usual are the same
+// ones the Activity workouts are read with.
 func (s *DB) workoutsBefore(ctx context.Context, date string, at time.Time) ([]dayfacts.Workout, error) {
-	rows, err := s.pool.Query(ctx, `select w.name, w.duration_sec/60, w.avg_hr_bpm, w.distance_km, p.minutes, p.hr
-		from workouts w left join lateral (
-			select avg(e.duration_sec)/60 as minutes, case when count(e.avg_hr_bpm) >= 3 then avg(e.avg_hr_bpm) end as hr from (
-				select duration_sec, avg_hr_bpm from workouts e where e.name = w.name and e.start_time < w.start_time
-				and e.start_time > w.start_time - interval '180 days' and e.duration_sec > 0 and e.end_time <= w.start_time
-				order by e.start_time desc limit 5) e having count(*) >= 3
-		) p on true
-		where w.end_time > w.start_time and w.duration_sec > 0 and w.end_time <= $2
-			and to_char(w.start_time at time zone $3,'YYYY-MM-DD') = $1
+	valid := dbtmetrics.WorkoutValidSQL(s.productArchiveRelation(ctx, "workouts", "tenant_native_workout_v1"), "$2::timestamptz")
+	rows, err := s.pool.Query(ctx, `with valid as not materialized (`+valid+`), targets as (
+			select * from valid where to_char(start_time at time zone $3,'YYYY-MM-DD') = $1
+		), usual as (`+dbtmetrics.WorkoutUsualSQL("valid", "targets")+`)
+		select w.name, w.duration_sec::float8/60, w.pulse::float8, w.km::float8, u.minutes, u.pulse
+		from targets w join usual u on u.external_id = w.external_id
 		order by w.start_time`, date, at, at.Location().String())
 	if err != nil {
 		return nil, err

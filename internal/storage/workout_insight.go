@@ -178,8 +178,18 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		}
 		if known && previous != nil {
 			mean := fmt.Sprint(*previous) + unit
-			c.Comparison = [3]string{"Average of the previous three sessions: ", "Средняя длительность трёх предыдущих тренировок: ", "Prosek prethodna tri treninga: "}[i] + mean
-			text += [3]string{". Average duration of the previous three sessions of this type was ", ". Три предыдущие тренировки этого типа длились в среднем ", ". Prethodna tri treninga ovog tipa trajala su u proseku "}[i] + mean
+			// The usual is taken from three to five sessions (workout_usual_v1).
+			n := samples - 3
+			c.Comparison = [3][3]string{
+				{"Average of the previous three sessions: ", "Average of the previous four sessions: ", "Average of the previous five sessions: "},
+				{"Средняя длительность трёх предыдущих тренировок: ", "Средняя длительность четырёх предыдущих тренировок: ", "Средняя длительность пяти предыдущих тренировок: "},
+				{"Prosek prethodna tri treninga: ", "Prosek prethodna četiri treninga: ", "Prosek prethodnih pet treninga: "},
+			}[i][n] + mean
+			text += [3][3]string{
+				{". Average duration of the previous three sessions of this type was ", ". Average duration of the previous four sessions of this type was ", ". Average duration of the previous five sessions of this type was "},
+				{". Три предыдущие тренировки этого типа длились в среднем ", ". Четыре предыдущие тренировки этого типа длились в среднем ", ". Пять предыдущих тренировок этого типа длились в среднем "},
+				{". Prethodna tri treninga ovog tipa trajala su u proseku ", ". Prethodna četiri treninga ovog tipa trajala su u proseku ", ". Prethodnih pet treninga ovog tipa trajalo je u proseku "},
+			}[i][n] + mean
 			values = append(values, mean)
 		}
 		c.Sport, c.Duration = label[i], duration
@@ -208,11 +218,11 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		}
 		summary := "Completed today: " + label[i] + "."
 		if known && change != nil && *change != 0 {
+			word := "Короче"
 			if *change > 0 {
-				summary += " Дольше среднего по трём предыдущим тренировкам этого вида."
-			} else {
-				summary += " Короче среднего по трём предыдущим тренировкам этого вида."
+				word = "Дольше"
 			}
+			summary += " " + word + " среднего по " + []string{"трём", "четырём", "пяти"}[samples-3] + " предыдущим тренировкам этого вида."
 		}
 		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", EditorSummary: summary, Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
 		if known {
@@ -223,7 +233,7 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 			if copy := workoutWording(c.Sport, samples, delta); copy != "" {
 				fact.EditorSummary = copy
 			}
-			comparison = ". Сравнение с " + []string{"", "предыдущим занятием", "средним двух предыдущих занятий", "средним трёх предыдущих занятий"}[samples] + " того же вида по округлённым значениям."
+			comparison = ". Сравнение с " + []string{"средним трёх", "средним четырёх", "средним пяти"}[samples-3] + " предыдущих занятий того же вида по округлённым значениям."
 			for i, d := range delta {
 				if d != nil {
 					comparison += " " + []string{"Длительность", "Средний пульс", "Расход энергии в ккал", "Дистанция"}[i] + " " + []string{"меньше", "совпадает", "больше"}[*d+1] + "."
@@ -254,19 +264,23 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 // Keep the reference group and direction supplied by dbt. No conclusions
 // about effort or fitness are implied by the pulse comparison.
 func workoutWording(sport string, n int, d [4]*int) string {
-	if n < 1 || n > 3 || d[0] == nil || *d[0] < -1 || *d[0] > 1 {
+	if n < 3 || n > 5 || d[0] == nil || *d[0] < -1 || *d[0] > 1 {
 		return ""
 	}
-	var subject, plural string
+	var subject, plural, many string
 	switch sport {
 	case "Теннис":
-		subject, plural = "Игра в теннис", "игры"
+		subject, plural, many = "Игра в теннис", "игры", "игр"
 	case "Ходьба":
-		subject, plural = "Прогулка", "прогулки"
+		subject, plural, many = "Прогулка", "прогулки", "прогулок"
 	default:
 		return ""
 	}
-	ref := []string{"", "в прошлый раз", "в среднем за две предыдущие " + plural, "в среднем за три предыдущие " + plural}[n]
+	count := plural
+	if n == 5 {
+		count = many
+	}
+	ref := []string{"в среднем за три предыдущие ", "в среднем за четыре предыдущие ", "в среднем за пять предыдущих "}[n-3] + count
 	verb := []string{"заняла меньше времени", "заняла столько же времени", "длилась дольше"}[*d[0]+1]
 	msg := subject + " " + verb + ", чем " + ref + "."
 	if *d[0] == 0 {

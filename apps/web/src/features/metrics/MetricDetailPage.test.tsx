@@ -21,6 +21,35 @@ describe("MetricDetailPage", () => {
     window.history.replaceState({}, "", "/");
   });
 
+  it("shows the server's statistics, one block per source and none across sources", async () => {
+    window.history.replaceState({}, "", "/metrics/step_count?analysis=1&lang=en");
+    vi.spyOn(ops, "listMetrics").mockResolvedValue([]);
+    vi.spyOn(ops, "queryMetricRange").mockResolvedValue({ min: "2026-11-22", max: "2026-11-23" });
+    const points = [{ date: "2026-11-22", qty: 8000 }, { date: "2026-11-23", qty: 10000 }];
+    const summary = { last: 10000, sum: 18000, avg: 9000, min: 8000, max: 10000, points: 2, aggregation: "SUM", rule: "unweighted_mean_of_bucket_values" as const };
+    vi.spyOn(ops, "queryMetricData").mockImplementation(async (_metric, options) =>
+      options.bySource
+        ? {
+            metric: "step_count", bucket: "day", agg: "SUM", by_source: true,
+            points_by_source: [{ source: "Watch", points }, { source: "Phone", points }],
+            summary_by_source: { Watch: summary, Phone: { ...summary, sum: 7000, avg: 3500 } },
+          }
+        : { metric: "step_count", bucket: "day", agg: "SUM", points, summary: { ...summary, sum: 18500 } },
+    );
+
+    render(<MetricDetailPage metricName="step_count" />);
+    const sums = () => screen.queryAllByText("Total").map((label) => label.parentElement?.querySelector("strong")?.textContent);
+    await waitFor(() => expect(sums()).toHaveLength(1));
+    const whole = sums()[0];
+
+    fireEvent.click(screen.getByRole("button", { name: "By source" }));
+    await waitFor(() => expect(sums()).toHaveLength(2));
+    expect(screen.getByRole("group", { name: "Watch" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Phone" })).toBeVisible();
+    // Neither the whole series' sum nor the two sources added up.
+    expect(sums()).not.toContain(whole);
+  });
+
   it("sends explicit earliest from date on All preset and supports by_source", async () => {
     window.history.replaceState({}, "", "/metrics/step_count?lang=en");
     vi.spyOn(client, "getSession").mockResolvedValue({ is_admin: false });

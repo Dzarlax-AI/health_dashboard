@@ -15,6 +15,7 @@ import {
   queryMetricRange,
   type MetricAgg,
   type MetricBucket,
+  type MetricDataSummary,
   type MetricPoint,
   type MetricSourceSeries,
   type UnifiedMetricRangeResponse,
@@ -32,6 +33,7 @@ import {
   buildSleepPhaseRows,
   sleepNightPoints,
   computeSeriesStats,
+  type SeriesStats,
   daysBetweenInclusive,
   formatCompactValue,
   isBarChartMetric,
@@ -71,7 +73,29 @@ type ChartState =
       compareShiftDays: number;
       sources: MetricSourceSeries[];
       sleepRows: SleepPhaseRow[];
+      /** The server's summaries; by source there is one per device and none across them. */
+      summary?: MetricDataSummary | null;
+      sourceSummaries?: Record<string, MetricDataSummary>;
     };
+
+interface StatBlock {
+  source?: string;
+  stats: Omit<SeriesStats, "sum"> & { sum?: number };
+  latest: MetricPoint | null;
+}
+
+function summaryStats(summary?: MetricDataSummary | null): StatBlock["stats"] | null {
+  if (!summary) return null;
+  const { avg, min, max, sum, points: count } = summary;
+  return { avg, min, max, sum, count };
+}
+
+function latestPoint(points: MetricPoint[]): MetricPoint | null {
+  return points.reduce<MetricPoint | null>(
+    (latest, point) => (Number.isFinite(point.qty) && (!latest || point.date > latest.date) ? point : latest),
+    null,
+  );
+}
 
 export function MetricDetailPage({ metricName }: { metricName: string }) {
   const params = new URLSearchParams(window.location.search);
@@ -433,6 +457,8 @@ function MetricAnalysis({ metricName, initialDays }: { metricName: string; initi
         compareShiftDays,
         sources,
         sleepRows: [],
+        summary: main.summary,
+        sourceSummaries: main.summary_by_source ?? undefined,
       });
       setLoadedRequestKey(currentRequestKey);
     };
@@ -464,25 +490,19 @@ function MetricAnalysis({ metricName, initialDays }: { metricName: string; initi
     [chartState, currentRequestKey, loadedRequestKey],
   );
 
-  const stats = useMemo(() => {
-    if (effectiveChartState.status !== "ready") return null;
-    if (effectiveChartState.mode === "by_source") {
-      const flat = effectiveChartState.sources.flatMap((s) => s.points ?? []);
-      return computeSeriesStats(flat);
+  // One block of statistics per series: the whole one, or one per device.
+  const statBlocks = useMemo<StatBlock[]>(() => {
+    if (effectiveChartState.status !== "ready") return [];
+    const { mode, points, sources, summary, sourceSummaries } = effectiveChartState;
+    if (mode === "by_source") {
+      return sources.flatMap((s) => {
+        const stats = summaryStats(sourceSummaries?.[s.source]);
+        return stats ? [{ source: s.source, stats, latest: latestPoint(s.points ?? []) }] : [];
+      });
     }
-    return computeSeriesStats(effectiveChartState.points);
-  }, [effectiveChartState]);
-
-  const latestPointStat = useMemo(() => {
-    if (effectiveChartState.status !== "ready") return null;
-    const flat =
-      effectiveChartState.mode === "by_source"
-        ? effectiveChartState.sources.flatMap((s) => s.points ?? [])
-        : effectiveChartState.points;
-    return flat.reduce<MetricPoint | null>(
-      (latest, point) => (Number.isFinite(point.qty) && (!latest || point.date > latest.date) ? point : latest),
-      null,
-    );
+    // Sleep nights and readiness are one series each and arrive without a summary.
+    const stats = mode === "line" || mode === "bar" ? summaryStats(summary) : computeSeriesStats(points);
+    return stats ? [{ stats, latest: latestPoint(points) }] : [];
   }, [effectiveChartState]);
 
   const handleDownloadCsv = () => {
@@ -689,13 +709,19 @@ function MetricAnalysis({ metricName, initialDays }: { metricName: string; initi
             ) : null}
           </div>
 
-          {stats ? (
-            <div className="metric-stats">
-              {latestPointStat ? (
+          {statBlocks.map(({ source, stats, latest }, index) => (
+            <div className="metric-stats" key={source ?? ""} role="group" aria-label={source}>
+              {source !== undefined ? (
                 <div className="metric-stat">
-                  <span>{tp(locale, "statLatest")} · {formatDay(latestPointStat.date.slice(0, 10), locale)}</span>
+                  <span>{tp(locale, "statSource")}</span>
+                  <strong>{source}</strong>
+                </div>
+              ) : null}
+              {latest ? (
+                <div className="metric-stat">
+                  <span>{tp(locale, "statLatest")} · {formatDay(latest.date.slice(0, 10), locale)}</span>
                   <strong>
-                    {formatCompactValue(latestPointStat.qty)}
+                    {formatCompactValue(latest.qty)}
                     {unit ? ` ${unit}` : ""}
                   </strong>
                 </div>
@@ -721,7 +747,8 @@ function MetricAnalysis({ metricName, initialDays }: { metricName: string; initi
                   {unit ? ` ${unit}` : ""}
                 </strong>
               </div>
-              {effectiveChartState.status === "ready" &&
+              {stats.sum !== undefined &&
+              effectiveChartState.status === "ready" &&
               isBarChartMetric(metricName, effectiveChartState.agg) ? (
                 <div className="metric-stat">
                   <span>{tp(locale, "statSum")}</span>
@@ -735,14 +762,14 @@ function MetricAnalysis({ metricName, initialDays }: { metricName: string; initi
                 <span>{tp(locale, "statPoints")}</span>
                 <strong>{stats.count}</strong>
               </div>
-              {availableRangeLabel ? (
+              {index === 0 && availableRangeLabel ? (
                 <div className="metric-stat">
                   <span>{tp(locale, "statRange")}</span>
                   <strong>{availableRangeLabel}</strong>
                 </div>
               ) : null}
             </div>
-          ) : null}
+          ))}
 
           {effectiveChartState.status === "loading" ? (
             <StatusPanel

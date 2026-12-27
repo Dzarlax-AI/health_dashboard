@@ -52,6 +52,9 @@ type MetricQuantityResponse struct {
 	Points []storage.MetricQuantityPoint `json:"points"`
 	// Provenance is "dbt" or "go" for daily step sums; omitted for other metrics.
 	Provenance string `json:"provenance,omitempty"`
+	// Summary is the server's summary of Points, the same as in the full view.
+	// Omitted when there are no points.
+	Summary *MetricDataSummary `json:"summary,omitempty"`
 	// From and To echo the resolved inclusive date window (YYYY-MM-DD) after
 	// applying days, defaults and the account time zone. Omitted for range=all.
 	From string `json:"from,omitempty"`
@@ -71,6 +74,10 @@ type MetricDataResponse struct {
 	// Summary is the server's last/avg/min/max over Points. Omitted for
 	// by_source responses and when there are no points.
 	Summary *MetricDataSummary `json:"summary,omitempty"`
+	// SummaryBySource is the same summary of each series in PointsBySource,
+	// keyed by source. There is no summary across sources: adding or averaging
+	// devices that measured the same time would count it twice.
+	SummaryBySource map[string]MetricDataSummary `json:"summary_by_source,omitempty"`
 	// From and To echo the resolved inclusive date window (YYYY-MM-DD) after
 	// applying days, defaults and the account time zone.
 	From string `json:"from,omitempty"`
