@@ -14,6 +14,9 @@ var headlineV2Macro string
 //go:embed macros/headline_v3.sql
 var headlineV3Macro string
 
+//go:embed macros/headline_usual_v1.sql
+var headlineUsualMacro string
+
 // HeadlineSQL evaluates the daily headline from calendar-aligned rhr, hrv and
 // sleep float8[] series (newest first, NULL = no data) plus the awake value.
 func HeadlineSQL(inputs string) string {
@@ -31,4 +34,10 @@ func HeadlineV2SQL(inputs string) string {
 // night heart-rate spread floor). Columns as HeadlineV2SQL.
 func HeadlineV3SQL(inputs string) string {
 	return strings.ReplaceAll(macroBody(headlineV3Macro), "{{ inputs }}", inputs)
+}
+
+// HeadlineUsualSQL tells a verdict (one row key, severity, metrics, deviation, steps) against the one usual
+// value of each metric (rows metric, value), headline_usual_v1.
+func HeadlineUsualSQL(headline, usual string) string {
+	return strings.NewReplacer("{{ headline }}", headline, "{{ usual }}", usual).Replace(macroBody(headlineUsualMacro))
 }

@@ -12,10 +12,10 @@ import (
 )
 
 // gridGuidanceRuleVersion identifies how grid_daily_guidance rows are built:
-// headline_v3/headline_v2, briefing_metrics (trends, weekly sleep, dashboard
+// headline_v3 told against the usual values (headline_usual_v1), briefing_metrics (trends, weekly sleep, dashboard
 // sleep quality, sections) over the date's morning window with its wrist
 // temperature, exactly as computeBriefingSQL reads them.
-const gridGuidanceRuleVersion = 2
+const gridGuidanceRuleVersion = 3
 
 // gridGuidanceIdentityText is the briefing part of the grid phase identity.
 // Rules 1 to 6 had none and keep their exact text.
@@ -59,7 +59,10 @@ func (s *DB) briefingResults(ctx context.Context, d *health.RawMetrics) (*stored
 	var v headlineVerdict
 	var err error
 	if d.NightWindow {
-		v, err = s.headlineNightVerdict(ctx, health.HeadlineNightInputs(*d))
+		in := health.HeadlineNightInputs(*d)
+		if v, err = s.headlineNightVerdict(ctx, in); err == nil {
+			v, err = s.headlineAgainstUsual(ctx, v, in)
+		}
 	} else {
 		v, err = headlineVerdictSQL(ctx, s.pool, health.HeadlineSeriesInputs(*d))
 	}
