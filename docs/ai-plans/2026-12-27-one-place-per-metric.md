@@ -183,7 +183,7 @@ All steps go as commits of one branch, not as separate PRs: there is one deploy,
 | 10k, 10l, 10m | done | fab2875f |
 | 7 | done | b7ceeaef |
 | 8 | done | 41950592 and documentation |
-| 9 | ahead | – |
+| 9 | before and after compared on a copy of five profiles; rollback rehearsal in progress | f474e81f, dc66d645, f9632f9f |
 
 **Codex check, round 1 (all the branch code): 13 findings**
 
@@ -191,6 +191,10 @@ All steps go as commits of one branch, not as separate PRs: there is one deploy,
 - Rejected: new complete history replaces old (as intended); days older than a week are not recomputed by themselves (grid rule); 12 and 13 concern only the offline catalog, the product does not read it.
 
 **Round 2 (only the round 1 fixes): 7 findings**, all fixed with tests: a long stage on the boundary, a nap and stages from the losing history, a repeat of an incomplete night, a nap of a device without stages in the day total, the balance of the neighbouring day and of recent dates, latest sleep values that are not in the raw data.
+
+**Third check** (Antigravity, only the night ingest): 4 findings. One fixed with tests: a sleep is replaced as a whole, not stage by stage. Three rejected: the phone sends every night of the last week whole, so removing or refusing stages on each ordinary upload brings a risk of losing data, while overlapping stages are joined and are not counted twice (checked on all overlapping nights of the last half year).
+
+**Found by the comparison:** the headline kept its own usual value; the heart-rate chart was empty for a person without night values. Both fixed.
 
 **Differences from the plan**
 

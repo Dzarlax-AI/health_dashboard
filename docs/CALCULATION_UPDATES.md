@@ -61,6 +61,8 @@ The time comes from the data and never from the clock of the calculation, so eve
 - **Energy of a finished day** comes from the hourly grid, not from `energy_snapshots`.
 - **Recovery section** is judged by the night heart rate and HRV and the norm of the readiness score, not by day averages.
 - **Usual steps** are the median of the 28 days before, at least ten (`activity_vs_usual_v1`, guidance rule 2). The Activity section and the "more active than usual" text use the same number.
+- **Headline** (`headline_usual_v1`, guidance rule 3): the "usual" a reader sees is the shared one — the median of the readiness norm for night heart rate and HRV, `usual_hours` for sleep. The verdict's own mean stays only as its test. A deviation stands when it is as large and to the same side against the usual value; otherwise the next candidate is taken, or the day is `stable`. Stress and sleep debt keep their decision.
+- **Charts of night heart rate and HRV** hold the night values of the tile. Someone without a single night value of the channel is shown the day's own series; one chart never mixes the two.
 - **Night temperature** in the morning evidence is the night value of the picked device; the illness fallback takes one device's day value, never a mean across devices.
 - **Latest load** uses the short-history norm the screen uses (acute risk feature version 3, chronic load 4).
 - **Personal patterns, energy at this hour, sleep stages, anomalies in MCP** compare with 28 days, at least ten values. A higher minimum stays where something is called unusual (14 or 20), and seven stays for one weekday out of twelve weeks and for the hour of activity.
