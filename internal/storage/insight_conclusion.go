@@ -81,8 +81,8 @@ func (s *DB) AdvanceDayConclusion(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// countNightAfterWaking computes today's conclusion again once the night it holds as
-// partial is over. Half an hour after the sleep only the clock tells that, no upload.
+// countNightAfterWaking computes the day's night, readiness and conclusion again once the
+// night they hold as unfinished is over. Half an hour after the sleep only the clock tells that, no upload.
 func (s *DB) countNightAfterWaking(ctx context.Context, local time.Time) error {
 	date := local.Format(isoDate)
 	var partial bool
@@ -101,7 +101,7 @@ func (s *DB) countNightAfterWaking(ctx context.Context, local time.Time) error {
 		return ctx.Err()
 	}
 	defer s.cacheMu.Unlock()
-	return s.rebuildGridRange(withGridLayers(ctx, gridLayerSet(0).with(gridLayerConclusions)), date, date)
+	return s.rebuildGridRange(withGridLayers(ctx, gridLayerClosure(gridLayerSet(0).with(gridLayerSleep))), date, date)
 }
 
 // facts are the conclusion in the terms of its texts. The part of the day is the

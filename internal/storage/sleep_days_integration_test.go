@@ -215,13 +215,19 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	if phase, err := db.computeSleepPhase(ctx, sleep, time.UTC); err != nil || phase == nil || phase.ID == "" {
 		t.Fatalf("sleep phases of the night: %+v %v", phase, err)
 	}
-	// Under a minute apart on the same device: the screen's hours, the sent identity.
-	gridExec(t, db, `update grid_sleep_days set source='Ring', night_hours=9.002 where date=$1`, today)
-	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.InputHash != "sent" || night.DurationHours != 9.002 {
+	// Seconds of difference and a repeated upload keep the identity, a minute changes it.
+	identity := night.InputHash
+	gridExec(t, db, `update grid_sleep_days set night_hours=6.002, computed_at=computed_at+interval '1 hour' where date=$1`, today)
+	gridExec(t, db, `update completed_night_sleep set input_hash='again' where wake_date=$1`, today)
+	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.InputHash != identity || night.DurationHours != 6.002 {
 		t.Fatalf("same night: %+v %v", night, err)
 	}
+	gridExec(t, db, `update grid_sleep_days set night_hours=6.1 where date=$1`, today)
+	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.InputHash == identity {
+		t.Fatalf("a longer night kept its identity: %+v %v", night, err)
+	}
 	// A night that arrived after its row was computed is newer than the row.
-	gridExec(t, db, `update completed_night_sleep set observed_at=observed_at+interval '2 hours', duration_hours=9.5 where wake_date=$1`, today)
+	gridExec(t, db, `update completed_night_sleep set observed_at=observed_at+interval '3 hours', duration_hours=9.5 where wake_date=$1`, today)
 	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.DurationHours != 9.5 || night.Source != "Ring" {
 		t.Fatalf("newer night: %+v %v", night, err)
 	}

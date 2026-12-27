@@ -19,9 +19,10 @@ import (
 // SleepDurationBalanceAlgorithmVersion identifies the transparent accounting
 // implementation. v2 (sleep #32, D-3, plan 5a p.3): default 7 h goal with a
 // goal_source, balance over measured periods only (from 6 of 14), state
-// "partial" for 6-13. It is deliberately separate from any future model of sleep
+// "partial" for 6-13. v3: a night that is over counts before the phone closes its
+// period (withFinishedNights). It is deliberately separate from any future model of sleep
 // need, readiness, or recommendation.
-const SleepDurationBalanceAlgorithmVersion = "sleep-duration-balance-v2"
+const SleepDurationBalanceAlgorithmVersion = "sleep-duration-balance-v3"
 
 // SleepPeriodCoverageCommitment attests that the controlled adapter read one
 // complete tenant-local noon-to-noon window. A complete window may contain no
@@ -511,6 +512,9 @@ func (s *DB) computeSleepDurationBalanceInUnit(ctx context.Context, wakeDate str
 	}
 	coverage, err := s.listSleepPeriodCoverage(ctx, windowStart, wakeDate)
 	if err != nil {
+		return sleepBalanceComputation{}, err
+	}
+	if coverage, err = s.withFinishedNights(ctx, windowStart, wakeDate, coverage); err != nil {
 		return sleepBalanceComputation{}, err
 	}
 	episodes, err := s.listCompletedSleepEpisodes(ctx, windowStart, wakeDate, loc)

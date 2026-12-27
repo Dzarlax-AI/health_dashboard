@@ -35,9 +35,7 @@ type readinessNightRow struct {
 	HR, HRV     *readinessNightChannel
 	HRVQuality  string
 	WindowHours float64 // window_hours of the macro; 0 when the night has no window
-	// Provisional: the wake date's night row is partial, i.e. not yet committed (the morning before the
-	// noon commitment; readiness_night_vitals_v1 builds such a night from stage points). Read from
-	// completed_night_sleep.capture_completeness, the same field the macro's `provisional` uses.
+	// Provisional: the night may still go on (nightOpenSQL).
 	Provisional bool
 	// Sleep and Others exist only on nights read from grid_device_nights: the hours
 	// asleep, and the same night by the devices that were not picked.
@@ -45,11 +43,11 @@ type readinessNightRow struct {
 	Others []readinessNightOther  `json:",omitempty"`
 }
 
-const nightColumns = `v.wake_date, coalesce(night_reason,''),
+var nightColumns = `v.wake_date, coalesce(night_reason,''),
 	hr_value, hr_n, hr_hours_hit, hr_source, hr_epoch, hr_method, hr_points_version,
 	hrv_value, hrv_n, hrv_hours_hit, hrv_source, hrv_epoch, hrv_method, hrv_points_version, coalesce(hrv_quality,''),
 	coalesce(window_hours, 0)::float8, hr_coverage, hrv_coverage,
-	coalesce((select bool_or(c.capture_completeness = 'partial') from completed_night_sleep c where c.wake_date = v.wake_date), false)`
+	` + nightOpenSQL("v.wake_date", "now()")
 
 var readinessNightsSQL = "select " + nightColumns + " from (" + dbtmetrics.ReadinessNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + ") v"
 var briefingNightsSQL = dbtmetrics.BriefingNightVitalsSQL(nightColumns)

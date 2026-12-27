@@ -42,7 +42,7 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 			night.DurationHours = 6.8
 		}
 		if i == 0 || i == 9 {
-			night.FinalizationState, night.ClaimEligibility = health.NightFinalProvisional, health.NightClaimIneligible
+			night.CaptureCompleteness, night.FinalizationState, night.ClaimEligibility = health.NightCapturePartial, health.NightFinalProvisional, health.NightClaimIneligible
 		}
 		if err := db.SaveCompletedNightSleep(ctx, night, nil); err != nil {
 			t.Fatal(err)
@@ -79,7 +79,7 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 	}
 	collect("Six comparable nights")
 	oldest := date.AddDate(0, 0, -9).Format(time.DateOnly)
-	if _, err := db.pool.Exec(ctx, `UPDATE completed_night_sleep SET finalization_state='final',claim_eligibility='eligible' WHERE wake_date=$1`, oldest); err != nil {
+	if _, err := db.pool.Exec(ctx, `UPDATE completed_night_sleep SET capture_completeness='complete' WHERE wake_date=$1`, oldest); err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()
@@ -101,22 +101,6 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 		t.Fatalf("historical correction did not change the fact: %+v", revised)
 	}
 	collect("Late correction")
-	if _, err := db.pool.Exec(ctx, "UPDATE completed_night_sleep SET capture_completeness='partial' WHERE wake_date=$1", wake); err != nil {
-		t.Fatal(err)
-	}
-	// A provisional night still being captured (the morning before the noon commitment) counts, as in
-	// readiness formula 5; a final night must be complete.
-	partial := db.GetSleepDurationComparison(ctx, wake)
-	if partial.Status != health.SleepComparisonAvailable || partial.Finalization != "provisional" || partial.DurationMinutes == nil || partial.DeltaMinutes == nil {
-		t.Fatalf("provisional partial night: %+v", partial)
-	}
-	if _, err := db.pool.Exec(ctx, "UPDATE completed_night_sleep SET finalization_state='final', claim_eligibility='eligible' WHERE wake_date=$1", wake); err != nil {
-		t.Fatal(err)
-	}
-	finalPartial := db.GetSleepDurationComparison(ctx, wake)
-	if finalPartial.Status != health.SleepComparisonIneligible || finalPartial.DurationMinutes == nil || finalPartial.DeltaMinutes != nil || finalPartial.ReferenceMinutes != nil {
-		t.Fatalf("final partial night: %+v", finalPartial)
-	}
 	if output := os.Getenv("SLEEP_REFERENCE_CHART_EXPORT"); output != "" {
 		body, err := json.MarshalIndent(export, "", "  ")
 		if err != nil {

@@ -26,7 +26,7 @@ type readinessNightOther struct {
 }
 
 var deviceNightRowsSQL = "SELECT p.date, p.channel, p.source, p.epoch, p.value, p.method, coalesce(p.n,0), coalesce(p.hours_hit,0), coalesce(p.coverage,0), coalesce(p.window_hours,0), coalesce(p.quality,''), coalesce(p.points_version,''), p.picked, " +
-	"coalesce((SELECT bool_or(c.capture_completeness = 'partial') FROM completed_night_sleep c WHERE c.wake_date = p.date), false) FROM (" +
+	nightOpenSQL("p.date", "now()") + " FROM (" +
 	dbtmetrics.NightDevicePickSQL("(SELECT * FROM grid_device_nights WHERE date BETWEEN $3::text AND $2::text)",
 		"(SELECT date, source FROM grid_lead_device WHERE role = 'night' AND date BETWEEN $1::text AND $2::text)", "$1::text", "$2::text") +
 	") p WHERE p.channel IN ('hr','hrv','sleep') ORDER BY p.date, p.channel, p.picked DESC, p.source COLLATE \"C\""

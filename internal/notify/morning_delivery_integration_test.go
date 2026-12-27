@@ -176,8 +176,8 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		t.Fatalf("fallback comparison: %+v, blocks=%d, err=%v", fallback.Comparison, len(blocks), err)
 	}
 	plain := formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, fallback)
-	if !strings.Contains(plain, "-42 min") || !strings.Contains(plain, "Preliminary record") {
-		t.Fatal("preparing without AI did not preserve the comparison")
+	if !strings.Contains(plain, "-42 min") || strings.Contains(plain, "Preliminary record") {
+		t.Fatal("the report lost the comparison or calls a finished night preliminary: " + plain)
 	}
 	provider := &controlledMorningProvider{id: fmt.Sprintf("notify-morning-test-%d", morningDeliveryTestSequence.Add(1)), entered: make(chan struct{}), release: make(chan struct{})}
 	ai.RegisterProvider(provider)
@@ -208,9 +208,10 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		t.Fatal(err)
 	}
 	assertPending()
-	priorDate := now.AddDate(0, 0, -7).Format(time.DateOnly)
-	// Median of 7.0 ×3, 8.0 ×3 and the corrected 8.5 is 8.0, so the 6.8 h night is 72 minutes below it.
-	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=8.5 WHERE wake_date=$1", priorDate); err != nil {
+	// Every finished night of the month counts in the reference. Corrected to 8.0, the nights from a week ago
+	// on move the median from 7.5 to 8.0, so the 6.8 h night is 72 minutes below it.
+	weekAgo := now.AddDate(0, 0, -7).Format(time.DateOnly)
+	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=8 WHERE wake_date<=$1", weekAgo); err != nil {
 		t.Fatal(err)
 	}
 	close(provider.release)
@@ -252,11 +253,11 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	fact := archived.Sleep.Comparison
 	current := db.GetSleepDurationComparison(ctx, today)
 	if fact == nil || current == nil || fact.FactVersion != current.FactVersion || fact.DeltaMinutes == nil || *fact.DeltaMinutes != -72 ||
-		*fact.EligibleNights != 7 || fact.Finalization != health.NightFinalProvisional ||
+		*fact.EligibleNights != 30 || fact.Finalization != health.NightFinalFinal ||
 		!strings.Contains(detail.PlainBody, "-72 min") {
 		t.Fatalf("prepared variants disagreed with shared comparison: %+v", fact)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=7.5 WHERE wake_date=$1", priorDate); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=7.5 WHERE wake_date<=$1", weekAgo); err != nil {
 		t.Fatal(err)
 	}
 	current = db.GetSleepDurationComparison(ctx, today)

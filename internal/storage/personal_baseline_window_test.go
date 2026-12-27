@@ -90,7 +90,7 @@ func seedBaselinePoints(t *testing.T, db *DB, points []baselinePoint) {
 	}
 	if _, err := db.pool.Exec(context.Background(), `
 		INSERT INTO metric_points (health_record_id,metric_name,units,date,qty,source,quality)
-		SELECT $1, m, 'x', d, q, 'Apple Watch', 'ok' FROM unnest($2::text[],$3::text[],$4::float8[]) AS p(m,d,q)`,
+		SELECT $1, m, CASE WHEN m LIKE 'sleep%' THEN 'hr' ELSE 'x' END, d, q, 'Apple Watch', 'ok' FROM unnest($2::text[],$3::text[],$4::float8[]) AS p(m,d,q)`,
 		recordID, metrics, dates, qtys); err != nil {
 		t.Fatalf("seed metric points: %v", err)
 	}
@@ -153,6 +153,9 @@ func TestHRAwakeBaselineUsesAwakeWindowAndFiveMinuteBucketMedians(t *testing.T) 
 		}
 	}
 
+	if err := db.refreshDeviceNights(ctx, "2026-05-14", "2026-06-17"); err != nil {
+		t.Fatal(err)
+	}
 	got, ok, err := db.PersonalBaselineContext(ctx, anchor.Format(time.DateOnly), ChannelHRAwake, 30, loc)
 	if err != nil || !ok {
 		t.Fatalf("baseline ok=%t err=%v", ok, err)

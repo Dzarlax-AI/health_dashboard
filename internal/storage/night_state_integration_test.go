@@ -122,3 +122,49 @@ func TestNightState(t *testing.T) {
 		})
 	}
 }
+
+// The night joins the balance as soon as it is over; the period the phone closes at noon
+// takes its place and is not added to it.
+func TestFinishedNightJoinsTheBalance(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	const day = "2026-06-20"
+	if err := db.SaveSettings(map[string]string{"timezone": "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	record := insertTestRawRecord(t, db, "balance-night")
+	for back := range 20 {
+		start := time.Date(2026, 6, 20-back, 0, 30, 0, 0, time.UTC)
+		gridExec(t, db, `insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id) values('sleep_core',$1,'Watch','hr',6,'live','ok',$2)`,
+			start.Format("2006-01-02 15:04:05 -0700"), record)
+	}
+	if err := db.refreshDeviceNights(ctx, "2026-06-01", day); err != nil {
+		t.Fatal(err)
+	}
+	last := func() (float64, int) {
+		t.Helper()
+		b, err := db.SleepDurationBalanceForDisplay(ctx, day, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Periods) == 0 || b.Periods[len(b.Periods)-1].WakeDate != day {
+			return 0, b.MeasuredPeriods
+		}
+		return b.Periods[len(b.Periods)-1].TotalSleepHours, b.MeasuredPeriods
+	}
+	if hours, n := last(); hours != 6 || n != 14 {
+		t.Fatalf("a finished night: %v h, %d periods", hours, n)
+	}
+	gridExec(t, db, `update grid_sleep_days set over_at=now()+interval '1 minute' where date=$1`, day)
+	if hours, n := last(); hours != 0 || n != 13 {
+		t.Fatalf("a night that may go on: %v h, %d periods", hours, n)
+	}
+	noon := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	gridExec(t, db, `insert into sleep_period_coverage(wake_date,source_epoch,capture_completeness,coverage_generation,covered_interval_start,covered_interval_end,observed_at,input_hash)
+		values ($1,'e','complete','g',$2,$3,$3,'h')`, day, noon.AddDate(0, 0, -1), noon)
+	gridExec(t, db, `update grid_sleep_days set over_at=now() where date=$1`, day)
+	if hours, n := last(); hours != 6 || n != 14 {
+		t.Fatalf("the period closed by the phone: %v h, %d periods", hours, n)
+	}
+}

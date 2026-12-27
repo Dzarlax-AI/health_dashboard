@@ -102,3 +102,30 @@ func (s *DB) periodsOfLeadingDevice(ctx context.Context, from, to string, loc *t
 	}
 	return out, nil
 }
+
+// withFinishedNights adds the periods the phone has not closed yet although their night
+// is over (over_at of grid_sleep_days) and read from stages: the night counts at once,
+// from the device's own stages (periodsOfLeadingDevice). After noon the closed period of
+// the phone takes its place, so a later nap is counted once and only then.
+func (s *DB) withFinishedNights(ctx context.Context, from, to string, coverage []health.SleepBalanceCoverage) ([]health.SleepBalanceCoverage, error) {
+	closed := make(map[string]bool, len(coverage))
+	for _, c := range coverage {
+		closed[c.WakeDate] = true
+	}
+	rows, err := s.pool.Query(ctx, `SELECT date FROM grid_sleep_days
+		WHERE date BETWEEN $1 AND $2 AND method = 'stages' AND night_hours > 0 AND over_at <= now() ORDER BY date`, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("finished nights: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var date string
+		if err := rows.Scan(&date); err != nil {
+			return nil, fmt.Errorf("finished nights: %w", err)
+		}
+		if !closed[date] {
+			coverage = append(coverage, health.SleepBalanceCoverage{WakeDate: date, CaptureState: health.SleepBalanceCoverageComplete, CoverageGeneration: "night"})
+		}
+	}
+	return coverage, rows.Err()
+}

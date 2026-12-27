@@ -83,8 +83,7 @@ func nightFinalizationTime(wakeDate string, loc *time.Location) (time.Time, erro
 }
 
 func (n CompletedNightSleep) IsProvisionalObservationEligible() bool {
-	return n.CaptureCompleteness == NightCaptureComplete &&
-		n.DurationAssessment == NightDurationPlausible &&
+	return n.DurationAssessment == NightDurationPlausible &&
 		n.FinalizationState == NightFinalProvisional
 }
 

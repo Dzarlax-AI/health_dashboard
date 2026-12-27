@@ -9,10 +9,10 @@ import (
 )
 
 // partialNight stores 28 ordinary days of 7.5 h, two short nights before today and
-// today's night as the phone sends it before noon: partial.
-func partialNight(t *testing.T, db *DB, today string, hours float64) {
+// today's night, which is over at over. The phone marks today's night as partial.
+func partialNight(t *testing.T, db *DB, today string, hours float64, over time.Time) {
 	t.Helper()
-	gridExec(t, db, `truncate grid_daily_readiness, grid_daily_nights, completed_night_sleep`)
+	gridExec(t, db, `truncate grid_daily_readiness, grid_daily_nights, completed_night_sleep, grid_sleep_days`)
 	for back := 30; back >= 0; back-- {
 		date, sleep, capture := subtractDays(today, back), 7.5, "complete"
 		switch {
@@ -26,11 +26,14 @@ func partialNight(t *testing.T, db *DB, today string, hours float64) {
 		gridExec(t, db, `insert into grid_daily_nights (date,night,hr_baseline,hrv_baseline,resp_points,spo2_points,wrist_points,sleep_hours,rule_version,provisional,computed_at) values ($1,'{}','{}','{}','{}','{}','{}',$2,1,false,now())`, date, sleep)
 		gridExec(t, db, `insert into completed_night_sleep (wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,duration_assessment,
 			finalization_state,claim_eligibility,observed_at,algorithm_version) values ($1,$2,'Watch','e','h',$3,'plausible','provisional','ineligible',now(),'v')`, date, sleep, capture)
+		gridExec(t, db, `insert into grid_sleep_days (date,source,method,night_hours,nap_hours,total_hours,provisional,over_at,rule_version,computed_at)
+			values ($1::text,'Watch','stages',$2,0,$2,false,case when $3::int > 0 then ($1::text::date + interval '9 hours') at time zone 'UTC' else $4::timestamptz end,$5,now())`,
+			date, sleep, back, over, sleepDaysRuleVersion)
 	}
 }
 
 // The phone confirms a night after noon. The conclusion does not wait for that: the
-// night counts once the person is up, and at once when it is already as long as usual.
+// night counts from over_at of grid_sleep_days on (night_state_v1, TestNightState).
 func TestNightCountsAfterWaking(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
@@ -39,21 +42,24 @@ func TestNightCountsAfterWaking(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		hours   float64
-		awake   bool
+		over    bool
 		partial bool
 		reason  string // sleep reason of the hour, "" for none
 	}{
-		{"a long night, still in bed", 9, false, false, "night_long"},
-		{"a long night, up", 9, true, false, "night_long"},
+		{"a long night", 9, true, false, "night_long"},
 		{"a usual night ends no debt of the nights before", 7.5, true, false, "sleep_debt"},
 		{"a short night may still go on", 5, false, true, "sleep_debt"},
 		{"a short night is over", 5, true, false, "night_short"},
 		{"a night that lifts the debt only when it is over", 7.4, false, true, "sleep_debt"},
 	} {
-		partialNight(t, db, today, c.hours)
+		over := now.Add(time.Minute)
+		if c.over {
+			over = now
+		}
+		partialNight(t, db, today, c.hours, over)
 		var partial bool
 		var reasons []string
-		if err := db.pool.QueryRow(t.Context(), `select night_partial, reasons from (`+db.gridConclusionSQL(today, today, now, c.awake)+`) c where local_hour=10`).
+		if err := db.pool.QueryRow(t.Context(), `select night_partial, reasons from (`+db.gridConclusionSQL(today, today, now)+`) c where local_hour=10`).
 			Scan(&partial, &reasons); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +77,7 @@ func TestNightCountsAfterWaking(t *testing.T) {
 	// A past day is over whatever the phone confirmed.
 	gridExec(t, db, `update completed_night_sleep set capture_completeness='partial'`)
 	var past int
-	if err := db.pool.QueryRow(t.Context(), `select count(*) from (`+db.gridConclusionSQL("2026-06-25", "2026-06-29", now, false)+`) c where night_partial`).Scan(&past); err != nil || past != 0 {
+	if err := db.pool.QueryRow(t.Context(), `select count(*) from (`+db.gridConclusionSQL("2026-06-25", "2026-06-29", now)+`) c where night_partial`).Scan(&past); err != nil || past != 0 {
 		t.Fatalf("partial hours of past days: %d, %v", past, err)
 	}
 }
@@ -96,7 +102,7 @@ func TestAdvanceCountsTheNightAfterWaking(t *testing.T) {
 	}
 	now := time.Now().In(loc)
 	today := now.Format(isoDate)
-	partialNight(t, db, today, 5)
+	partialNight(t, db, today, 5, now.Add(10*time.Minute))
 	conclusionHour(t, db, today, now.Hour(), "usual", []string{}, 70.0, nil, true)
 	partial := func() (p bool) {
 		t.Helper()
@@ -105,19 +111,12 @@ func TestAdvanceCountsTheNightAfterWaking(t *testing.T) {
 		}
 		return p
 	}
-	sleep := func(start time.Time, hours float64) {
-		gridExec(t, db, `with r as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
-			insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
-			select 'sleep_core', $1, 'Watch', 'hr', $2::real, 'live', 'ok', r.id from r`, start.Format("2006-01-02 15:04:05 -0700"), hours)
-	}
-	sleep(now.Add(-5*time.Hour-10*time.Minute), 5)
 	if err := db.AdvanceDayConclusion(ctx, now); err != nil || !partial() {
-		t.Fatalf("ten minutes after the sleep: partial %v, %v", partial(), err)
+		t.Fatalf("before the end of the night: partial %v, %v", partial(), err)
 	}
-	gridExec(t, db, `truncate metric_points`)
-	sleep(now.Add(-6*time.Hour), 5)
+	gridExec(t, db, `update grid_sleep_days set over_at=$2 where date=$1`, today, now.Add(-time.Minute))
 	if err := db.AdvanceDayConclusion(ctx, now); err != nil || partial() {
-		t.Fatalf("an hour after the sleep: partial %v, %v", partial(), err)
+		t.Fatalf("after the end of the night: partial %v, %v", partial(), err)
 	}
 	if c, err := db.PublishedDayConclusion(ctx, today); err != nil || c == nil || !slices.Contains(c.Reasons, "night_short") {
 		t.Fatalf("published %+v, %v", c, err)

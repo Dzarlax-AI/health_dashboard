@@ -47,7 +47,7 @@ func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) 
 	if err := db.ReconcileCompletedNightSleep(ctx, wakeDate, morning); err != nil {
 		t.Fatalf("reconcile morning: %v", err)
 	}
-	nights, err := db.ListCompletedNightSleep(ctx, wakeDate, wakeDate)
+	nights, err := storedNights(t, db, wakeDate, wakeDate)
 	if err != nil || len(nights) != 1 {
 		t.Fatalf("read canonical night: nights=%#v err=%v", nights, err)
 	}
@@ -87,7 +87,7 @@ func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) 
 	if err := db.FinalizeCompletedNightSleep(ctx, evening); err != nil {
 		t.Fatalf("finalize evening: %v", err)
 	}
-	nights, err = db.ListCompletedNightSleep(ctx, wakeDate, wakeDate)
+	nights, err = storedNights(t, db, wakeDate, wakeDate)
 	if err != nil || len(nights) != 1 {
 		t.Fatalf("read finalized night: nights=%#v err=%v", nights, err)
 	}
@@ -98,11 +98,11 @@ func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) 
 	if err := db.FinalizeCompletedNightSleep(ctx, evening.Add(time.Hour)); err != nil {
 		t.Fatalf("repeat finalization: %v", err)
 	}
-	nights, err = db.ListCompletedNightSleep(ctx, wakeDate, wakeDate)
+	nights, err = storedNights(t, db, wakeDate, wakeDate)
 	if err != nil || len(nights) != 1 || nights[0].FinalizedAt == nil || !nights[0].FinalizedAt.Equal(evening) {
 		t.Fatalf("repeat finalization changed timestamp: %#v err=%v", nights, err)
 	}
-	earlier, err := db.ListCompletedNightSleep(ctx, "2026-09-08", "2026-09-09")
+	earlier, err := storedNights(t, db, "2026-09-08", "2026-09-09")
 	if err != nil || len(earlier) != 2 {
 		t.Fatalf("read finalized outlier/partial nights: %#v %v", earlier, err)
 	}
@@ -114,7 +114,7 @@ func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) 
 	if earlier[0].DurationAssessment != health.NightDurationOutlier || earlier[1].DurationAssessment != health.NightDurationPlausible {
 		t.Fatalf("finalizer changed assessments: %#v", earlier)
 	}
-	legacyRows, err := db.ListCompletedNightSleep(ctx, legacyDate, legacyDate)
+	legacyRows, err := storedNights(t, db, legacyDate, legacyDate)
 	if err != nil || len(legacyRows) != 1 {
 		t.Fatalf("read finalized legacy row: %#v %v", legacyRows, err)
 	}
@@ -148,4 +148,23 @@ func TestNightCoverageIdenticalReplayPreservesOriginalObservation(t *testing.T) 
 	}
 	// Receipt time and opaque generation do not order different inputs: a
 	// delayed replay and a legitimate correction remain indistinguishable.
+}
+
+// storedNights reads completed_night_sleep itself: the writer's own rows.
+func storedNights(t *testing.T, db *DB, from, to string) (nights []health.CompletedNightSleep, err error) {
+	t.Helper()
+	rows, err := db.pool.Query(t.Context(), `SELECT wake_date,duration_hours,source,capture_completeness,duration_assessment,finalization_state,claim_eligibility,finalized_at
+		FROM completed_night_sleep WHERE wake_date BETWEEN $1 AND $2 ORDER BY wake_date`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n health.CompletedNightSleep
+		if err := rows.Scan(&n.WakeDate, &n.DurationHours, &n.Source, &n.CaptureCompleteness, &n.DurationAssessment, &n.FinalizationState, &n.ClaimEligibility, &n.FinalizedAt); err != nil {
+			return nil, err
+		}
+		nights = append(nights, n)
+	}
+	return nights, rows.Err()
 }
