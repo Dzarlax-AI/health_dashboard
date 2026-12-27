@@ -75,8 +75,9 @@ const (
 // read dashboard_cache_snapshots instead, so they never observe this mutable
 // intermediate state or fall back to metric_points.
 //
-// SUM metrics keep the established source priority and sleep cross-validation;
-// AVG metrics preserve their raw-sample average through hourly sample counts.
+// SUM and DAY metrics take the day value of the charts (preferredSumSQL, sleep
+// cross-validation, daily_source_value); the other AVG metrics keep their
+// raw-sample average through hourly sample counts.
 var dashboardCacheQuery = `
 	WITH latest AS (
 		SELECT MAX(SUBSTRING(hour, 1, 10)) AS today
@@ -93,10 +94,10 @@ var dashboardCacheQuery = `
 			('active_energy', 'SUM', 2),
 			('basal_energy_burned', 'SUM', 3),
 			('heart_rate', 'AVG', 4),
-			('resting_heart_rate', 'AVG', 5),
-			('heart_rate_variability', 'AVG', 6),
-			('blood_oxygen_saturation', 'AVG', 7),
-			('respiratory_rate', 'AVG', 8),
+			('resting_heart_rate', 'DAY', 5),
+			('heart_rate_variability', 'DAY', 6),
+			('blood_oxygen_saturation', 'DAY', 7),
+			('respiratory_rate', 'DAY', 8),
 			('sleep_total', 'SUM', 9),
 			('apple_exercise_time', 'SUM', 10),
 			('walking_running_distance', 'SUM', 11),
@@ -138,13 +139,9 @@ var dashboardCacheQuery = `
 		       metric_name,
 		       CASE
 		           WHEN metric_name LIKE 'sleep_%' THEN (` + sleepCrossValidationPickExpr("source_total") + `)
-		           ELSE COALESCE(
-		               MAX(CASE WHEN ` + sourcePriorityCondition("source", sumSourcePriority[0]) + ` THEN source_total END),
-		               MAX(CASE WHEN ` + sourcePriorityCondition("source", sumSourcePriority[1]) + ` THEN source_total END),
-		               MAX(source_total)
-		           )
+		           ELSE ` + preferredSumSQL() + `
 		       END AS value
-		FROM source_totals
+		FROM (SELECT date, metric_name, source, source_total, source_total AS sum_val FROM source_totals) source_totals
 		GROUP BY date, metric_name
 	), avg_values AS (
 		SELECT SUBSTRING(h.hour, 1, 10) AS date,
@@ -155,6 +152,12 @@ var dashboardCacheQuery = `
 		JOIN requested r ON r.metric = h.metric_name AND r.aggregation = 'AVG'
 		JOIN wanted w ON w.metric = h.metric_name AND w.date = SUBSTRING(h.hour, 1, 10)
 		GROUP BY SUBSTRING(h.hour, 1, 10), h.metric_name
+	), day_sources AS (` + dbtmetrics.DailySourceRowsSQL("hourly_metrics", `(metric_name, SUBSTRING(hour, 1, 10)) IN (
+		SELECT w.metric, w.date FROM wanted w JOIN requested r ON r.metric = w.metric AND r.aggregation = 'DAY')`) + `
+	), day_values AS (
+		SELECT date, metric_name, ` + dbtmetrics.DailySourceValueSQL("avg_val", dbtmetrics.DailySourceMeanSQL()) + `::double precision AS value
+		FROM day_sources
+		GROUP BY date, metric_name
 	), step_days AS (` + physicalStepTotalsSQL("substring(date,1,10) in (select date from wanted where metric = 'step_count')", "hourly_metrics", "substring(hour,1,10) in (select date from wanted where metric = 'step_count')") + `
 	), values_by_day AS (
 		SELECT day AS date, 'step_count' AS metric_name, source_total AS value FROM step_days
@@ -162,6 +165,8 @@ var dashboardCacheQuery = `
 		SELECT date, metric_name, value FROM sum_values
 		UNION ALL
 		SELECT date, metric_name, value FROM avg_values
+		UNION ALL
+		SELECT date, metric_name, value FROM day_values
 	)
 	SELECT d.today,
 	       d.previous,
@@ -223,12 +228,13 @@ func (s *DB) latestMetricValues(legacy bool) ([]LatestValue, error) {
 		sum_agg AS (
 			SELECT metric_name, max_date,
 				CASE
+					WHEN metric_name NOT LIKE 'sleep\_%%' ESCAPE '\' THEN %s
 					WHEN SUM(CASE WHEN source LIKE '%%|%%' THEN 1 ELSE 0 END) > 0
-					THEN SUM(CASE WHEN source LIKE '%%|%%' THEN src_sum ELSE 0 END)
-					ELSE MAX(src_sum)
+					THEN SUM(CASE WHEN source LIKE '%%|%%' THEN sum_val ELSE 0 END)
+					ELSE MAX(sum_val)
 				END AS val
 			FROM (
-				SELECT h.metric_name, l.max_date, h.source, SUM(h.avg_val) AS src_sum
+				SELECT h.metric_name, l.max_date, h.source, SUM(h.avg_val) AS sum_val
 				FROM hourly_metrics h
 				JOIN latest_day l ON h.metric_name = l.metric_name
 					AND SUBSTRING(h.hour,1,10) = l.max_date
@@ -256,7 +262,7 @@ func (s *DB) latestMetricValues(legacy bool) ([]LatestValue, error) {
 		UNION ALL
 		SELECT 'step_count', 'count', day, source_total FROM step_days
 		ORDER BY metric_name
-	`, sumIn, sumIn, latestPhysicalStepsSQL(), dbtmetrics.DailySourceRowsSQL("latest_average_hours", "true"),
+	`, preferredSumSQL(), sumIn, sumIn, latestPhysicalStepsSQL(), dbtmetrics.DailySourceRowsSQL("latest_average_hours", "true"),
 		dbtmetrics.DailySourceValueSQL("avg_val", dbtmetrics.DailySourceMeanSQL()))
 
 	rows, err := s.pool.Query(ctx, query, dailyAverages)
@@ -578,15 +584,15 @@ func (s *DB) metricDataDayFromHourly(metric, from, to string) ([]DataPoint, erro
 	if SumMetrics[metric] {
 		var pickExpr string
 		if isSleepMetric(metric) {
-			pickExpr = sleepCrossValidationPickExpr("source_total")
+			pickExpr = sleepCrossValidationPickExpr("sum_val")
 		} else {
-			pickExpr = "MAX(source_total)"
+			pickExpr = preferredSumSQL()
 		}
 		query = fmt.Sprintf(`
 			SELECT day, %s, MIN(source_min), MAX(source_max)
 			FROM (
 				SELECT SUBSTRING(hour,1,10) AS day, source,
-				       SUM(avg_val) AS source_total, MIN(min_val) AS source_min, MAX(max_val) AS source_max
+				       SUM(avg_val) AS sum_val, MIN(min_val) AS source_min, MAX(max_val) AS source_max
 				FROM `+hours+`
 				WHERE metric_name = $1 AND hour >= $2 AND hour <= $3
 				GROUP BY SUBSTRING(hour,1,10), source
@@ -643,7 +649,11 @@ func (s *DB) metricDataRaw(metric, from, to, bucket, aggFunc string) ([]DataPoin
 	}
 
 	var query string
-	if SumMetrics[metric] {
+	if SumMetrics[metric] && bucket == "day" && !isSleepMetric(metric) && metric != "step_count" {
+		query = `SELECT date, value, min, max FROM (` + rawDaySumsSQL("SELECT metric_name, date, source, qty, quality FROM "+
+			legacyChartPointRelation(metric, upperOperator)+" WHERE metric_name = $1 AND date >= $2 AND date "+upperOperator+" $3") + `) days
+			ORDER BY date`
+	} else if SumMetrics[metric] {
 		sleepDedup := sleepDedupClause(metric)
 		var pickExpr string
 		if isSleepMetric(metric) {
@@ -1259,8 +1269,16 @@ func (s *DB) MetricDateRangeForContract(metric string, legacy bool) (min, max st
 	if usesMetricCompatibility(metric) || (!legacy && usesCurrentHourlyMetric(metric)) {
 		err = s.pool.QueryRow(ctx, compatibleDateRangeSQL(legacy), metricNamesForRead(metric)).Scan(&minN, &maxN)
 	} else {
+		// The dates the chart shows a value for: rejected and empty readings are not in it.
+		shown := " AND qty > 0 AND quality = 'ok'"
+		switch {
+		case usesSignedRawReads(metric):
+			shown = " AND quality = 'ok'"
+		case isSleepMetric(metric):
+			shown = ""
+		}
 		err = s.pool.QueryRow(ctx,
-			`SELECT SUBSTRING(MIN(date),1,10), SUBSTRING(MAX(date),1,10) FROM metric_points WHERE metric_name = $1`,
+			`SELECT SUBSTRING(MIN(date),1,10), SUBSTRING(MAX(date),1,10) FROM metric_points WHERE metric_name = $1`+shown,
 			metric,
 		).Scan(&minN, &maxN)
 	}

@@ -75,8 +75,13 @@ func (s *DB) compatibleMetricData(metric, from, to, bucket, agg string, bySource
 			query += `SELECT ` + period + ` AS bucket,source,SUM(qty),MIN(low),MAX(high)
 				FROM compatible_hours GROUP BY bucket,source ORDER BY bucket,source`
 		} else {
-			query += `SELECT bucket,''::text,MAX(total),MIN(low),MAX(high) FROM (
-				SELECT ` + period + ` AS bucket,source,SUM(qty) AS total,MIN(low) AS low,MAX(high) AS high
+			// The day has one total (preferredSumSQL); inside an hour the largest wins.
+			pick := "MAX(sum_val)"
+			if bucket == "day" {
+				pick = preferredSumSQL()
+			}
+			query += `SELECT bucket,''::text,` + pick + `,MIN(low),MAX(high) FROM (
+				SELECT ` + period + ` AS bucket,source,SUM(qty) AS sum_val,MIN(low) AS low,MAX(high) AS high
 				FROM compatible_hours GROUP BY bucket,source
 			) totals GROUP BY bucket ORDER BY bucket`
 		}
@@ -205,13 +210,13 @@ func compatibilityLatestSQL(hourly string, legacy bool) string {
 	aggregate := hourly + `,
     latest AS (SELECT metric,MAX(SUBSTRING(hour,1,10)) AS day FROM compatible_hours GROUP BY metric),
 	by_source AS (
-		SELECT h.metric,h.source,MIN(h.unit) AS unit,l.day,SUM(h.qty) AS total,COUNT(*) AS hours
+		SELECT h.metric,h.source,MIN(h.unit) AS unit,l.day,SUM(h.qty) AS sum_val,COUNT(*) AS hours
 		FROM compatible_hours h JOIN latest l ON l.metric=h.metric AND SUBSTRING(h.hour,1,10)=l.day
 		GROUP BY h.metric,h.source,l.day
 	)
 	SELECT metric,MIN(unit),day,
-	 CASE WHEN NOT $2 AND metric=ANY($3::text[]) THEN MAX(total)
-	      ELSE SUM(total)/SUM(hours) END
+	 CASE WHEN NOT $2 AND metric=ANY($3::text[]) THEN ` + preferredSumSQL() + `
+	      ELSE SUM(sum_val)/SUM(hours) END
 	FROM by_source GROUP BY metric,day`
 	return `WITH metric_keys AS (
 		SELECT stored_key,` + canonicalMetricSQL("stored_key") + ` AS metric FROM unnest($1::text[]) AS k(stored_key)

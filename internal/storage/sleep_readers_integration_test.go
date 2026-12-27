@@ -90,7 +90,7 @@ func TestSleepReadersNameOneDuration(t *testing.T) {
 		gridExec(t, db, `insert into grid_daily_readiness(date,status,confidence,cap_reason,receipt,formula_version,rule_version,provisional,computed_at)
 			values($1,'fair','high','','{}',1,1,false,now())`, date)
 		var night *float64
-		if err := db.pool.QueryRow(ctx, `select sleep from (`+db.gridConclusionSQL(date, date, time.Now().UTC(), true)+`) c where local_hour=12`).Scan(&night); err != nil {
+		if err := db.pool.QueryRow(ctx, `select sleep from (`+db.gridConclusionSQL(date, date, time.Now().UTC())+`) c where local_hour=12`).Scan(&night); err != nil {
 			t.Fatal(err)
 		}
 		if date == napped && (night == nil || !near(*night, 6.5)) || date != napped && night != nil {

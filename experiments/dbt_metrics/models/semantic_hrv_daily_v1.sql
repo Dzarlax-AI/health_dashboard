@@ -16,7 +16,7 @@ with cache as (
 ), devices as (
     {{ daily_source_rows('hours', 'true') }}
 ), daily as (
-    select date, {{ daily_source_mean() }} as avg_val from devices group by date
+    select date, {{ daily_source_value('avg_val', daily_source_mean()) }} as avg_val from devices group by date
 ), raw as (
     select writer_date, avg(qty) filter(where writer_valid) as raw_ms,
            count(*) filter(where writer_valid) as n_points,
@@ -35,11 +35,11 @@ select c.date,d.avg_val as live_ms,d.avg_val as legacy_ms,r.raw_ms,coalesce(r.n_
        coalesce(r.rmssd_points,0) as rmssd_points,
        coalesce(r.fixed_window_points,0) as fixed_window_points,r.fixed_window_median_ms,
        cache.hrv_avg as persisted_ms,
-       coalesce(r.raw_ms,cache.fallback_ms) as morning_ms,
-       case when r.raw_ms is not null then 'raw' when cache.fallback_ms is not null then 'same_day_cache'
+       coalesce(d.avg_val,cache.fallback_ms) as morning_ms,
+       case when d.avg_val is not null then 'raw' when cache.fallback_ms is not null then 'same_day_cache'
             else 'missing_same_day_value' end as morning_origin,
-       case when coalesce(r.raw_ms,cache.fallback_ms) is not null then c.date end as morning_observed_on,
-       case when r.n_points>=4 then 'final' when coalesce(r.raw_ms,cache.fallback_ms) is not null then 'provisional'
+       case when coalesce(d.avg_val,cache.fallback_ms) is not null then c.date end as morning_observed_on,
+       case when r.n_points>=4 then 'final' when coalesce(d.avg_val,cache.fallback_ms) is not null then 'provisional'
             else 'missing' end as morning_confidence
 {% if var('tenant_native_catalog', false) %}
 from (select date from cache union select writer_date from raw) c

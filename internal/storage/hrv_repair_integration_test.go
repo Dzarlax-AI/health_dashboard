@@ -176,15 +176,15 @@ func TestHRVRepairCrashRetryWeightsAndHistoricalParity(t *testing.T) {
 	assertChart := func(want, low float64) {
 		t.Helper()
 		points, err := db.GetMetricData("heart_rate_variability", date, date+" 23:59:59", "day", "AVG")
-		if err != nil || len(points) != 1 || points[0].Qty != want || points[0].Min != low || points[0].Max != 90 {
+		if err != nil || len(points) != 1 || points[0].Qty != want || points[0].Min != low || points[0].Max != 80 {
 			t.Fatalf("unexpected daily HRV chart: %+v, error %v", points, err)
 		}
 	}
-	assertChart(77.5, 40)
+	assertChart(65, 40)
 	if err := db.UpsertRecentCache([]string{date, neighbor}, false); err != nil {
 		t.Fatal(err)
 	}
-	initial := 77.5 // source-a mean=(50+80)/2; source-b mean=90; average sources.
+	initial := 65.0 // source-a mean=(50+80)/2; the day is one device's, first by name.
 	assertHRVRepairValue(t, db, date, &initial)
 	assertChart(initial, 40)
 	assertHRVRepairHours(t, db, date, map[string]map[string]float64{
@@ -229,7 +229,7 @@ func TestHRVRepairCrashRetryWeightsAndHistoricalParity(t *testing.T) {
 	if err = restarted.UpsertRecentCache([]string{date}, false); err != nil {
 		t.Fatal(err)
 	}
-	corrected := 72.5 // source-a mean=(30+80)/2; source-b mean=90; average sources.
+	corrected := 55.0 // source-a mean=(30+80)/2.
 	assertHRVRepairValue(t, restarted, date, &corrected)
 	assertHRVRepairHours(t, restarted, date, map[string]map[string]float64{
 		"08:00": {"source-a": 30, "source-b": 90}, "09:00": {"source-a": 80},
@@ -284,7 +284,7 @@ func TestHRVRepairCrashRetryWeightsAndHistoricalParity(t *testing.T) {
 	if err = maintenance.RebuildHistoricalCacheDate(ctx, date); err != nil {
 		t.Fatal(err)
 	}
-	historical := 71.25 // ((25+80)/2 + 90)/2.
+	historical := 52.5 // source-a alone: (25+80)/2.
 	assertHRVRepairValue(t, restarted, date, &historical)
 	assertChart(historical, 10)
 }

@@ -122,21 +122,6 @@ func sleepCrossValidationPickSourceExpr(table, valCol string) string {
 	)`
 }
 
-// preferredSourceSQL returns a SQL snippet that picks the best source's daily
-// total from a subquery with (source, source_total) columns.
-// Priority: Apple Watch ("Ultra") > iPhone > other (e.g. RingConn).
-// Falls back to MAX(source_total) if no Apple device is present.
-var preferredSourceSQL = `
-	SELECT COALESCE(
-		(SELECT source_total FROM source_totals
-		 WHERE ` + sourcePriorityCondition("source", sumSourcePriority[0]) + `
-		 ORDER BY source_total DESC LIMIT 1),
-		(SELECT source_total FROM source_totals
-		 WHERE ` + sourcePriorityCondition("source", sumSourcePriority[1]) + `
-		 ORDER BY source_total DESC LIMIT 1),
-		(SELECT MAX(source_total) FROM source_totals)
-	)`
-
 // preferredSleepSourceSQL picks the best source for sleep metrics from a
 // `source_totals` CTE in the calling query (columns: source, source_total).
 // Priority: Apple Watch > RingConn > other. Cross-validation: when multiple
@@ -153,13 +138,6 @@ var preferredSourceSQL = `
 // inserts this inside a `(WITH source_totals AS (...) %s)` scalar subquery,
 // so it must be a bare `SELECT … FROM source_totals` (no outer parens).
 var preferredSleepSourceSQL = `SELECT ` + sleepCrossValidationPickExpr("source_total") + ` FROM source_totals`
-
-func preferredSourceForMetric(metric string) string {
-	if strings.HasPrefix(metric, "sleep_") {
-		return preferredSleepSourceSQL
-	}
-	return preferredSourceSQL
-}
 
 // sleepDedupClause returns a SQL WHERE clause that excludes per-segment sleep
 // fragments when a midnight summary (00:00:00) exists for the same day+source.
