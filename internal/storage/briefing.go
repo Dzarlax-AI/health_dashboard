@@ -1177,12 +1177,15 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 	}
 	endCache := timings.Track("readiness_history_cache")
 	cached, err := s.readinessFromCache(outputDays)
-	recent := err == nil && s.isCacheRecent(cached)
 	endCache()
-	if recent {
+	if err != nil {
+		return nil, "", err
+	}
+	if len(cached) > 0 {
 		fillReadinessBands(cached)
 		return cached, "", nil
 	}
+	// Only a profile whose grid is not built yet is scored on the spot (without the caps).
 	endRebuild := timings.Track("readiness_history_rebuild")
 	pts, source, err := s.computeReadinessHistorySource(ctx, outputDays)
 	endRebuild()

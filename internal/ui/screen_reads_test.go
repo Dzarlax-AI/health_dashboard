@@ -243,10 +243,16 @@ func TestScreenReadsHaveTheEffectsOfTheRoutes(t *testing.T) {
 	if canonicalJSON(t, routeBriefingValue) != canonicalJSON(t, briefing) {
 		t.Fatalf("briefing differs from the route:\n%s\n%s", canonicalJSON(t, routeBriefingValue), canonicalJSON(t, briefing))
 	}
+	// The route adds the summary; the screen reader leaves it out and asks for it itself.
+	var routeQuantityValue map[string]any
+	if err := json.Unmarshal(routeQuantity, &routeQuantityValue); err != nil || routeQuantityValue["summary"] == nil {
+		t.Fatalf("route quantity summary: %v, %v", routeQuantityValue["summary"], err)
+	}
+	delete(routeQuantityValue, "summary")
 	for name, pair := range map[string][2]string{
 		"today-insights":    {canonicalBody(t, routeToday), canonicalBody(t, []byte(canonicalJSON(t, today)))},
 		"readiness-history": {canonicalBody(t, routeReadiness), canonicalBody(t, []byte(canonicalJSON(t, readiness)))},
-		"quantities":        {canonicalBody(t, routeQuantity), canonicalBody(t, []byte(canonicalJSON(t, quantities)))},
+		"quantities":        {canonicalBody(t, []byte(canonicalJSON(t, routeQuantityValue))), canonicalBody(t, []byte(canonicalJSON(t, quantities)))},
 	} {
 		if pair[0] != pair[1] {
 			t.Fatalf("%s differs from the route:\n%s\n%s", name, pair[0], pair[1])

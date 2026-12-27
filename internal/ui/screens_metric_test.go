@@ -105,7 +105,8 @@ func TestMetricScreenPairedContext(t *testing.T) {
 	if err := f.db.InsertPoints(id, []storage.MetricPoint{{MetricName: "step_count", Units: "count", Date: day(1) + " 13:00:00 +0000", Qty: 4000, Source: "Apple Watch"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.admin.Exec(ctx, `INSERT INTO daily_scores(date,readiness,score_version,computed_at) VALUES($1,51,$3,0),($2,78,$3,0) ON CONFLICT(date) DO UPDATE SET readiness=excluded.readiness,score_version=excluded.score_version`, day(1), day(8), storage.ScoreVersion); err != nil {
+	if _, err = f.admin.Exec(ctx, `INSERT INTO grid_daily_readiness(date,raw_score,display_score,status,confidence,cap_reason,receipt,formula_version,rule_version,provisional,computed_at)
+		SELECT d,s,s,'ok','high','','{}',9,1,false,now() FROM (VALUES($1::text,51),($2::text,78)) v(d,s) ON CONFLICT(date) DO UPDATE SET display_score=excluded.display_score`, day(1), day(8)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.PrepareMetricCatalog(ctx); err != nil {

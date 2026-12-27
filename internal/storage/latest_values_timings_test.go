@@ -12,10 +12,10 @@ func TestLatestValuesTimesOnlyExecutedReads(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		serving *health.ReadinessServingState
-		rebuild bool
+		history bool
 	}{
 		{name: "served", serving: &health.ReadinessServingState{Status: "ready"}},
-		{name: "history miss", rebuild: true},
+		{name: "history miss", history: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			timings := &StageTimings{}
@@ -30,10 +30,14 @@ func TestLatestValuesTimesOnlyExecutedReads(t *testing.T) {
 			if got["latest_values_settings"] != 1 || got["latest_values_energy"] != 0 || got["readiness_history_score"] != 0 {
 				t.Errorf("unexpected settings, energy or score timings: %v", got)
 			}
-			for _, stage := range []string{"readiness_history_rollout", "readiness_history_cache", "readiness_history_rebuild"} {
-				if (got[stage] == 1) != tc.rebuild {
+			for _, stage := range []string{"readiness_history_rollout", "readiness_history_cache"} {
+				if (got[stage] == 1) != tc.history {
 					t.Errorf("%s count = %d for %s", stage, got[stage], tc.name)
 				}
+			}
+			// A failed read of the stored scores is an error, not a reason to score the days without the caps.
+			if got["readiness_history_rebuild"] != 0 {
+				t.Errorf("a failed read rebuilt the history: %v", got)
 			}
 		})
 	}
