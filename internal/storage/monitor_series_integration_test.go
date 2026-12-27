@@ -74,6 +74,21 @@ func TestMonitorSeriesReadsTheMonitorsOwnBasis(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", c.key, got, c.want)
 		}
 	}
+	// Someone without any night value is shown the day's own ones; one night value anywhere
+	// and the two metrics never share a chart.
+	if _, err := tx.Exec(ctx, `delete from grid_device_nights`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][]MonitorSeriesPoint{{{"2033-03-03", 62}}, nil} {
+		got, err := unit.MonitorSeries(ctx, "resting_hr", "2033-03-02", "2033-03-03")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("nights without a value: got %+v, want %+v (%v)", got, want, err)
+		}
+		if _, err := tx.Exec(ctx, `insert into grid_device_nights(date,channel,source,epoch,window_source,value,n,quality,provisional,rule_version,computed_at)
+			values ('2033-01-01','hr','watch','e','watch',55,80,'staged',false,1,now()) on conflict do nothing`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := unit.MonitorSeries(ctx, "sleep_duration", "2033-03-01", "2033-03-03"); err == nil {
 		t.Error("unknown key must fail")
 	}

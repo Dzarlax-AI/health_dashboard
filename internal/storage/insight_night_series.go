@@ -327,7 +327,10 @@ func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]Monitor
 			}
 			day = day.AddDate(0, 0, 1)
 		}
-		return out, nil
+		if len(out) > 0 {
+			return out, nil
+		}
+		return s.dayValuesWithoutNights(ctx, key, channel, from, to)
 	case "respiratory_rate", "spo2":
 		metric := InsightNightRespiratoryRate
 		if key == "spo2" {
@@ -356,6 +359,22 @@ func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]Monitor
 		return out, nil
 	}
 	return nil, fmt.Errorf("unknown monitor series %q", key)
+}
+
+// dayValuesWithoutNights is the day's own series for a person who never had a night value of
+// the channel: the tile has no number to disagree with, and what is measured is shown. With
+// any night value it is empty: a chart never mixes the two metrics.
+func (s *DB) dayValuesWithoutNights(ctx context.Context, key, channel, from, to string) ([]MonitorSeriesPoint, error) {
+	col := "rhr_avg"
+	if key == "hrv" {
+		col = "hrv_avg"
+	}
+	rows, err := s.pool.Query(ctx, `select date, `+col+` from daily_scores where date between $1 and $2 and `+col+` > 0
+		and not exists (select 1 from grid_device_nights where channel = $3 and value > 0) order by date`, from, to, channel)
+	if err != nil {
+		return nil, err
+	}
+	return scanMonitorSeries(rows)
 }
 
 // storedMonitorSeries is MonitorSeries of a night metric over the rows of the
