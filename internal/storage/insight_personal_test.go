@@ -246,10 +246,10 @@ func TestWorkoutWordingPreservesReferenceAndMissingSignals(t *testing.T) {
 	if s := workoutWording("Ходьба", 3, [4]*int{&equal, &more, nil, &more}); !strings.Contains(s, "сколько в среднем за три предыдущие прогулки") || !strings.Contains(s, "удалось пройти больше") || !strings.Contains(s, "пульс при этом был выше") {
 		t.Fatal(s)
 	}
-	if s := workoutWording("Теннис", 2, [4]*int{&more, &less, nil, nil}); !strings.Contains(s, "дольше, чем в среднем за две предыдущие игры") || !strings.Contains(s, "пульс при этом был ниже") {
+	if s := workoutWording("Теннис", 5, [4]*int{&more, &less, nil, nil}); !strings.Contains(s, "дольше, чем в среднем за пять предыдущих игр") || !strings.Contains(s, "пульс при этом был ниже") {
 		t.Fatal(s)
 	}
-	if s := workoutWording("Теннис", 1, [4]*int{&less, nil, nil, nil}); strings.Contains(s, "пульс") || !strings.Contains(s, "в прошлый раз") {
+	if s := workoutWording("Теннис", 4, [4]*int{&less, nil, nil, nil}); strings.Contains(s, "пульс") || !strings.Contains(s, "за четыре предыдущие игры") {
 		t.Fatal(s)
 	}
 	if workoutWording("Теннис", 0, [4]*int{&more}) != "" || workoutWording("Теннис", 3, [4]*int{}) != "" {

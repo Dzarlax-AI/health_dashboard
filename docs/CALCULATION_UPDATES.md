@@ -2,6 +2,12 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-27 · One usual workout of a sport (`workout_usual_v1`)
+
+**Rule.** The Activity workouts took the mean of the previous three sessions of the same name, however old; the day facts took up to five within 180 days, at least three. Both now read `workout_usual_v1`: up to five sessions of the same name that finished before this one started, within 180 days of it, at least three, and each measure needs three values of its own. Both use the sessions of `workout_valid_v1` (at least 30 seconds, not longer than the interval, pulse in (0, 300)), so the day facts no longer list a shorter or broken record. The mean is taken from unrounded values and rounded only where it is shown. The note of one workout keeps its own list of sessions (90 days) and now asks three values per measure, not a value in every session.
+
+**Versions and recompute.** Nothing stored changes: both readers compute at read time, so there is no rule version, no schema contract bump and no recompute. A stored workout note whose comparison changed is written again.
+
 ## 2026-12-27 · A night counts as soon as the person is up (conclusion rule 2)
 
 **Rule.** The phone confirms a night only after noon, and until then it is `partial`. The conclusion of the day left such a night out, so every morning lack of sleep was computed from the three nights before it: after a night of nine hours the card could say that it is time to catch up on sleep. Now `night_partial` in `grid_hourly_conclusions` means that the night may still go on. A partial night counts as soon as one of these holds:
