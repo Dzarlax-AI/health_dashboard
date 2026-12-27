@@ -191,10 +191,6 @@ func (l *languageWords) quietStory(m Material, lang string) []string {
 	if err != nil {
 		return nil
 	}
-	var today []string
-	if m.Daytime {
-		today = l.ordinaryDay(m, lang)
-	}
 	week := func(metric string) []string {
 		i := slices.IndexFunc(m.Facts, func(f Fact) bool { return f.Metric == metric })
 		if i < 0 {
@@ -213,6 +209,13 @@ func (l *languageWords) quietStory(m Material, lang string) []string {
 		}
 		return nil
 	}
+	if m.Daytime {
+		today := l.ordinaryDay(m, lang)
+		if m.Hour >= eveningHour {
+			today = append(today, week("steps")...)
+		}
+		return today
+	}
 	night := func() []string {
 		i := slices.IndexFunc(m.Facts, func(f Fact) bool { return f.Metric == "sleep" })
 		if i < 0 || m.NightPartial {
@@ -225,12 +228,6 @@ func (l *languageWords) quietStory(m Material, lang string) []string {
 		if line := subjects[(day.YearDay()+i)%len(subjects)]; len(line) > 0 {
 			return line
 		}
-	}
-	if m.Daytime {
-		if m.Hour >= eveningHour {
-			today = append(today, week("steps")...)
-		}
-		return today
 	}
 	if m.Hour >= finishedHour {
 		if line := week("steps"); line != nil {

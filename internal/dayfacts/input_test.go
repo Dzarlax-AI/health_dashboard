@@ -307,6 +307,19 @@ func TestBuildDaytime(t *testing.T) {
 	if in, _ := build("easy", 14, true, long, Fact{Metric: "recovery", Value: 40, Usual: 70, Worse: true, Notable: true, Importance: 3}); len(in.Story) != 0 || !slices.Equal(ids(in), []string{"recovery"}) {
 		t.Errorf("a long night explains no easy day: %+v", in)
 	}
+	weekSleep, before := 6.0, 7.5
+	short.Week, short.WeekBefore, short.WeekImportance = &weekSleep, &before, 2
+	for day := 28; day <= 30; day++ { // the subjects take turns by the date
+		in, _ := Build(Material{Date: fmt.Sprintf("2026-06-%d", day), Hour: 16, Daytime: true, Decision: Decision{Kind: "usual"}, Facts: []Fact{short, weak, load}},
+			conclusion.Brief{Kind: "usual"}, "en", name)
+		if !slices.Equal(in.Story, []string{dayLines["en"].load[0], dayLines["en"].energy[-1]}) {
+			t.Errorf("day %d tells of the nights: %v", day, in.Story)
+		}
+	}
+	if in, ok := Build(Material{Date: "2026-06-30", Hour: 16, Daytime: true, Decision: Decision{Kind: "usual"}, Facts: []Fact{long, load},
+		Workouts: []Workout{{Name: "Tennis", Minutes: 60}}}, conclusion.Brief{Kind: "usual"}, "en", name); !ok || len(in.Workouts) != 1 {
+		t.Errorf("a workout is news of the day: %v %+v", ok, in)
+	}
 	for lang, w := range dayLines {
 		if len(w.load) != 3 || len(w.energy) != 3 {
 			t.Errorf("%s: lines of the day are missing", lang)

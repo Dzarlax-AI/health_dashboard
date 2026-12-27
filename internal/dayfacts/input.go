@@ -157,7 +157,7 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 	if len(in.Story) == 0 && (b.Kind == "calm" || b.Kind == "usual" || b.Kind == "quiet") {
 		// An ordinary day still gets a text of its own when anything can be told.
 		in.Story = l.quietStory(m, lang)
-		if len(in.Story) == 0 && in.Main == nil {
+		if len(in.Story) == 0 && in.Main == nil && !(m.Daytime && len(m.Workouts) > 0) {
 			return Input{}, false
 		}
 		// Weak findings would only draw the writer away from it: a slightly low
