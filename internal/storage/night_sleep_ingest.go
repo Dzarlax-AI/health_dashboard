@@ -500,10 +500,10 @@ func alignNightStages(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, ou
 		return nil, nil, err
 	}
 	if outcome.outranked {
-		told := toldBy(ordinary)
+		told := toldBy(ordinary, slices.DeleteFunc(slices.Clone(points), func(p MetricPoint) bool { return !incoming(p) }))
 		return slices.DeleteFunc(slices.Clone(points), func(p MetricPoint) bool { return incoming(p) && told(p) }), nil, nil
 	}
-	told := toldBy(slices.DeleteFunc(slices.Clone(points), func(p MetricPoint) bool { return !incoming(p) }))
+	told := toldBy(slices.DeleteFunc(slices.Clone(points), func(p MetricPoint) bool { return !incoming(p) }), history)
 	var replaced []int64
 	var days []string
 	for i, p := range history {
@@ -521,15 +521,18 @@ func alignNightStages(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, ou
 	return points, days, nil
 }
 
-// toldBy reports whether the sleep points by already tell what a point does: the total
-// by a total, a stage by any stage less than three hours away from it.
-func toldBy(by []MetricPoint) func(MetricPoint) bool {
+// toldBy reports whether the sleep points by already tell what a point of the other version
+// does: the total by a total, a stage by any stage less than three hours away from it. The
+// stages of other that lie less than three hours from each other are one sleep and are told
+// together, so a night never keeps its first hours from one version and the rest from another.
+func toldBy(by, other []MetricPoint) func(MetricPoint) bool {
 	const sameSleep = 3 * time.Hour
 	span := func(p MetricPoint) (time.Time, time.Time) {
 		at, _ := parseMetricDate(p.Date) // inNight has read it
 		return at, at.Add(time.Duration(p.Qty * float64(time.Hour)))
 	}
-	return func(p MetricPoint) bool {
+	by = slices.Clone(by)
+	told := func(p MetricPoint) bool {
 		from, to := span(p)
 		return slices.ContainsFunc(by, func(q MetricPoint) bool {
 			if q.Qty <= 0 || (p.MetricName == "sleep_total") != (q.MetricName == "sleep_total") {
@@ -539,6 +542,18 @@ func toldBy(by []MetricPoint) func(MetricPoint) bool {
 			return p.MetricName == "sleep_total" || from.Before(end.Add(sameSleep)) && to.After(start.Add(-sameSleep))
 		})
 	}
+	rest := slices.Clone(other)
+	for grown := true; grown; {
+		grown = false
+		rest = slices.DeleteFunc(rest, func(p MetricPoint) bool {
+			if p.Qty <= 0 || p.MetricName == "sleep_total" || !told(p) {
+				return false
+			}
+			by, grown = append(by, p), true
+			return true
+		})
+	}
+	return told
 }
 
 // sleepPointMetrics are the points that describe one sleep: its stages and its total.

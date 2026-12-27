@@ -23,7 +23,7 @@ func TestNightIngestPrecedence(t *testing.T) {
 		deep     float64
 		deepAt   string
 		sequence int    // receipt order; the steps below give the processing order
-		more     string // "summary": a day total without stages; "nap": deep sleep at 15:00 the day before
+		more     string // "summary": a day total without stages; "nap": deep sleep at 15:00 the day before; "early": the night's first hour
 		same     int    // the receipt whose night this one repeats
 	}
 	complete, partial := health.NightCaptureComplete, health.NightCapturePartial
@@ -82,6 +82,12 @@ func TestNightIngestPrecedence(t *testing.T) {
 		{"a correction removes a long stage it overlaps",
 			[]receipt{{true, watch, complete, 7, 4, "00:10", 1, "", 0}, {false, watch, complete, 6, 2, "03:30", 2, "", 0}},
 			watch, 6, map[string]float64{"03:30": 2}},
+		{"a correction removes the first hours of the same sleep too",
+			[]receipt{{true, watch, complete, 7, 1, "02:00", 1, "early", 0}, {false, watch, complete, 4, 2, "03:30", 2, "", 0}},
+			watch, 4, map[string]float64{"03:30": 2}},
+		{"a losing history night leaves none of its first hours",
+			[]receipt{{false, watch, complete, 4, 2, "03:30", 1, "", 0}, {true, watch, complete, 7, 1, "02:00", 2, "early", 0}},
+			watch, 4, map[string]float64{"03:30": 2}},
 	} {
 		for _, replay := range []bool{false, true} {
 			t.Run(tc.name+map[bool]string{false: "", true: ", replayed"}[replay], func(t *testing.T) {
@@ -114,6 +120,8 @@ func TestNightIngestPrecedence(t *testing.T) {
 					switch step.more {
 					case "summary":
 						points = append(points, MetricPoint{MetricName: "sleep_total", Date: day + " 00:00:00 +0000", Source: step.source, Units: "hr", Qty: step.hours})
+					case "early": // the first hour of the same night, more than three hours before 03:30
+						points = append(points, MetricPoint{MetricName: "sleep_deep", Date: day + " 00:00:30 +0000", Source: step.source, Units: "hr", Qty: 0.4})
 					case "nap":
 						points = append(points, MetricPoint{MetricName: "sleep_deep", Date: noon.AddDate(0, 0, -1).Format(time.DateOnly) + " 15:00:00 +0000", Source: step.source, Units: "hr", Qty: 0.5})
 					}
