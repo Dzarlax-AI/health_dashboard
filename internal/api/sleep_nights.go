@@ -199,13 +199,15 @@ func joinSleepNights(s SleepNightMetricSeries) (map[string]*health.SleepRow, map
 // the bucket values (qty) in the response, each already aggregated with
 // aggregation; avg is the unweighted mean of those bucket values.
 type MetricDataSummary struct {
-	Last        float64 `json:"last"`
-	Avg         float64 `json:"avg"`
-	Min         float64 `json:"min"`
-	Max         float64 `json:"max"`
-	Points      int     `json:"points"`
-	Aggregation string  `json:"aggregation"`
-	Rule        string  `json:"rule" jsonschema:"enum=unweighted_mean_of_bucket_values"`
+	Last float64 `json:"last"`
+	// Sum adds the bucket values; it means something only for aggregation SUM.
+	Sum         *float64 `json:"sum,omitempty"`
+	Avg         float64  `json:"avg"`
+	Min         float64  `json:"min"`
+	Max         float64  `json:"max"`
+	Points      int      `json:"points"`
+	Aggregation string   `json:"aggregation"`
+	Rule        string   `json:"rule" jsonschema:"enum=unweighted_mean_of_bucket_values"`
 }
 
 // NewMetricDataSummary returns nil when there are no usable points.
@@ -228,7 +230,7 @@ func NewMetricDataSummary(points []storage.DataPoint, aggregation string) *Metri
 		return nil
 	}
 	return &MetricDataSummary{
-		Last: last, Avg: sum / float64(n), Min: lo, Max: hi,
+		Last: last, Sum: &sum, Avg: sum / float64(n), Min: lo, Max: hi,
 		Points: n, Aggregation: aggregation, Rule: "unweighted_mean_of_bucket_values",
 	}
 }
@@ -265,7 +267,7 @@ func MetricDataSummaryFromSeries(s storage.SeriesSummary, ok bool, aggregation s
 		return nil
 	}
 	return &MetricDataSummary{
-		Last: s.Last, Avg: s.Avg, Min: s.Min, Max: s.Max,
+		Last: s.Last, Sum: &s.Sum, Avg: s.Avg, Min: s.Min, Max: s.Max,
 		Points: s.Points, Aggregation: aggregation, Rule: "unweighted_mean_of_bucket_values",
 	}
 }

@@ -5924,6 +5924,9 @@
                   "unweighted_mean_of_bucket_values"
                 ],
                 "type": "string"
+              },
+              "sum": {
+                "type": "number"
               }
             },
             "required": [
@@ -5935,6 +5938,51 @@
               "aggregation",
               "rule"
             ],
+            "type": "object"
+          },
+          "summary_by_source": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "aggregation": {
+                  "type": "string"
+                },
+                "avg": {
+                  "type": "number"
+                },
+                "last": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "number"
+                },
+                "points": {
+                  "type": "integer"
+                },
+                "rule": {
+                  "enum": [
+                    "unweighted_mean_of_bucket_values"
+                  ],
+                  "type": "string"
+                },
+                "sum": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "last",
+                "avg",
+                "min",
+                "max",
+                "points",
+                "aggregation",
+                "rule"
+              ],
+              "type": "object"
+            },
             "type": "object"
           },
           "to": {
@@ -6035,6 +6083,48 @@
               "dbt"
             ],
             "type": "string"
+          },
+          "summary": {
+            "additionalProperties": false,
+            "properties": {
+              "aggregation": {
+                "type": "string"
+              },
+              "avg": {
+                "type": "number"
+              },
+              "last": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "points": {
+                "type": "integer"
+              },
+              "rule": {
+                "enum": [
+                  "unweighted_mean_of_bucket_values"
+                ],
+                "type": "string"
+              },
+              "sum": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "last",
+              "avg",
+              "min",
+              "max",
+              "points",
+              "aggregation",
+              "rule"
+            ],
+            "type": "object"
           },
           "to": {
             "type": "string"

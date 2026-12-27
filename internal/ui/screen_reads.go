@@ -408,8 +408,8 @@ var ErrMetricDayQuantitiesInput = errors.New("invalid metric day quantities requ
 // the current metric contract over from..to (tenant-local YYYY-MM-DD,
 // inclusive): the same points, provenance and axis bounds as the route. agg ""
 // is the metric's own aggregation; MIN and MAX select the observed extremum.
-// The quantity view carries no summary; a caller that wants one summarizes the
-// points with db.SummarizeSeries, as the route does for the full view.
+// The route adds the summary; this reader leaves it out, so a caller that wants
+// one summarizes the points with db.SummarizeSeries, as the route does.
 func MetricDayQuantities(ctx context.Context, db *storage.DB, metric, from, to, agg string) (clientapi.MetricQuantityResponse, error) {
 	if metric == "" || !validMetricStart(from, to, false) {
 		return clientapi.MetricQuantityResponse{}, fmt.Errorf("%w: metric %q from %q to %q", ErrMetricDayQuantitiesInput, metric, from, to)

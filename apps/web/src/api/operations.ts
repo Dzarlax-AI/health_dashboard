@@ -102,7 +102,11 @@ export interface UnifiedMetricSeriesResponse {
   by_source?: boolean;
   points?: MetricPoint[] | null;
   points_by_source?: MetricSourceSeries[] | null;
+  summary?: MetricDataSummary | null;
+  summary_by_source?: Record<string, MetricDataSummary> | null;
 }
+
+export type MetricDataSummary = NonNullable<components["schemas"]["MetricDataResponse"]["summary"]>;
 
 export interface UnifiedMetricRangeResponse {
   min: string;

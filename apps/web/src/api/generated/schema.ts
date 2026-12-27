@@ -2586,6 +2586,20 @@ export interface components {
                 points: number;
                 /** @enum {string} */
                 rule: "unweighted_mean_of_bucket_values";
+                sum?: number;
+            };
+            summary_by_source?: {
+                [key: string]: {
+                    aggregation: string;
+                    avg: number;
+                    last: number;
+                    max: number;
+                    min: number;
+                    points: number;
+                    /** @enum {string} */
+                    rule: "unweighted_mean_of_bucket_values";
+                    sum?: number;
+                };
             };
             to?: string;
         };
@@ -2611,6 +2625,17 @@ export interface components {
             }[];
             /** @enum {string} */
             provenance?: "go" | "dbt";
+            summary?: {
+                aggregation: string;
+                avg: number;
+                last: number;
+                max: number;
+                min: number;
+                points: number;
+                /** @enum {string} */
+                rule: "unweighted_mean_of_bucket_values";
+                sum?: number;
+            };
             to?: string;
         };
         MetricRangeResponse: {
