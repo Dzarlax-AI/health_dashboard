@@ -24,21 +24,42 @@ Go schedules live processing and owns its transactions. The local migration embe
 
 **Versions and recompute.** `AggregateContractVersion` 9 → 10 and the macro text change the aggregate checksum, so the history of every profile is recomputed once. `gridInputsRuleVersion` 1 → 2. The schema contract and `ScoreVersion` do not change; dbt workers need new images. A rollback to the previous image recomputes the history back.
 
-## 2026-12-27 · A night counts as soon as the person is up (conclusion rule 2)
+## 2026-12-27 · One night: its times, its length, its end and the usual sleep (schema contract 50)
 
-**Rule.** The phone confirms a night only after noon, and until then it is `partial`. The conclusion of the day left such a night out, so every morning lack of sleep was computed from the three nights before it: after a night of nine hours the card could say that it is time to catch up on sleep. Now `night_partial` in `grid_hourly_conclusions` means that the night may still go on. A partial night counts as soon as one of these holds:
+**Why.** Three clocks decided that a night was over: the end of the sleep, the phone's mark after noon and 18:00. The usual sleep was counted three ways. In the morning one screen used the night and another did not.
 
-- the person is up (`awakeAt`: the main sleep ended at least half an hour ago and there were steps since it; from noon the end of the sleep is enough);
-- it is already as long as the usual night (median of the 28 days before, at least 10 values): more sleep changes no conclusion about it;
-- its day is over.
+**Rule.** `grid_sleep_days` holds the night, and every reader takes it from there: hours asleep, stages, naps, falling asleep, waking, `usual_hours` and `over_at` (`night_state_v1`). A night is over at the first of these:
 
-Data that arrives later replaces the values, and the conclusion is revised as before (`refined`, `confirmed`). The macros do not change.
+- half an hour after the sleep ended, once steps were counted after it;
+- the end of the sleep, when the night is not shorter than usual;
+- noon, and at least half an hour after the sleep ended;
+- the midnight that ends its date.
 
-**Between uploads.** Half an hour after the sleep only the clock moves. `AdvanceDayConclusion` checks once a minute whether a partial night is over and then rebuilds the conclusions of today, before the texts that wait for the same moment.
+The time comes from the data and never from the clock of the calculation, so every path stores the same row. When the person falls asleep again, the new data moves it. A message about a changed night looks at its content (device, times, minutes): a repeated upload or noon itself sends nothing.
 
-**History upload.** A history receipt could not replace a night written by an ordinary receipt, not even one that was still `partial`, so a night the phone had never confirmed stayed partial after the whole history was sent again. A complete history night now finishes a partial one. It still never replaces a complete night.
+**Usual sleep.** The median of the nights of the same device, from three hours up, over the 28 dates before, at least ten of them. The report, the comparison (`SleepComparisonRuleVersion` `night_state_v1`), the insights (optional `sleep_usual` in the receipt) and MCP read the stored value. An older insight receipt keeps the old rule, so its replay does not change. The view `sleep_duration_reference_v1` stays in the contract without a reader.
 
-**Versions and recompute.** `gridConclusionRuleVersion` 1 → 2: the `conclusions` layer is rebuilt once over the history, nothing else. The schema contract and the macros are unchanged, so workers are not redeployed.
+**Phone record.** `completed_night_sleep` is what the phone sent. A complete record is final at once; the minute job that finalized nights at 18:00 is gone. An ordinary upload outranks history in any order; a complete history night finishes a partial one and never replaces a complete one.
+
+**Sleep balance** (`sleep-duration-balance-v3`). A finished night enters the current period at once as its provisional part, and the period closed at noon replaces it.
+
+**Readers moved.** Awake window (rule 3), night heart rate, Energy, day stress, recovery stability (formula and feature version 5; the recovery phase runs after baseline), day conclusion (rule 3), messages of the day, MCP.
+
+**Versions and recompute.** Contract 49 → 50, `deviceNightsRuleVersion` 6, `sleepDaysRuleVersion` 3, `nightDevicePickRuleVersion` 3: the whole history is computed once. dbt workers need new images. The previous image does not start on contract 50, so a rollback needs the rehearsed step of the plan.
+
+## 2026-12-27 · One score, one Energy, one norm for the other metrics
+
+- **Readiness.** History, trends, reports and MCP give `grid_daily_readiness.display_score`, the score of Today with its caps. They gave the score before the caps.
+- **Energy of a finished day** comes from the hourly grid, not from `energy_snapshots`.
+- **Recovery section** is judged by the night heart rate and HRV and the norm of the readiness score, not by day averages.
+- **Usual steps** are the median of the 28 days before, at least ten (`activity_vs_usual_v1`, guidance rule 2). The Activity section and the "more active than usual" text use the same number.
+- **Night temperature** in the morning evidence is the night value of the picked device; the illness fallback takes one device's day value, never a mean across devices.
+- **Latest load** uses the short-history norm the screen uses (acute risk feature version 3, chronic load 4).
+- **Personal patterns, energy at this hour, sleep stages, anomalies in MCP** compare with 28 days, at least ten values. A higher minimum stays where something is called unusual (14 or 20), and seven stays for one weekday out of twelve weeks and for the hour of activity.
+- **Insight policy**: `window_days` 28, `sleep_min_nights` 10, `insight_models_v3`.
+- **Week-shift texts** differ for a rise and a fall and name the usual causes. **Card colour** needs a change above the person's own day-to-day spread (one SD, at least 7 days). **`z45`** in Admin needs 14 days before.
+
+**Guard.** `internal/onesource` fails the Go tests when a new file reads the phone's night record, its completeness mark, the raw night total or a former table past the owner. A file goes on its list only with a reason.
 
 ## 2026-12-25 · A late night is a night for the awake window (wake window rule 2)
 
