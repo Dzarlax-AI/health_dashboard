@@ -313,10 +313,8 @@ func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTren
 		if len(sp.vals) == 0 {
 			continue
 		}
-		// Today's value (index 0). Two baselines: 7-day acute and 30-day chronic.
-		// Both baselines exclude today so the comparison is "today vs prior" —
-		// matches the `chronicAvg` convention used by Energy Bank's strain
-		// (Gabbett 2016 ACWR: today / prior chronic mean).
+		// Today's value (index 0) against the mean of the week before and against
+		// the usual value (briefing_metric_trends). Neither includes today.
 		today := sp.vals[0]
 		// The dated macro owns the comparison. A metric without a macro
 		// result shows the latest value with its date and no trend.
@@ -327,7 +325,7 @@ func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTren
 			label7 = trendLabel(pct7, ls["trend_vs_7d"])
 		}
 		if t.Has30 {
-			label30 = trendLabel(pct30, ls["trend_vs_30d"])
+			label30 = trendLabel(pct30, ls["trend_vs_usual"])
 		}
 
 		card := MetricCard{
@@ -336,12 +334,13 @@ func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTren
 			Value:  fmtFloat(today, sp.decimal),
 			Unit:   sp.unit,
 			AsOf:   d.LatestDate(sp.metric),
-			// Legacy single-baseline fields — kept pointing at the 30-day
-			// baseline so existing template renders stay correct.
+			// Legacy single-baseline fields — kept pointing at the usual
+			// value so existing template renders stay correct.
 			TrendPct:    pct30,
 			TrendLabel:  label30,
 			TrendStatus: status30,
-			// New Bevel-style dual baseline view.
+			// Both comparisons; the 30d fields carry the usual value (the median of
+			// 28 days) under the name the released clients know.
 			Trend7dPct:     pct7,
 			Trend7dLabel:   label7,
 			Trend7dStatus:  status7,

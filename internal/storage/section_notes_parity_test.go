@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,6 +139,17 @@ func TestBriefingSectionsMacroMatchesGoScorers(t *testing.T) {
 		fixtures = append(fixtures, fixture{fmt.Sprintf("nights rep=%d", rep), d})
 	}
 
+	// Half of the fixtures know the usual sleep of every night.
+	for i := range fixtures {
+		if i%2 == 0 {
+			usual := map[string]float64{}
+			for _, row := range fixtures[i].d.Daily {
+				usual[row.Date] = 6.5 + rng.Float64()
+			}
+			fixtures[i].d.SleepUsual = usual
+		}
+	}
+
 	statuses := map[string]int{}
 	for _, fx := range fixtures {
 		for _, headline := range []*health.HeadlineSignal{nil, {Key: "stress"}, {Key: "sleep_debt"}} {
@@ -179,5 +191,39 @@ func TestBriefingSectionsMacroMatchesGoScorers(t *testing.T) {
 func stripExplanationData(sections []health.BriefingSection) {
 	for i := range sections {
 		sections[i].ExplanationKey, sections[i].Steps = "", nil
+	}
+}
+
+// In the morning today has only begun: the Activity section judges the last three finished days and shows the
+// latest of them with its date. The same day looked at later counts whole.
+func TestActivitySectionLeavesUnfinishedTodayOut(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	today := db.TodayContext(t.Context())
+	f := func(v float64) *float64 { return &v }
+	rows := []sectionFixtureRow{{steps: f(150), cal: f(12), ex: f(1)}}
+	for i := 0; i < 20; i++ {
+		rows = append(rows, sectionFixtureRow{steps: f(8000), cal: f(500), ex: f(40)})
+	}
+	for _, c := range []struct{ last, status, value, asOf string }{
+		{today, "good", "8000", subtractDays(today, 1)},
+		{subtractDays(today, 1), "low", "150", subtractDays(today, 1)},
+	} {
+		d := sectionFixture(c.last, rows)
+		_, _, quality, results, err := db.briefingMetrics(t.Context(), &d, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := health.RenderBriefing(d, "en", nil, nil, nil, quality, results, nil)
+		if len(got.Sections) != 1 {
+			t.Fatalf("%s: sections %+v", c.last, got.Sections)
+		}
+		s := got.Sections[0]
+		if s.Status != c.status || len(s.Details) != 3 || !strings.HasPrefix(s.Details[0].Value, c.value) || s.Details[0].AsOf != c.asOf {
+			t.Errorf("%s: %+v, want status %s, steps %s of %s", c.last, s, c.status, c.value, c.asOf)
+		}
+		if d.Steps[0] != 150 || d.Daily[0].Steps == nil {
+			t.Error("the caller's window changed")
+		}
 	}
 }

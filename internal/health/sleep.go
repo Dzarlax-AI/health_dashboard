@@ -19,7 +19,6 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 	sec := &BriefingSection{Key: "sleep", Title: ls["sec_sleep"], Icon: "moon"}
 	recentNights := nights[:min(3, len(nights))]
 	recent := avg(durations[:len(recentNights)])
-	baseline := avg(durations)
 
 	score := 0
 	if recent >= 7 {
@@ -109,12 +108,15 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		sec.Summary = fmt.Sprintf(ls["sleep_summary_low"], FormatHoursLS(recent, ls))
 	}
 
-	// Note describes today's value vs baseline — same horizon as the displayed
-	// number. Using `pct` (3-day avg vs baseline) here produced contradictions
+	// Note describes today's value vs the usual sleep — same horizon as the displayed
+	// number. Using `pct` (3-day avg vs usual) here produced contradictions
 	// like "7.0h/night (less than usual)" when today (7.0) > 3d-avg (6.7).
-	todayPct := pctChange(todaySleep, baseline)
+	usual, known := d.SleepUsual[latest.Date]
+	todayPct := pctChange(todaySleep, usual)
 	durationNote := ls["sleep_dur_stable"]
-	if todayPct > 5 {
+	if !known {
+		durationNote = ""
+	} else if todayPct > 5 {
 		durationNote = ls["sleep_dur_more"]
 	} else if todayPct < -5 {
 		durationNote = ls["sleep_dur_less"]

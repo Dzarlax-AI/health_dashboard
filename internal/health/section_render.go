@@ -45,6 +45,7 @@ type SectionNight struct {
 	Sleep float64  `json:"sleep"`
 	Deep  *float64 `json:"deep"`
 	Awake *float64 `json:"awake"`
+	Usual *float64 `json:"usual"`
 }
 
 // SectionInputs is the raw input of briefing_sections and
@@ -53,7 +54,11 @@ type SectionNight struct {
 func SectionInputs(d RawMetrics) map[string]any {
 	nights := []SectionNight{}
 	for _, n := range recordedNights(alignedSleepSeries(d, alignedWindowDays)) {
-		nights = append(nights, SectionNight{Date: n.Date, Sleep: *n.Sleep, Deep: n.Deep, Awake: n.Awake})
+		night := SectionNight{Date: n.Date, Sleep: *n.Sleep, Deep: n.Deep, Awake: n.Awake}
+		if usual, ok := d.SleepUsual[n.Date]; ok {
+			night.Usual = &usual
+		}
+		nights = append(nights, night)
 	}
 	recovery := recoveryInputs(d)
 	in := map[string]any{

@@ -99,7 +99,7 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 		freshToday = &own
 	}
 
-	d := &health.RawMetrics{LastDate: lastDate}
+	d := &health.RawMetrics{LastDate: lastDate, SleepUsual: usualOfSleepDays(days)}
 	if err := s.oneDeviceRestingHR(ctx, all); err != nil {
 		return nil, fmt.Errorf("resting heart rate by device: %w", err)
 	}
@@ -404,6 +404,12 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 		StepsWithDates:   firstDated(series["steps"], 7),
 		HRVWithDates:     firstDated(series["hrv"], 7),
 	}
+	days, err := s.sleepDays(ctx, lastDate, lastDate)
+	if err != nil {
+		log.Printf("usual sleep (date=%s): %v", lastDate, err)
+		return nil
+	}
+	out.SleepUsual = usualOfSleepDays(days)
 	if err := s.attachNightVitals(ctx, out); err != nil {
 		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
 		return nil

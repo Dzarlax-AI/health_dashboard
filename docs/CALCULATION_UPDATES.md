@@ -2,6 +2,17 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-27 · Cards and sections use the usual value; Activity judges finished days (guidance rule 4)
+
+**Rule.** The two places that still had a "usual" of their own take the shared one.
+
+- **Cards.** The second comparison of a metric card is against the usual value: `usual_hours` for sleep, the median of the 28 days before (at least ten) for steps, resting heart rate, HRV and breathing. It was the mean of 30 days, known from one value. Without a usual value there is no comparison. The label says "vs usual"; the API field names (`trend_30d_*`) stay for released clients. The comparison with the last week is unchanged.
+- **Sleep section.** The note beside the duration compares the latest night with `usual_hours` of that night. It was the mean of the window, the night itself included. The status does not depend on it.
+- **Activity section.** Steps, calories and exercise of today are left out while today is unfinished: the section judges the last three finished days and shows the latest of them with its date. The morning mean of three days had included a day that had only begun.
+- **VO₂max** is measured a few times a month and has no usual value. It stays a trend: the last three values against the mean of the window.
+
+**Versions and recompute.** `gridGuidanceRuleVersion` 3 → 4: the readiness layer and the layers that read it are rebuilt once for the whole history. The schema contract does not change. The card macro is also part of the dbt worker image, so the workers need new images. A rollback to the previous image rebuilds the layer back.
+
 ## 2026-12-27 · MCP: profile days for workouts, today's running total left out
 
 `list_workouts` and `workout_stats` read the dates as days of the profile's time zone (ending before the next local midnight), not UTC days. `summarize_metric`, `get_personal_records`, `get_weekly_summary` and `compare_periods` no longer count today's total of a SUM metric (sleep aside) in minimums, averages, period values and day counts; a maximum already reached today still counts. Nothing stored changes.

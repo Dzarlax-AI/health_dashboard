@@ -138,6 +138,17 @@ func (s *DB) sleepDays(ctx context.Context, from, to string) (map[string]sleepDa
 	return out, rows.Err()
 }
 
+// usualOfSleepDays is the usual sleep of each date that has one.
+func usualOfSleepDays(days map[string]sleepDay) map[string]float64 {
+	out := map[string]float64{}
+	for date, d := range days {
+		if d.Usual != nil {
+			out[date] = *d.Usual
+		}
+	}
+	return out
+}
+
 // withSleepDays puts the sleep of the leading device over a day series of one sleep
 // metric. A date whose night has no such stage leaves the series, so a stage of
 // another device never stays beside the total. An empty from is the whole history.

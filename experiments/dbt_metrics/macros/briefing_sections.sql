@@ -1,7 +1,11 @@
 {% macro briefing_sections(captures) %}
 -- Usual, one rule per kind of value:
 --  * Steps and Cal: the last 3 values against the median of the 28 before them,
---    at least 10 (the usual day of grid_daily_baselines_v1);
+--    at least 10 (the usual day of grid_daily_baselines_v1). The caller leaves the
+--    unfinished today out of Steps, Cal and Exercise;
+--  * sleep: the usual field of the latest night (usual_hours of grid_sleep_days);
+--  * VO2 is measured a few times a month and has no usual value: its last 3 values
+--    are compared with the mean of the window, as a trend;
 --  * HRV and RHR: places are calendar days, null is a day without a value. The
 --    last 7 against days 8..30, at least 7 there: the window of the readiness
 --    score, whose night values the caller passes.
@@ -52,7 +56,7 @@ with series as (
     -- Recorded nights, newest first: the aligned SleepNights input, or for undated
     -- inputs the Sleep/Deep/Awake arrays read as contiguous nights.
     select c.profile,c.capture,n.ord::int as ord,(n.night->>'sleep')::float8 as sleep,
-           (n.night->>'deep')::float8 as deep,(n.night->>'awake')::float8 as awake,n.night->>'date' as night_date
+           (n.night->>'deep')::float8 as deep,(n.night->>'awake')::float8 as awake,n.night->>'date' as night_date,(n.night->>'usual')::float8 as usual
     from {{ captures }} c
     cross join lateral (
         select night,ord from jsonb_array_elements(case when jsonb_typeof(c.inputs->'raw'->'SleepNights')='array'
@@ -66,14 +70,14 @@ with series as (
     ) n
 ), sleep_agg as (
     select profile,capture,count(*) as nights,
-           avg(sleep) filter (where ord<=3) as recent,avg(sleep) as baseline,stddev_pop(sleep) as sd,
+           avg(sleep) filter (where ord<=3) as recent,max(usual) filter (where ord=1) as usual,stddev_pop(sleep) as sd,
            count(*) filter (where ord<=3) as recent_n,
            count(deep) filter (where ord<=3) as deep_n,avg(deep) filter (where ord<=3) as deep3,
            count(awake) filter (where ord<=3) as awake_n,avg(awake) filter (where ord<=3) as awake3,
            max(sleep) filter (where ord=1) as today,max(night_date) filter (where ord=1) as today_date
     from nights where sleep>0 group by 1,2
 ), sleep_points as (
-    select s.profile,s.capture,s.recent,s.baseline,s.sd,s.nights,s.today,s.today_date,
+    select s.profile,s.capture,s.recent,s.usual,s.sd,s.nights,s.today,s.today_date,
        (s.recent_n=3 and s.deep_n=3 and s.recent>0) as deep_ok,
        case when s.recent_n=3 and s.deep_n=3 and s.recent>0 then s.deep3/s.recent*100 end as deep_pct,
        (s.recent_n=3 and s.awake_n=3) as awake_ok,s.awake3,

@@ -60,10 +60,9 @@ with i as (
     select i.profile,i.capture,'sleep'::text as section,d.ord,d.key,d.value,d.as_of,d.note,d.trend,d.extra
     from i join lateral (
         select 1 as ord,'duration' as key,(i.sleep->>'today')::float8 as value,i.sleep->>'today_date' as as_of,
-               case when pct>5 then 'sleep_dur_more' when pct<-5 then 'sleep_dur_less' else 'sleep_dur_stable' end as note,
+               case when pct is null then '' when pct>5 then 'sleep_dur_more' when pct<-5 then 'sleep_dur_less' else 'sleep_dur_stable' end as note,
                case when pct>3 then 'up' when pct<-3 then 'down' else 'stable' end as trend,'{}'::jsonb as extra
-        from (select case when (i.sleep->>'baseline')::float8=0 then 0
-                     else ((i.sleep->>'today')::float8-(i.sleep->>'baseline')::float8)/(i.sleep->>'baseline')::float8*100 end as pct) p
+        from (select ((i.sleep->>'today')::float8-(i.sleep->>'usual')::float8)/nullif((i.sleep->>'usual')::float8,0)*100 as pct) p
         where i.sleep is not null
         union all
         select 2,'deep',pct,i.sleep->>'today_date',case when pct<15 then 'sleep_deep_low' else 'sleep_deep_good' end,

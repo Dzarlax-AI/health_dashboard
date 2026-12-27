@@ -8,7 +8,8 @@ import (
 //go:embed macros/briefing_metric_trends.sql
 var briefingMetricTrendsMacro string
 
-// BriefingMetricTrendsSQL expects a series CTE keyed by profile, capture, metric and ordinal.
+// BriefingMetricTrendsSQL expects a series CTE keyed by profile, capture, metric and ordinal, with a value
+// and, for sleep, the usual hours.
 var BriefingMetricTrendsSQL = macroBody(briefingMetricTrendsMacro)
 
 //go:embed macros/daily_decision_boundary.sql
