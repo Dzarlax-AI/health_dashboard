@@ -1580,3 +1580,16 @@ workouts are written anew (`note-author-v4`).
   fact is left out unless the rest of the day is above the usual as well.
 - Every HealthKit workout type has a label. A name without one (`Workout`,
   `Other`) may cover several sports and is compared with nothing.
+
+## 2026-12-27 · Every reader of sleep duration takes `grid_sleep_days`
+
+Step 5 of the plan [“One place per metric”](ai-plans/2026-12-27-one-place-per-metric.md).
+
+- **Day conclusion** (`gridConclusionRuleVersion` 2 → 3): judges the night (`night_hours`), not the day total with naps. A day total with no night makes no sleep claim.
+- **Recovery targets** (`recovery_stability` formula and feature 4 → 5): read the sleep of the day through `dailySleepSQL`; the maths is the same. The `recovery` phase now runs after `baseline` (graph edge and repair lanes).
+- **MCP `get_sleep_summary`:** the row of the date, with `night` and `nap` added.
+- **Personal patterns** (`insight_patterns_v1`): the nights of `leadNightsSQL`, as the usual-duration comparison.
+- **Low-sleep question:** a disagreeing device is found in `grid_device_nights`, not in the hourly totals.
+- **Briefing night series:** a date with a sleep day never keeps the sent night total.
+
+A date without a row of `grid_sleep_days` (not computed yet) keeps the earlier value.

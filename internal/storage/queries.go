@@ -1071,10 +1071,13 @@ func (s *DB) SummarizeMetric(metric string, days int) (*MetricStats, error) {
 	return &stats, nil
 }
 
-// SleepNight holds per-night sleep phase totals, deduplicated across devices.
+// SleepNight is the sleep of one calendar day. Total is the whole day; Night (the main
+// night) and Nap are set only where grid_sleep_days tells them.
 type SleepNight struct {
 	Date        string  `json:"date"`
 	Total       float64 `json:"total"`
+	Night       float64 `json:"night,omitempty"`
+	Nap         float64 `json:"nap,omitempty"`
 	Deep        float64 `json:"deep"`
 	REM         float64 `json:"rem"`
 	Core        float64 `json:"core"`
@@ -1082,8 +1085,8 @@ type SleepNight struct {
 	Awake       float64 `json:"awake"`
 }
 
-// GetSleepSummary returns per-night sleep breakdown for the date range.
-// Uses preferredSleepSourceSQL (with cross-validation) per metric per night.
+// GetSleepSummary returns the sleep of each calendar day of the date range: the row
+// of grid_sleep_days (getLegacySleepSummary), or the active rollout publication.
 func (s *DB) GetSleepSummary(from, to string) ([]SleepNight, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
@@ -1103,8 +1106,10 @@ func (s *DB) sleepSummaryContext(ctx context.Context, from, to string) ([]SleepN
 	return s.getLegacySleepSummary(ctx, from, to)
 }
 
+// A date with a row of grid_sleep_days is that row and nothing else. Only a date
+// without one (not computed yet) keeps the preferred-source pick over its points, as
+// the day series does (withSleepDays).
 func (s *DB) getLegacySleepSummary(ctx context.Context, from, to string) ([]SleepNight, error) {
-
 	sleepDedup := sleepDedupClause("sleep_total")
 	preferred := preferredSleepSourceSQL
 
@@ -1163,6 +1168,15 @@ func (s *DB) getLegacySleepSummary(ctx context.Context, from, to string) ([]Slee
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	days, err := s.sleepDays(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for d, day := range days {
+		nights[d] = &SleepNight{Date: d, Total: day.Total, Night: day.Night, Nap: day.Nap,
+			Deep: zeroIfNil(day.Deep), REM: zeroIfNil(day.REM), Core: zeroIfNil(day.Core),
+			Unspecified: zeroIfNil(day.Unspecified), Awake: zeroIfNil(day.Awake)}
 	}
 
 	// Sort by date.

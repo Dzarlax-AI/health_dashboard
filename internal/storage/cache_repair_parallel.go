@@ -73,9 +73,10 @@ func (s *DB) tryParallelRepair() func() {
 	}
 }
 
-// runLanes runs the phases as the three independent lanes of
+// runLanes runs the phases as the three lanes of
 // cacheMaintenancePhaseConsumers: A = baseline -> sustained -> derived,
-// B = (recovery || acute) -> chronic, C = passive. One run-wide recorder keeps
+// B = (recovery || acute) -> chronic, C = passive. Recovery reads the sleep days
+// baseline writes, so it starts once lane A has finished baseline. One run-wide recorder keeps
 // the first error and cancels every lane at once; all goroutines are joined
 // before it returns. At most repairLanes() units hold a slot (and so a
 // transaction) at a time; a lane waiting for its prerequisites holds none.
@@ -132,13 +133,27 @@ func (r *repairRun) runLanes(ctx context.Context, timer *maintenanceTimer) error
 		wg.Add(1)
 		go func() { defer wg.Done(); fn() }()
 	}
-	goLane(func() { seq("baseline", "sustained", "derived", "grid") })
+	baselineDone := make(chan struct{}) // closed only when baseline succeeded
+	goLane(func() {
+		if !seq("baseline") {
+			return
+		}
+		close(baselineDone)
+		seq("sustained", "derived", "grid")
+	})
 	goLane(func() {
 		// Chronic reads Recovery's and Acute's output over the whole window.
 		var inner sync.WaitGroup
 		var okRecovery, okAcute bool
 		inner.Add(2)
-		go func() { defer inner.Done(); okRecovery = seq("recovery") }()
+		go func() {
+			defer inner.Done()
+			select {
+			case <-baselineDone:
+				okRecovery = seq("recovery")
+			case <-ctx.Done():
+			}
+		}()
 		go func() { defer inner.Done(); okAcute = seq("acute") }()
 		inner.Wait()
 		if okRecovery && okAcute {

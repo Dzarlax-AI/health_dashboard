@@ -68,7 +68,7 @@ func sentSleepSQL(first, last string) string {
 // where it has a row: never one device's total beside another's stages. Readers of
 // sleep hours use it in place of daily_scores; columns are the other ones they need.
 // The baseline phase writes grid_sleep_days, so only a phase that runs after it may read
-// this: the recovery lane does not, and its targets keep daily_scores (LoadSleepRows).
+// this (cacheMaintenancePhaseConsumers).
 func dailySleepSQL(columns string) string {
 	pick := func(day, daily string) string {
 		return "case when g.date is null then d." + daily + " else g." + day + "::real end as " + daily
@@ -181,16 +181,16 @@ func (s *DB) withSleepDays(ctx context.Context, metric, from, to string, points 
 	return out, nil
 }
 
-// nightsOfSleepDays puts the nights of the sleep days into the newest-first night
-// totals the phone sent. Without any of those the caller reads the day totals, which
-// also know the dates no device told by stages, so an empty series stays empty.
+// nightsOfSleepDays is the newest-first night series: the night of every date with a
+// sleep day, and the sent night total only where there is no row yet. A row that does
+// not tell the night (a day total only) leaves the date out.
 func nightsOfSleepDays(sent []health.DatedSample, days map[string]sleepDay) []health.DatedSample {
-	if len(sent) == 0 || len(days) == 0 {
+	if len(days) == 0 {
 		return sent
 	}
 	out := make([]health.DatedSample, 0, len(sent)+len(days))
 	for _, n := range sent {
-		if d, ok := days[n.Date]; !ok || d.Night <= 0 {
+		if _, ok := days[n.Date]; !ok {
 			out = append(out, n)
 		}
 	}

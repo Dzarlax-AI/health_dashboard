@@ -15,7 +15,8 @@ import (
 // gridNightsRuleVersion identifies how grid_daily_nights rows are built: the
 // night observations of readiness_night_vitals_v1 and their baselines
 // (health.BuildNightBaseline), the observed-night points of the breathing rate,
-// SpO2 and wrist temperature, the sleep hours the sleep tile shows and, for the
+// SpO2 and wrist temperature, the sleep hours the sleep tile shows (the whole day,
+// naps included; the night alone is grid_sleep_days.night_hours) and, for the
 // unsettled dates, the recorded episode with its sleep phase fact. Version 2
 // reads the points over the joined main sleep session (nightWindowPointsSQL).
 // Version 3 takes SpO2 from one device a night and reads the night of an owner

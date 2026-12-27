@@ -2,6 +2,7 @@ package storage
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -203,6 +204,11 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	nights, err := db.ListCompletedNightSleep(ctx, today, today)
 	if err != nil || len(nights) != 1 || nights[0].InputHash != night.InputHash || nights[0].SourceEpoch != "watch-epoch" || !nights[0].IsDefinitiveClaimEligible() {
 		t.Fatalf("listed night: %+v %v", nights, err)
+	}
+	// Personal patterns compare the same night.
+	patterns, err := db.ReadPatterns(ctx, PatternSeed{Date: today, Zone: "UTC", Hour: time.Now().Unix(), Scores: "{}", SleepMinutes: 360, Energy: -1})
+	if i := slices.IndexFunc(patterns, func(p Pattern) bool { return p.Kind == "sleep" }); err != nil || i < 0 || patterns[i].Current != 360 || patterns[i].Median != 420 {
+		t.Fatalf("patterns: %+v %v", patterns, err)
 	}
 	// The phases of the night are found under the identity the readers share.
 	gridExec(t, db, `delete from metric_points where source='Watch'`)

@@ -353,15 +353,12 @@ type contextSleepSourceStats struct {
 
 func (s *DB) contextSleepSourceStats(ctx context.Context, date string) (contextSleepSourceStats, error) {
 	var stats contextSleepSourceStats
+	// What each device recorded that night (grid_device_nights, the input of
+	// grid_sleep_days), to catch a device that disagrees with the picked one.
 	err := s.pool.QueryRow(ctx, `
-		SELECT COUNT(*)::int, COALESCE(MAX(source_total), 0)::double precision
-		  FROM (
-			SELECT source, SUM(avg_val)::double precision AS source_total
-			  FROM hourly_metrics
-			 WHERE metric_name = 'sleep_total'
-			   AND SUBSTRING(hour, 1, 10) = $1
-			 GROUP BY source
-		  ) src`, date).Scan(&stats.SourceCount, &stats.MaxSourceSleep)
+		SELECT COUNT(*)::int, COALESCE(MAX(value), 0)::double precision
+		  FROM grid_device_nights
+		 WHERE channel = 'sleep' AND date = $1 AND value > 0`, date).Scan(&stats.SourceCount, &stats.MaxSourceSleep)
 	return stats, err
 }
 

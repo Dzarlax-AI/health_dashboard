@@ -42,6 +42,8 @@ func (s *DB) computeSRIAtMode(days int, now time.Time, journal bool) (float64, i
 	today := now.In(s.reportTZLocation())
 	anchor := today.Format("2006-01-02")
 	cutoff := today.AddDate(0, 0, -(days + 1)).Format("2006-01-02")
+	// Raw intervals on purpose: the regularity mask needs which minutes were asleep.
+	// No sleep duration is taken from here (that is grid_sleep_days).
 	rows, err := s.pool.Query(ctx, `select date,source,metric_name,qty from metric_points
 		where metric_name in ('sleep_total','sleep_deep','sleep_core','sleep_unspecified','sleep_rem')
 		  and quality='ok' and qty>0 and source is not null and substring(date,12,8)<>'00:00:00'

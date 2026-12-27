@@ -38,7 +38,9 @@ func (s *DB) ReadPatterns(ctx context.Context, seed PatternSeed) ([]Pattern, err
 		build = dbtmetrics.DiaryPatternsSQL
 	}
 	sql := build(relation,
-		s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"), "hourly_metrics")
+		s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"), "hourly_metrics",
+		// The nights the Sleep screen shows, as far back as the longest comparison.
+		leadNightsSQL("to_char($1::text::date - 90, 'YYYY-MM-DD')", "$1::text"))
 	rows, err := s.pool.Query(ctx, sql, seed.Date, seed.Scores, seed.Zone, seed.SleepMinutes, time.Unix(seed.Hour, 0), s.dailyInsightNow(), seed.Energy)
 	if err != nil {
 		return nil, err

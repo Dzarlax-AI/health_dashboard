@@ -41,6 +41,8 @@ func gridSleepIdentityText(v cacheMaintenanceVersions) string {
 // is skipped, never cast (the points are materialized before the cast and
 // pg_input_is_valid guards the clock values). qty is REAL:
 // its text form is what the Go reader parses, so the minutes round alike.
+// These are raw intervals on purpose, for the regularity mask only: no sleep
+// duration is taken from them (that is grid_sleep_days).
 var gridSleepWriteSQL = `with captures as (
 	select ''::text as profile, d::date::text as capture, $4::text as preferred_source,
 		` + sriFormulaVersion + ` as formula_version, ` + fmt.Sprint(gridSRIWindowDays) + `::int as days, d::date as anchor

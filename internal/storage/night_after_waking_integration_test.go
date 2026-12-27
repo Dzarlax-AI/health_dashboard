@@ -12,7 +12,7 @@ import (
 // today's night, which is over at over. The phone marks today's night as partial.
 func partialNight(t *testing.T, db *DB, today string, hours float64, over time.Time) {
 	t.Helper()
-	gridExec(t, db, `truncate grid_daily_readiness, grid_daily_nights, completed_night_sleep, grid_sleep_days`)
+	gridExec(t, db, `truncate grid_daily_readiness, completed_night_sleep, grid_sleep_days`)
 	for back := 30; back >= 0; back-- {
 		date, sleep, capture := subtractDays(today, back), 7.5, "complete"
 		switch {
@@ -23,7 +23,6 @@ func partialNight(t *testing.T, db *DB, today string, hours float64, over time.T
 		}
 		gridExec(t, db, `insert into grid_daily_readiness (date,display_score,status,confidence,cap_reason,receipt,formula_version,rule_version,provisional,computed_at)
 			values ($1,70,'ok','high','','{}',8,1,false,now())`, date)
-		gridExec(t, db, `insert into grid_daily_nights (date,night,hr_baseline,hrv_baseline,resp_points,spo2_points,wrist_points,sleep_hours,rule_version,provisional,computed_at) values ($1,'{}','{}','{}','{}','{}','{}',$2,1,false,now())`, date, sleep)
 		gridExec(t, db, `insert into completed_night_sleep (wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,duration_assessment,
 			finalization_state,claim_eligibility,observed_at,algorithm_version) values ($1,$2,'Watch','e','h',$3,'plausible','provisional','ineligible',now(),'v')`, date, sleep, capture)
 		gridExec(t, db, `insert into grid_sleep_days (date,source,method,night_hours,nap_hours,total_hours,provisional,over_at,rule_version,computed_at)

@@ -51,7 +51,7 @@ var singleVersionBumps = []struct {
 	{"acute feature", func(v *cacheMaintenanceVersions) { v.Acute[1]++ }, []string{"acute", "chronic"}, false},
 	{"chronic formula", func(v *cacheMaintenanceVersions) { v.Chronic[0]++ }, []string{"chronic"}, false},
 	{"chronic feature", func(v *cacheMaintenanceVersions) { v.Chronic[1]++ }, []string{"chronic"}, false},
-	{"wake window", func(v *cacheMaintenanceVersions) { v.WakeWindow++ }, []string{"baseline", "sustained", "derived", "grid"}, false},
+	{"wake window", func(v *cacheMaintenanceVersions) { v.WakeWindow++ }, []string{"baseline", "sustained", "recovery", "chronic", "derived", "grid"}, false},
 	{"energy z threshold", func(v *cacheMaintenanceVersions) { v.SustainedZ += 0.25 }, []string{"sustained", "derived", "grid"}, true},
 }
 
@@ -68,7 +68,7 @@ func TestCacheMaintenanceIdentityTextIsFrozen(t *testing.T) {
 	parts += fmt.Sprintf("\ndevice_nights: device_nights=%d lead_device=%d night_pick=%d sleep_days=%d",
 		deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion, sleepDaysRuleVersion)
 	parts += "\ngrid_layer_readiness: readiness=1 illness=2 guidance=1 inputs=1 nights=3"
-	parts += "\ngrid_layer_conclusions: conclusion=2 norm=1"
+	parts += "\ngrid_layer_conclusions: conclusion=3 norm=1"
 	parts += fmt.Sprintf("\nwake_window=%d", wakeWindowRuleVersion)
 	sum := sha256.Sum256([]byte(parts))
 	if got, want := CacheMaintenanceIdentity(), "sha256:"+hex.EncodeToString(sum[:]); got != want {
@@ -83,7 +83,7 @@ func TestCachePhaseGraph(t *testing.T) {
 		want    []string
 	}{
 		{[]string{"aggregates"}, allCachePhases},
-		{[]string{"baseline"}, []string{"baseline", "sustained", "derived", "grid"}},
+		{[]string{"baseline"}, []string{"baseline", "sustained", "recovery", "chronic", "derived", "grid"}},
 		{[]string{"sustained"}, []string{"sustained", "derived", "grid"}},
 		{[]string{"recovery"}, []string{"recovery", "chronic"}},
 		{[]string{"passive"}, []string{"passive"}},

@@ -1,15 +1,17 @@
-{% macro insight_patterns_v1(today, scores, workouts, zone, sleep_minutes, energy, activity, hour_start, cutoff, bank, reference_days=28, sport_days=28, weekday_days=84) %}
-with nights as (
+{% macro insight_patterns_v1(today, scores, workouts, zone, sleep_minutes, energy, activity, hour_start, cutoff, bank, nights, reference_days=28, sport_days=28, weekday_days=84) %}
+with night_source as materialized (
+    select * from {{ nights }} x
+), night_days as (
     select n.wake_date::date as day, round(n.duration_hours*60)::int as minutes
-    from completed_night_sleep n
-    join completed_night_sleep current_night using (source,source_epoch,algorithm_version)
+    from night_source n
+    join night_source current_night using (source,source_epoch,algorithm_version)
     where current_night.wake_date = to_char({{ today }},'YYYY-MM-DD')
       and n.wake_date::date between {{ today }} - {{ sport_days }} and {{ today }}
       and n.capture_completeness='complete' and n.duration_assessment='plausible'
       and n.finalization_state='final' and n.claim_eligibility='eligible'
 ), daily as (
     select day, minutes, score
-    from nights left join (
+    from night_days left join (
         select key::date as day, value::int as score from jsonb_each_text({{ scores }})
         where value::int between 0 and 100
     ) r using(day)

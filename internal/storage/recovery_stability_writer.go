@@ -1,7 +1,7 @@
 // Package storage — Recovery Stability writer.
 //
 // First real consumer of the Phase 0 redesign storage layer. Reads
-// sleep rows from daily_scores, computes per-night eligibility via the
+// the sleep of each date (dailySleepSQL), computes per-night eligibility via the
 // shared Recovery SQL macro, and emits target_snapshots,
 // feature_snapshots, and naive_baselines for the Recovery Stability
 // sub-score per READINESS_REDESIGN_PLAN.md §4.2.
@@ -51,7 +51,9 @@ import (
 //	4 — the eligibility floor is the shared sleepbounds.PlausibleMinHours
 //	    (3.0 h), so 3.0–3.95 h nights are now eligible (science audit
 //	    sleep #1, plan item 2.7).
-const recoveryStabilityFormulaVersion = 4
+//	5 — the sleep of a date is read from grid_sleep_days (dailySleepSQL), not
+//	    from the sent total in daily_scores. Same maths, other inputs.
+const recoveryStabilityFormulaVersion = 5
 
 // recoveryStabilityFeatureVersion bumps when the feature set changes.
 // Separate from formula_version because feature surface and target
@@ -62,7 +64,8 @@ const recoveryStabilityFormulaVersion = 4
 //	    with a known plausible duration (coarse nights included; goal is
 //	    the manual sleep goal, else 7 h), NULL below 3 known nights of 7.
 //	    Missing nights no longer count as a deficit against 52.5 h.
-const recoveryStabilityFeatureVersion = 4
+//	5 — the sleep hours and stages come from grid_sleep_days (formula 5).
+const recoveryStabilityFeatureVersion = 5
 
 // ewmaWindowAdaptive and ewmaWindowSlow encode the §3.3 decision: 45d
 // adaptive baseline, 180d slow baseline. Effective windows; α is
@@ -74,9 +77,9 @@ const (
 
 const isoDate = "2006-01-02"
 
-// LoadSleepRows pulls nullable sleep columns from daily_scores for the
+// LoadSleepRows pulls the sleep of the day (dailySleepSQL) for the
 // inclusive date range [from, to]. Date strings are YYYY-MM-DD; the
-// daily_scores.date column is TEXT under the same convention.
+// date column is TEXT under the same convention.
 //
 // Rows are returned in ascending date order. A missing date in the
 // range is omitted (not synthesised) — the caller decides what to do
@@ -86,7 +89,7 @@ func (s *DB) LoadSleepRows(from, to string) ([]health.SleepRow, error) {
 	defer cancel()
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, sleep_total, sleep_deep, sleep_rem, sleep_core, sleep_awake, sleep_unspecified
-		  FROM daily_scores
+		  FROM `+dailySleepSQL("")+` d
 		 WHERE date BETWEEN $1 AND $2
 		 ORDER BY date ASC
 	`, from, to)
@@ -101,7 +104,7 @@ func (s *DB) LoadSleepRows(from, to string) ([]health.SleepRow, error) {
 		if err := rows.Scan(&r.Date, &total, &deep, &rem, &core, &awake, &unsp); err != nil {
 			return nil, fmt.Errorf("LoadSleepRows scan: %w", err)
 		}
-		// daily_scores stores sleep_* as REAL (float32 in pgx). Lift to
+		// dailySleepSQL returns sleep_* as REAL (float32 in pgx). Lift to
 		// float64 for downstream math; preserve NULL → nil pointer.
 		r.Total = liftFloat(total)
 		r.Deep = liftFloat(deep)

@@ -15,7 +15,7 @@ import (
 // publication (day_conclusion_v1, day_conclusion_revision_v1, day_memory_v1) and
 // the activity norm (norm_shift_v1).
 const (
-	gridConclusionRuleVersion = 2
+	gridConclusionRuleVersion = 3
 	gridNormRuleVersion       = 1
 )
 
@@ -68,8 +68,10 @@ func (s *DB) rebuildGridConclusions(ctx context.Context, from, to string) error 
 
 // gridConclusionSQL is day_conclusion_v1 over the stored rows of first..last.
 //
-// A night is partial only while it may still go on (nightOpenSQL). What arrives later
-// replaces the values.
+// The sleep it judges is the night of grid_sleep_days (night_hours), never the day
+// total with naps. A date without a row, or with a day total only, makes no sleep
+// claim. A night is partial only while it may still go on (nightOpenSQL). What arrives
+// later replaces the values.
 func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 	zone := sqlTextLiteral(now.Location().String())
 	today := sqlTextLiteral(now.Format(isoDate))
@@ -78,7 +80,7 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 		case when g.date = %s then %f else 1 end::float8 as now_part
 		from (select to_char(x,'YYYY-MM-DD') as date from generate_series(%s::date, %s::date, interval '1 day') x) g)`,
 		today, now.Hour(), today, float64(now.Minute())/60, sqlTextLiteral(first), sqlTextLiteral(last))
-	days := `(select r.date, r.display_score as score, n.sleep_hours as sleep, i.confidence as illness,
+	days := `(select r.date, r.display_score as score, n.night_hours as sleep, i.confidence as illness,
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'sick' and k.status in ('answered','late_answered'))
 			or exists (select 1 from person_facts f where f.code='cold'
 				and f.starts_on <= r.date::date and (f.expires_on is null or f.expires_on >= r.date::date)
@@ -86,7 +88,7 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'meh' and k.status in ('answered','late_answered')) as meh,
 		` + nightOpenSQL("r.date", sqlTextLiteral(now.Format(time.RFC3339))+"::timestamptz") + ` as night_partial
 		from grid_daily_readiness r
-		left join grid_daily_nights n on n.date = r.date
+		left join grid_sleep_days n on n.date = r.date
 		left join grid_daily_illness i on i.date = r.date
 		where r.date ` + window + `)`
 	hours := `(select date, local_hour, load_pct as load, energy_bank as bank from grid_hourly_composites where date ` + window + `)`
