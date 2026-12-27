@@ -404,7 +404,7 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 		StepsWithDates:   firstDated(series["steps"], 7),
 		HRVWithDates:     firstDated(series["hrv"], 7),
 	}
-	days, err := s.sleepDays(ctx, lastDate, lastDate)
+	days, err := s.sleepDays(ctx, subtractDays(lastDate, 30), lastDate)
 	if err != nil {
 		log.Printf("usual sleep (date=%s): %v", lastDate, err)
 		return nil

@@ -99,8 +99,19 @@ func TestEveryReaderTakesOneDayValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The usual sleep of an earlier night: both windows carry it with its date.
+	if _, err := db.pool.Exec(ctx, `insert into grid_sleep_days (date, source, method, night_hours, nap_hours, total_hours, usual_hours, over_at, provisional, rule_version, computed_at)
+		values ($1, 'Fixture Watch', 'stages', 7, 0, 7, 7.25, now(), false, $2, now())
+		on conflict (date) do update set usual_hours = 7.25`, subtractDays(today, 2), sleepDaysRuleVersion); err != nil {
+		t.Fatal(err)
+	}
 	cached, window, cold := db.rawMetricsFromDailyScoresAt(today, false), db.rawMetricsFromDailyScoresAt(today, true), db.rawMetricsFromPoints(today)
 	after := db.freshDayFromRaw(today)
+	for reader, raw := range map[string]*health.RawMetrics{"cached": cached, "window": window, "cold": cold} {
+		if raw.SleepUsual[subtractDays(today, 2)] != 7.25 {
+			t.Errorf("%s briefing has no usual sleep of an earlier night: %v", reader, raw.SleepUsual)
+		}
+	}
 
 	for _, m := range []struct {
 		metric, column, agg string
