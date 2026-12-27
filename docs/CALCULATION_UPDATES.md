@@ -2,6 +2,18 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-27 · One value per metric and day (aggregate contract 10, grid inputs rule 2)
+
+**Rule.** Every reader of a metric and day takes the same number.
+
+- Resting heart rate, HRV, breathing and SpO₂ of a day come from one device: a watch, else a ring, else the first by name (`daily_source_value`). HRV and breathing were averaged across devices before.
+- A day total comes from a watch, else a phone, else the largest source (`daily_preferred_sum`). The charts and latest values took the largest source.
+- Readers that cannot wait for the cache (today's briefing, grid inputs, the cold-cache briefing) run the hourly and daily rules over raw points (`internal/storage/day_values.go`).
+- The history of the night heart rate and HRV tiles (`/api/monitor-series`) is the night series the tile reads, not the day's resting heart rate and HRV.
+- The dates a metric reports as available skip rejected and empty readings.
+
+**Versions and recompute.** `AggregateContractVersion` 9 → 10 and the macro text change the aggregate checksum, so the history of every profile is recomputed once. `gridInputsRuleVersion` 1 → 2. The schema contract and `ScoreVersion` do not change; dbt workers need new images. A rollback to the previous image recomputes the history back.
+
 ## 2026-12-27 · A night counts as soon as the person is up (conclusion rule 2)
 
 **Rule.** The phone confirms a night only after noon, and until then it is `partial`. The conclusion of the day left such a night out, so every morning lack of sleep was computed from the three nights before it: after a night of nine hours the card could say that it is time to catch up on sleep. Now `night_partial` in `grid_hourly_conclusions` means that the night may still go on. A partial night counts as soon as one of these holds:

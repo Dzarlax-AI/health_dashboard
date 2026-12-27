@@ -306,9 +306,9 @@ struct fields; the writers wrap them in `json.RawMessage` internally.
 Defined in `internal/storage/aggregates.go::SumMetrics` (exported):
 - **SUM metrics**: step_count, active_energy, basal_energy_burned, apple_exercise_time, apple_stand_time, flights_climbed, walking_running_distance, time_in_daylight, apple_stand_hour, sleep_total, sleep_deep, sleep_rem, sleep_core, sleep_unspecified, sleep_awake
 - **Device kind**: `device_kind_v1` (dbt macro; Go `sourceKinds.of`) classifies a source as ring/watch/phone/other from the fields the app reported (`metric_sources`, written by `SaveMetricSources` before the points of an upload), else from its display name. Never match source names in a new place.
-- **Source priority**: Apple Watch (Ultra) > iPhone > other (RingConn). For steps, each hour contributes the largest usable total in its highest available priority tier. Daily totals sum those hours. Other daily SUM measures retain their per-day source selection.
+- **Source priority**: Apple Watch (Ultra) > iPhone > other (RingConn). For steps, each hour contributes the largest usable total in its highest available priority tier. Daily totals sum those hours. Other daily SUM measures take one source a day: a watch, else a phone, else the largest total (`daily_preferred_sum`).
 - **Multi-device dedup (charts)**: MAX(per-source daily sum) across sources
-- **Resting heart rate and SpO₂ per day**: one device's own mean (watch, ring, then the rest by name; `daily_source_value`), never a mean across devices. Night SpO₂ comes from the owner of the sleep, else one other device.
+- **One value per metric and day**: resting heart rate, HRV, breathing and SpO₂ are one device's own mean (watch, ring, then the rest by name; `daily_source_value`), never a mean across devices. Every reader takes it: the cached columns, or `day_values.go` over raw points where the cache has not caught up (the same hourly and daily rules). Summed metrics go through `preferredSumSQL`. A night value is a different metric: it comes from the device of the night, and a monitor tile and its chart read the same series. Night SpO₂ comes from the owner of the sleep, else one other device.
 - **All others**: AVG
 
 ## Cache Invalidation & Backfill

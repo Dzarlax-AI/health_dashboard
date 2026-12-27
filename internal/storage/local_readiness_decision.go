@@ -74,11 +74,14 @@ func (s *DB) CaptureLocalReadinessDecision(ctx context.Context, date, reader str
             from (select ($1::date-n)::text as d from generate_series(0,30)n) days
             left join daily_scores cache on cache.date=days.d
             left join settings repair on repair.key=$2||days.d
-            left join lateral(select avg(qty) as ms from metric_points where metric_name='heart_rate_variability'
-                and substring(date,1,10)=days.d and quality='ok' and qty>0) raw on true) c`, date, hrvRepairKeyPrefix).Scan(&packet.Candidates)
+            left join (select date as d, value as ms from (`+rawDayValuesSQL(localReadinessHRVPoints)+`) v) raw on raw.d=days.d) c`, date, hrvRepairKeyPrefix).Scan(&packet.Candidates)
 	})
 	return packet, err
 }
+
+// localReadinessHRVPoints are the HRV points of the captured window ending on $1.
+const localReadinessHRVPoints = `SELECT metric_name, date, source, qty, quality FROM metric_points
+	WHERE metric_name='heart_rate_variability' AND substring(date,1,10) BETWEEN ($1::date-30)::text AND $1::text`
 
 // VerifyLocalReadinessDecision runs the installed HRV selection and complete
 // score models from the same dated measurements seen by the product reader.

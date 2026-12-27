@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
 )
 
 // NightMetricPoint is one raw ok-quality reading inside the main-sleep window
@@ -280,7 +282,7 @@ func IsMonitorSeriesKey(key string) bool { return monitorSeriesKeys[key] }
 
 // MonitorSeries returns the per-day values of one monitor tile over
 // [from, to], read from the same sources as the insight_day monitor:
-// resting heart rate and HRV are the daily means of daily_scores; breathing
+// heart rate and HRV are those of the night (wake date); breathing
 // and SpO2 are the means of the main-sleep window readings per wake date; the
 // wrist temperature is the last sleeping sample of the night. A day without a
 // value has no point (never zero).
@@ -314,15 +316,27 @@ func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]Monitor
 	}
 	switch key {
 	case "resting_hr", "hrv":
-		col := "rhr_avg"
+		// The night series the tile reads, not the day's resting heart rate and HRV.
+		channel := health.NightChannelHR
 		if key == "hrv" {
-			col = "hrv_avg"
+			channel = health.NightChannelHRV
 		}
-		rows, err := s.pool.Query(ctx, `SELECT date, `+col+` FROM daily_scores WHERE date >= $1 AND date <= $2 AND `+col+` > 0 ORDER BY date`, from, to)
+		nights, err := s.StoredNightSeriesContext(ctx, from, to)
 		if err != nil {
 			return nil, err
 		}
-		return scanMonitorSeries(rows)
+		day, err := time.Parse(time.DateOnly, from)
+		if err != nil {
+			return nil, err
+		}
+		var out []MonitorSeriesPoint
+		for date := from; date <= to; date = day.Format(time.DateOnly) {
+			if o := nights.Observation(date, channel); o != nil && o.Value > 0 {
+				out = append(out, MonitorSeriesPoint{Date: date, Value: o.Value})
+			}
+			day = day.AddDate(0, 0, 1)
+		}
+		return out, nil
 	case "respiratory_rate", "spo2":
 		metric := InsightNightRespiratoryRate
 		if key == "spo2" {

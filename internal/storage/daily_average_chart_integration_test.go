@@ -2,7 +2,7 @@ package storage
 
 import "testing"
 
-// Resting heart rate and SpO2 are each device's own estimate: the day is one
+// Resting heart rate, SpO2 and breathing are each device's own estimate: the day is one
 // device's (watch, then ring), in the cache, the raw chart and the latest value.
 func TestDailyVendorEstimatesComeFromOneDevice(t *testing.T) {
 	db, cleanup := testDB(t)
@@ -41,7 +41,7 @@ func TestDailyVendorEstimatesComeFromOneDevice(t *testing.T) {
 		check(state, "resting_heart_rate", both, 63, 62, 64)
 		check(state, "resting_heart_rate", ringOnly, 49, 49, 49)
 		check(state, "blood_oxygen_saturation", both, 95, 94, 96)
-		check(state, "respiratory_rate", both, 15, 14, 16)
+		check(state, "respiratory_rate", both, 14, 14, 14)
 	}
 	latest, err := db.GetLatestMetricValues()
 	if err != nil {
@@ -61,7 +61,7 @@ func TestDailyVendorEstimatesComeFromOneDevice(t *testing.T) {
 	if err := db.pool.QueryRow(t.Context(), `SELECT rhr_avg, spo2_avg, resp_avg FROM daily_scores WHERE date=$1`, both).Scan(&rhr, &spo2, &resp); err != nil {
 		t.Fatal(err)
 	}
-	if rhr != 63 || spo2 != 95 || resp != 15 {
+	if rhr != 63 || spo2 != 95 || resp != 14 {
 		t.Fatalf("daily cache: rhr %v spo2 %v resp %v", rhr, spo2, resp)
 	}
 }
@@ -73,9 +73,12 @@ func TestDailyAverageChartUsesEqualSourceWeights(t *testing.T) {
 	cases := []struct {
 		metric, unit string
 		base         float64
+		// The day is base+day in [base, base+high]: vo2_max averages the sources,
+		// breathing takes the first by name.
+		day, high float64
 	}{
-		{"vo2_max", "mL/kg/min", 35},
-		{"respiratory_rate", "count/min", 12},
+		{"vo2_max", "mL/kg/min", 35, 4, 7},
+		{"respiratory_rate", "count/min", 12, 1, 2},
 	}
 	var points []MetricPoint
 	for _, c := range cases {
@@ -97,7 +100,7 @@ func TestDailyAverageChartUsesEqualSourceWeights(t *testing.T) {
 		}
 		for _, c := range cases {
 			got, err := db.GetMetricData(c.metric, date, date+" 23:59:59", "day", "AVG")
-			if err != nil || len(got) != 1 || got[0].Qty != c.base+4 || got[0].Min != c.base || got[0].Max != c.base+7 {
+			if err != nil || len(got) != 1 || got[0].Qty != c.base+c.day || got[0].Min != c.base || got[0].Max != c.base+c.high {
 				t.Fatalf("%s %s: got %+v, err %v", state, c.metric, got, err)
 			}
 			perSource, err := db.GetMetricDataBySource(c.metric, date, date+" 23:59:59", "day", "AVG")

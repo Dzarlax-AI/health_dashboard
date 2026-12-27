@@ -74,28 +74,19 @@ func (b *gridPointsBatch) load(ctx context.Context) error {
 		b.values[metric] = m
 		return nil
 	}
-	for _, metric := range []string{"sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified", "sleep_awake",
-		"active_energy", "apple_exercise_time", "night_sleep_total", "nap_total"} {
-		if err := read(metric, fmt.Sprintf(`
-			SELECT d, MAX(source_sum)
-			FROM (
-				SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty) AS source_sum
-				FROM metric_points
-				WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND %s AND quality = 'ok' %s
-				GROUP BY d, source
-			) sub
-			GROUP BY d`, dailyMetricQuantityPredicate(metric), sleepDedupClause(metric)), metric, lo, b.to); err != nil {
-			return err
-		}
-	}
-	for _, metric := range []string{"heart_rate_variability", "resting_heart_rate", "blood_oxygen_saturation", "vo2_max",
-		"respiratory_rate", "wrist_temperature"} {
-		if err := read(metric, `
-			SELECT SUBSTRING(date,1,10), AVG(qty)
-			FROM metric_points
-			WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-			GROUP BY 1`, metric, lo, b.to); err != nil {
-			return err
+	for _, m := range []struct {
+		agg     string
+		metrics []string
+	}{
+		{"SUM", []string{"sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified", "sleep_awake",
+			"active_energy", "apple_exercise_time", "night_sleep_total", "nap_total"}},
+		{"AVG", []string{"heart_rate_variability", "resting_heart_rate", "blood_oxygen_saturation", "vo2_max",
+			"respiratory_rate", "wrist_temperature"}},
+	} {
+		for _, metric := range m.metrics {
+			if err := read(metric, dayValuesQuery(metric, m.agg), metric, lo, b.to); err != nil {
+				return err
+			}
 		}
 	}
 	return read("step_count", "select day, source_total from ("+physicalStepTotalsSQL("substring(date,1,10) between $1 and $2",
