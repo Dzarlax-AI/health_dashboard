@@ -29,7 +29,7 @@ func TestPersonFactsColdWindowAndPause(t *testing.T) {
 		t.Helper()
 		now, _ := time.Parse(isoDate, tomorrow)
 		var result string
-		err := db.pool.QueryRow(ctx, `select string_agg(kind,',' order by date) from (`+db.gridConclusionSQL(yesterday, tomorrow, now.Add(12*time.Hour))+`) c where local_hour=10`).Scan(&result)
+		err := db.pool.QueryRow(ctx, `select string_agg(kind,',' order by date) from (`+db.gridConclusionSQL(yesterday, tomorrow, now.Add(12*time.Hour), true)+`) c where local_hour=10`).Scan(&result)
 		if err != nil {
 			t.Fatal(err)
 		}

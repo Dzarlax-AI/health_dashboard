@@ -15,7 +15,7 @@ import (
 // publication (day_conclusion_v1, day_conclusion_revision_v1, day_memory_v1) and
 // the activity norm (norm_shift_v1).
 const (
-	gridConclusionRuleVersion = 1
+	gridConclusionRuleVersion = 2
 	gridNormRuleVersion       = 1
 )
 
@@ -53,11 +53,19 @@ func (s *DB) rebuildGridConclusions(ctx context.Context, from, to string) error 
 	if first > last {
 		return nil
 	}
+	awake := false
+	if last == today {
+		wait, err := s.awakeAt(ctx, today, now)
+		if err != nil {
+			return fmt.Errorf("grid conclusions: waking: %w", err)
+		}
+		awake = wait == nil
+	}
 	if _, err := s.pool.Exec(ctx, `insert into grid_hourly_conclusions (date, local_hour, kind, part, reasons, night_partial, has_data,
 		score, score_usual, sleep, sleep_usual, sleep_3, illness, data_hour, load, load_usual, bank, bank_usual, rule_version, computed_at)
 		select date, local_hour, kind, part, reasons, night_partial, has_data,
 		score, score_usual, sleep, sleep_usual, sleep_3, illness, data_hour, load, load_usual, bank, bank_usual, `+
-		fmt.Sprint(gridConclusionRuleVersion)+`, now() from (`+s.gridConclusionSQL(first, last, now)+`) c`); err != nil {
+		fmt.Sprint(gridConclusionRuleVersion)+`, now() from (`+s.gridConclusionSQL(first, last, now, awake)+`) c`); err != nil {
 		return fmt.Errorf("grid conclusions %s..%s: %w", first, last, err)
 	}
 	if last != today {
@@ -67,7 +75,12 @@ func (s *DB) rebuildGridConclusions(ctx context.Context, from, to string) error 
 }
 
 // gridConclusionSQL is day_conclusion_v1 over the stored rows of first..last.
-func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
+//
+// A night is partial only while it may still go on: today, before the person is
+// known to be up (awake, see awakeAt), and shorter than their usual night. The
+// phone confirms a night after noon, and that mark alone must not hold back a
+// night that is over. What arrives later replaces the values.
+func (s *DB) gridConclusionSQL(first, last string, now time.Time, awake bool) string {
 	zone := sqlTextLiteral(now.Location().String())
 	today := sqlTextLiteral(now.Format(isoDate))
 	window := "between " + sqlTextLiteral(subtractDays(first, gridConclusionWindowDays)) + " and " + sqlTextLiteral(last)
@@ -81,7 +94,10 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 				and f.starts_on <= r.date::date and (f.expires_on is null or f.expires_on >= r.date::date)
 				and (f.status = 'active' or f.status in ('replaced','expired') and r.date::date < (f.ended_at at time zone ` + zone + `)::date)) as sick,
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'meh' and k.status in ('answered','late_answered')) as meh,
-		coalesce(c.capture_completeness = 'partial', false) as night_partial
+		coalesce(c.capture_completeness = 'partial', false) and r.date = ` + today + fmt.Sprintf(` and not %t`, awake) + `
+			and not coalesce(n.sleep_hours >= (select percentile_cont(0.5) within group (order by u.sleep_hours) from grid_daily_nights u
+				where u.sleep_hours >= 3 and u.date between ` + sqlTextLiteral(subtractDays(now.Format(isoDate), gridConclusionWindowDays)) + ` and ` + sqlTextLiteral(subtractDays(now.Format(isoDate), 1)) + `
+				having count(*) >= 10), false) as night_partial
 		from grid_daily_readiness r
 		left join grid_daily_nights n on n.date = r.date
 		left join grid_daily_illness i on i.date = r.date

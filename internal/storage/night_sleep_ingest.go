@@ -322,8 +322,9 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 		return false, "", nil
 	}
 	// A history receipt never replaces a night whose active version came
-	// from an ordinary receipt, whatever the receipt order (plan O7 A3).
-	if version.RecordID != 0 {
+	// from an ordinary receipt, whatever the receipt order (plan O7 A3), unless
+	// that version is partial: the complete night finishes it and corrects nothing.
+	if version.RecordID != 0 && !(full && prior.capture == health.NightCapturePartial) {
 		historyOverLive, err := historyReceiptOverOrdinary(ctx, tx, id, version.RecordID)
 		if err != nil || historyOverLive {
 			return false, "", err

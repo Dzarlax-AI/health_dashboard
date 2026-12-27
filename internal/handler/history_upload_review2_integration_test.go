@@ -192,3 +192,33 @@ func TestDisplaySnapshotRacingCorrectionIsNotLeftStale(t *testing.T) {
 		t.Fatalf("the racing snapshot was saved without recomputation (%d computations)", calls)
 	}
 }
+
+// A night the phone never confirmed stays partial. The complete night of a later
+// history upload finishes it, and a second one replaces nothing.
+func TestHistoryFinishesAPartialNight(t *testing.T) {
+	ctx, db, pool := historyFixture(t, "history_partial")
+	h := newHistoryHandler(&historyCalls{})
+	wake := "2022-03-01"
+	night := func() (capture string, hours float64) {
+		t.Helper()
+		h.drainSleepBalances(db)
+		if err := pool.QueryRow(ctx, `SELECT capture_completeness, duration_hours FROM completed_night_sleep WHERE wake_date=$1`, wake).Scan(&capture, &hours); err != nil {
+			t.Fatal(err)
+		}
+		return capture, hours
+	}
+	// The coverage of the night is the first one in the package.
+	partial := strings.Replace(minimalHistorySleepPackage([]string{wake}, "live", 5), `"capture_completeness":"complete"`, `"capture_completeness":"partial"`, 1)
+	postHealth(t, h, db, partial, nil)
+	if capture, hours := night(); capture != "partial" || hours != 5 {
+		t.Fatalf("fixture: %s %g", capture, hours)
+	}
+	postHealth(t, h, db, minimalHistorySleepPackage([]string{wake}, "h1", 7), historyHeaders("job-1", 1, 0))
+	if capture, hours := night(); capture != "complete" || hours != 7 {
+		t.Fatalf("history left the night %s %g", capture, hours)
+	}
+	postHealth(t, h, db, partial, nil)
+	if capture, hours := night(); capture != "complete" || hours != 7 {
+		t.Fatalf("a partial night replaced the complete one: %s %g", capture, hours)
+	}
+}

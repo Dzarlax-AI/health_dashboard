@@ -2,6 +2,22 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-27 · A night counts as soon as the person is up (conclusion rule 2)
+
+**Rule.** The phone confirms a night only after noon, and until then it is `partial`. The conclusion of the day left such a night out, so every morning lack of sleep was computed from the three nights before it: after a night of nine hours the card could say that it is time to catch up on sleep. Now `night_partial` in `grid_hourly_conclusions` means that the night may still go on. A partial night counts as soon as one of these holds:
+
+- the person is up (`awakeAt`: the main sleep ended at least half an hour ago and there were steps since it; from noon the end of the sleep is enough);
+- it is already as long as the usual night (median of the 28 days before, at least 10 values): more sleep changes no conclusion about it;
+- its day is over.
+
+Data that arrives later replaces the values, and the conclusion is revised as before (`refined`, `confirmed`). The macros do not change.
+
+**Between uploads.** Half an hour after the sleep only the clock moves. `AdvanceDayConclusion` checks once a minute whether a partial night is over and then rebuilds the conclusions of today, before the texts that wait for the same moment.
+
+**History upload.** A history receipt could not replace a night written by an ordinary receipt, not even one that was still `partial`, so a night the phone had never confirmed stayed partial after the whole history was sent again. A complete history night now finishes a partial one. It still never replaces a complete night.
+
+**Versions and recompute.** `gridConclusionRuleVersion` 1 → 2: the `conclusions` layer is rebuilt once over the history, nothing else. The schema contract and the macros are unchanged, so workers are not redeployed.
+
 ## 2026-12-25 · A late night is a night for the awake window (wake window rule 2)
 
 **Rule.** `WakeTimeForDateContext` and `WakeTimesForDatesContext` looked for the main sleep only with its midpoint within 6 hours of local midnight. A sleep from 03:00 to 09:30 was no night, and both days next to it got the stand-in 07:00 / 22:00. Now the midpoint may be up to local noon (`pickNight`) when the sleep lasts 3 hours or more, the shortest night that makes a claim elsewhere (`dayFactsMinNight`). A shorter morning sleep stands in for no night, and the longest sleep still wins. A day whose next onset comes 24 hours or more after the wake by the clock (also over a clock change) keeps the stand-in window: a night between them was not recorded. `awakeAt` keeps its own window.
@@ -179,7 +195,7 @@ The grid pass now chooses one conclusion of the day and notices that the persona
 
 **Conclusion** (`day_conclusion_v1`). The first matching rule applies: `pause`, `unwell` (a moderate illness signal or a "bad" mark), `enough` (in the evening `recover`, and after a short night or lack of sleep `recover_sleep`), `bed` (evening), `easy`, `low` (from 12:00), `catch_up` and `room` (until evening), `learning` (nothing to compare with yet), then the calm `quiet`/`calm` in the evening and `usual` in the daytime. `room` requires Recovery 8 above usual and does not happen for two days after a strong illness signal, after a workout, after the day has already been loaded, after a "so-so" mark, or while energy is more than 3 below the usual for that hour. After noon, a `room` that has gone away does not come back. The text does not claim that the strength is there but asks about it ("if you feel up to it"), because Recovery does not show that. The thresholds are written in the macro's `params`. "Usual" is the median of 28 days before that date, with at least 10 values required; load and energy are compared with the same hour, an unfinished hour with a fraction of the hour. `enough` holds until the end of the day. `low` has a softer threshold for returning than for entering, so that the conclusion does not flicker. `quiet` may change to `calm` but not back, and is not shown after 21:00. Load and energy are taken separately, each from its own last hour: energy for the unfinished hour does not exist yet.
 
-**Uneven data.** A conclusion is made right away from what is there. A night shorter than 3 hours and an incomplete night count neither as lack of sleep nor as part of usual sleep. A low score of an incomplete night gives no conclusion. While there is no night for today, lack of sleep is computed from the three previous ones. If no movement data has arrived for more than 3 hours, nothing is said about load and energy.
+**Uneven data.** A conclusion is made right away from what is there. A night shorter than 3 hours and an incomplete night count neither as lack of sleep nor as part of usual sleep. (Since conclusion rule 2 a night is incomplete only while it may still go on.) A low score of an incomplete night gives no conclusion. While there is no night for today, lack of sleep is computed from the three previous ones. If no movement data has arrived for more than 3 hours, nothing is said about load and energy.
 
 **Revision of the conclusion** (`day_conclusion_revision_v1`). `moved`: the day went further. `refined`: data for already counted time changed and the conclusion became different. `confirmed`: such data changed the named reason, but the conclusion is the same. `cause` names the reason: `night_arrived`, `night_completed`, `night_changed`, `activity_changed`. If neither the conclusion nor the reason changed, there is no new row.
 
