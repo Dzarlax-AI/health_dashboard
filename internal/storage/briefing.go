@@ -1457,12 +1457,8 @@ func calendarAlignedValues(values map[string]float64, anchor string, window int)
 	return out
 }
 
-// fetchDailyMetric reads a single metric's daily values from metric_points.
-// Used for metrics not stored in daily_scores (e.g. wrist_temperature).
-// supplementWristTemp fills wrist_temperature, which daily_scores does not
-// carry, for alert detection. The dated rows need the values too: the aligned
-// alert window reads Daily whenever dated rows exist and ignores the
-// compacted slice.
+// supplementWristTemp fills the wrist temperature of the nights, which daily_scores
+// does not carry, on the dated rows the morning evidence reads.
 func (s *DB) supplementWristTemp(data *health.RawMetrics, lastDate string) {
 	s.supplementWristTempFrom(data, lastDate, nil)
 }
@@ -1477,7 +1473,18 @@ func (s *DB) supplementWristTempFrom(data *health.RawMetrics, lastDate string, i
 	if in != nil {
 		dated = in.wrist
 	} else {
-		dated = s.fetchDailyMetricByDate("wrist_temperature", lastDate, 30, "AVG")
+		ctx, cancel := queryCtx()
+		defer cancel()
+		nights, err := s.nightTemperatures(ctx, subtractDays(lastDate, 30), lastDate)
+		if err != nil {
+			log.Printf("night wrist temperature %s: %v", lastDate, err)
+			return
+		}
+		for back := 0; back <= 30 && len(dated) < 30; back++ {
+			if v, ok := nights[subtractDays(lastDate, back)]; ok {
+				dated = append(dated, datedDailyValue{subtractDays(lastDate, back), v})
+			}
+		}
 	}
 	byDate := make(map[string]float64, len(dated))
 	data.WristTemp = make([]float64, 0, len(dated))
@@ -1498,66 +1505,6 @@ func (s *DB) supplementWristTempFrom(data *health.RawMetrics, lastDate string, i
 type datedDailyValue struct {
 	date string
 	val  float64
-}
-
-// fetchDailyMetricByDate is fetchDailyMetric with each value's local date,
-// newest first.
-func (s *DB) fetchDailyMetricByDate(metric, lastDate string, days int, agg string) []datedDailyValue {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	rows, err := s.pool.Query(ctx, `
-		SELECT SUBSTRING(date,1,10), `+agg+`(qty)
-		FROM metric_points
-		WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-		GROUP BY SUBSTRING(date,1,10)
-		ORDER BY SUBSTRING(date,1,10) DESC
-		LIMIT $4`,
-		metric, subtractDays(lastDate, days), lastDate, days)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var vals []datedDailyValue
-	for rows.Next() {
-		var v datedDailyValue
-		if err := rows.Scan(&v.date, &v.val); err == nil {
-			vals = append(vals, v)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		log.Printf("fetchDailyMetricByDate %s: %v", metric, err)
-		return nil
-	}
-	return vals
-}
-
-func (s *DB) fetchDailyMetric(metric, lastDate string, days int, agg string) []float64 {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	rows, err := s.pool.Query(ctx, `
-		SELECT `+agg+`(qty)
-		FROM metric_points
-		WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-		GROUP BY SUBSTRING(date,1,10)
-		ORDER BY SUBSTRING(date,1,10) DESC
-		LIMIT $4`,
-		metric, subtractDays(lastDate, days), lastDate, days)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var vals []float64
-	for rows.Next() {
-		var v float64
-		if err := rows.Scan(&v); err == nil {
-			vals = append(vals, v)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		log.Printf("fetchDailyMetric %s: %v", metric, err)
-		return nil
-	}
-	return vals
 }
 
 // dayRow mirrors the daily_scores column set, used for fresh-day override.

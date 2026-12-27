@@ -66,8 +66,8 @@ func TestHistoricalDailyInsightMetricWindowsExcludeFutureDates(t *testing.T) {
 	if cached == nil || len(cached.NightSleep) != 1 || cached.NightSleep[0] != 7 || len(cached.Nap) != 1 || cached.Nap[0] != 1 {
 		t.Fatalf("cache-backed historical raw metrics included future sleep data: %#v", cached)
 	}
-	if got := db.fetchDailyMetric("wrist_temperature", "2026-09-01", 30, "AVG"); len(got) != 1 || got[0] != 0.5 {
-		t.Fatalf("historical wrist temperature = %#v, want only 2026-09-01 value", got)
+	if got, err := db.nightTemperatures(ctx, "2026-08-02", "2026-09-01"); err != nil || len(got) != 1 || got["2026-09-01"] != 0.5 {
+		t.Fatalf("historical wrist temperature = %#v, %v, want only 2026-09-01 value", got, err)
 	}
 
 	raw := db.rawMetricsFromPoints("2026-09-01")

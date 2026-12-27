@@ -12,7 +12,7 @@ import (
 
 // gridInputsRuleVersion identifies how grid_daily_inputs rows are built: the
 // date's raw-point values (freshDayFromRaw), the day totals of
-// night_sleep_total and nap_total, the daily AVG of wrist_temperature and the
+// night_sleep_total and nap_total, the wrist temperature of the night and the
 // hourly active energy and the per-source sleep breakdown of the date
 // (intradayPartialSum, sleepSourcesOnDate), exactly as the
 // briefing read them from the raw tables (stage 6v). Rule 2: the day values are
@@ -159,18 +159,11 @@ func (s *DB) readGridInputsRange(ctx context.Context, from, last string) (*gridI
 			r.night = m
 		}
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT SUBSTRING(date,1,10), AVG(qty)
-		FROM metric_points
-		WHERE metric_name = 'wrist_temperature' AND SUBSTRING(date,1,10) >= $1 AND SUBSTRING(date,1,10) <= $2 AND qty > 0 AND quality = 'ok'
-		GROUP BY SUBSTRING(date,1,10)`, from, last)
-	if err != nil {
+	var err error
+	if r.wrist, err = s.nightTemperatures(ctx, from, last); err != nil {
 		return nil, fmt.Errorf("grid inputs wrist: %w", err)
 	}
-	if r.wrist, err = collectDatedFloats(rows); err != nil {
-		return nil, fmt.Errorf("grid inputs wrist: %w", err)
-	}
-	rows, err = s.pool.Query(ctx, `SELECT DISTINCT SUBSTRING(hour,1,10) FROM hourly_metrics
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT SUBSTRING(hour,1,10) FROM hourly_metrics
 		WHERE SUBSTRING(hour,1,10) >= $1 AND SUBSTRING(hour,1,10) <= $2`, from, last)
 	if err != nil {
 		return nil, fmt.Errorf("grid inputs observed: %w", err)

@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS grid_daily_guidance (
 -- Contract 40: the raw-table inputs of each date's briefing window, written by
 -- the grid pass (grid rule 8, grid_inputs.go): the date's raw-point values
 -- (fresh, NULL when the date has none), the per-source-max daily sums of
--- night_sleep_total and nap_total, the daily AVG of wrist_temperature, the
+-- night_sleep_total and nap_total, the wrist temperature of the night, the
 -- hourly active energy and the per-source sleep breakdown. observed marks a date with an hourly observation, so
 -- the briefing keeps its date without the raw tables. provisional marks today.
 CREATE TABLE IF NOT EXISTS grid_daily_inputs (

@@ -50,6 +50,30 @@ func (s *DB) deviceVitals(ctx context.Context, from, to string, channels ...stri
 	return out, true, rows.Err()
 }
 
+// nightTemperatures is the wrist temperature of each night of from..to, by the device
+// the monitor tile reads; the day value of one device where no pass has built the nights.
+func (s *DB) nightTemperatures(ctx context.Context, from, to string) (map[string]float64, error) {
+	vitals, ok, err := s.deviceVitals(ctx, from, to, nightChannelWrist)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	if ok {
+		for _, v := range vitals[nightChannelWrist] {
+			if v.Picked {
+				out[v.Date] = v.Value
+			}
+		}
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT date, value FROM (`+rawDayValuesSQL(rawDayPoints("substring(date,1,10) BETWEEN $2 AND $3"))+`) v`,
+		WristTemperatureMetric, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return collectDatedFloats(rows)
+}
+
 // oneDevice keeps the nights of the device the latest night is read from, the ones
 // another device led included: a shift between two devices is not a shift of the person.
 func oneDevice(nights []deviceVital) []deviceVital {

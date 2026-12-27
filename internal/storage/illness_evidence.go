@@ -850,24 +850,18 @@ func (s *DB) dailyMetricCurrentValue(ctx context.Context, date, metric, column s
 	return 0, "", false
 }
 
+// metricPointsDailyValue is the day value of one device over the raw points, for a day the
+// cache has not caught up with. Sleep has its own table and no such fallback.
 func (s *DB) metricPointsDailyValue(ctx context.Context, date, metric string) (float64, bool) {
-	agg := "AVG(qty)"
 	if metric == "sleep_total" {
-		agg = "SUM(qty)"
-	}
-
-	var v *float64
-	err := s.pool.QueryRow(ctx, `
-		SELECT `+agg+`
-		  FROM metric_points
-		 WHERE metric_name = $1
-		   AND SUBSTRING(date,1,10) = $2
-		   AND qty > 0
-		   AND quality = 'ok'`, metric, date).Scan(&v)
-	if err != nil || v == nil || !isFiniteFloat(*v) {
 		return 0, false
 	}
-	return *v, true
+	var v float64
+	err := s.pool.QueryRow(ctx, `SELECT value FROM (`+rawDayValuesSQL(rawDayPoints("substring(date,1,10) = $2"))+`) v`, metric, date).Scan(&v)
+	if err != nil || !isFiniteFloat(v) {
+		return 0, false
+	}
+	return v, true
 }
 
 type dailyBaselineRow struct {
