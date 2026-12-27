@@ -284,9 +284,21 @@ func TestDayFactsAsOf(t *testing.T) {
 	}
 
 	in, m, ok, err := db.DayAuthorInput(ctx, at(20), "ru")
-	if err != nil || !ok || in.Main == nil || in.Main.ID != "sleep" || m.Date != factsDay || !in.Decision.Restricted || in.Workouts[0].Name != "Теннис" {
+	if err != nil || !ok || !in.Daytime || in.Main == nil || in.Main.ID != "steps" || m.Date != factsDay || !in.Decision.Restricted || in.Workouts[0].Name != "Теннис" {
 		t.Errorf("author input: %v %v %+v", ok, err, in)
 	}
+	// Noon ends the news of the night, for a late riser three hours after waking.
+	if !read(12).Daytime {
+		t.Error("the night is told at noon")
+	}
+	gridExec(t, db, `insert into grid_sleep_days (date, source, method, total_hours, wake_at, provisional, rule_version, computed_at)
+		values ($1,'Watch','stages',7.5,$2,false,1,now())`, factsDay, at(12))
+	for hour, want := range map[int]bool{11: false, 14: false, 15: true, 18: true} {
+		if got, err := db.nightIsTold(ctx, factsDay, at(hour)); err != nil || got != want {
+			t.Errorf("woke at noon, %d:00: %v %v", hour, got, err)
+		}
+	}
+	gridExec(t, db, `delete from grid_sleep_days`)
 	for _, hour := range []int{3, 9, 23} { // no conclusion yet; still asleep; a kind with its ready phrase
 		if _, _, ok, err := db.DayAuthorInput(ctx, at(hour), "ru"); ok || err != nil {
 			t.Errorf("hour %d: %v %v", hour, ok, err)

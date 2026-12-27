@@ -263,3 +263,66 @@ func TestNumbers(t *testing.T) {
 		t.Error("unit rules")
 	}
 }
+
+// Once the person has been up for hours, the card is about the day, not the night.
+func TestBuildDaytime(t *testing.T) {
+	long := Fact{Metric: "sleep", Value: 9, Usual: 7.5, Importance: 3, Notable: true}
+	short := Fact{Metric: "sleep", Value: 4.5, Usual: 7.5, Importance: 4, Notable: true, Worse: true}
+	load := Fact{Metric: "load", Value: 61, Usual: 62}
+	strong := Fact{Metric: "energy", Value: 77, Usual: 67, Importance: 2.2, Notable: true}
+	weak := Fact{Metric: "energy", Value: 20, Usual: 50, Importance: 3, Notable: true, Worse: true}
+	build := func(kind string, hour int, daytime bool, facts ...Fact) (Input, bool) {
+		return Build(Material{Date: "2026-06-30", Hour: hour, Daytime: daytime, Decision: Decision{Kind: kind}, Facts: facts,
+			Story: Story{Nights: map[int]float64{0: facts[0].Value, 1: 6, 2: 7.5}, Yesterday: "recover_sleep"}}, conclusion.Brief{Kind: kind}, "en", name)
+	}
+	ids := func(in Input) (out []string) {
+		for _, f := range in.Items() {
+			out = append(out, f.ID)
+		}
+		return out
+	}
+	if in, _ := build("usual", 9, false, long, load); in.Main == nil || in.Main.ID != "sleep" || len(in.Story) == 0 {
+		t.Errorf("the morning tells of the night: %+v", in)
+	}
+	in, ok := build("usual", 17, true, long, load, strong)
+	if !ok || !in.Daytime || in.Main.ID != "energy" || slices.Contains(ids(in), "sleep") ||
+		!slices.Equal(in.Story, []string{dayLines["en"].load[0], dayLines["en"].energy[1]}) {
+		t.Errorf("an ordinary day: %v %+v", ok, in)
+	}
+	if _, ok := build("usual", 14, true, long, load); ok {
+		t.Error("a day without news needs no card of its own")
+	}
+	if _, ok := build("usual", 14, true, long, Fact{Metric: "load", Value: 20, Usual: 40, Held: "day_goes_on"}); ok {
+		t.Error("little movement judged before the evening")
+	}
+	if in, ok := build("calm", 19, true, long, Fact{Metric: "load", Value: 20, Usual: 40}); !ok || in.Story[0] != dayLines["en"].load[-1] {
+		t.Errorf("little movement by the evening: %v %+v", ok, in)
+	}
+	if in, _ := build("low", 16, true, short, weak); in.Takeaway != takeaways["en"].shortAndWeak || !slices.Contains(ids(in), "sleep") {
+		t.Errorf("a short night explains little energy: %+v", in)
+	}
+	if in, _ := build("bed", 19, true, short, load); in.Main == nil || in.Main.ID != "sleep" || len(in.Story) != 0 {
+		t.Errorf("a short night explains the advice: %+v", in)
+	}
+	if in, _ := build("easy", 14, true, long, Fact{Metric: "recovery", Value: 40, Usual: 70, Worse: true, Notable: true, Importance: 3}); len(in.Story) != 0 || !slices.Equal(ids(in), []string{"recovery"}) {
+		t.Errorf("a long night explains no easy day: %+v", in)
+	}
+	weekSleep, before := 6.0, 7.5
+	short.Week, short.WeekBefore, short.WeekImportance = &weekSleep, &before, 2
+	for day := 28; day <= 30; day++ { // the subjects take turns by the date
+		in, _ := Build(Material{Date: fmt.Sprintf("2026-06-%d", day), Hour: 16, Daytime: true, Decision: Decision{Kind: "usual"}, Facts: []Fact{short, weak, load}},
+			conclusion.Brief{Kind: "usual"}, "en", name)
+		if !slices.Equal(in.Story, []string{dayLines["en"].load[0], dayLines["en"].energy[-1]}) {
+			t.Errorf("day %d tells of the nights: %v", day, in.Story)
+		}
+	}
+	if in, ok := Build(Material{Date: "2026-06-30", Hour: 16, Daytime: true, Decision: Decision{Kind: "usual"}, Facts: []Fact{long, load},
+		Workouts: []Workout{{Name: "Tennis", Minutes: 60}}}, conclusion.Brief{Kind: "usual"}, "en", name); !ok || len(in.Workouts) != 1 {
+		t.Errorf("a workout is news of the day: %v %+v", ok, in)
+	}
+	for lang, w := range dayLines {
+		if len(w.load) != 3 || len(w.energy) != 3 {
+			t.Errorf("%s: lines of the day are missing", lang)
+		}
+	}
+}

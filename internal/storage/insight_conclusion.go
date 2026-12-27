@@ -176,6 +176,9 @@ func canShowDayConclusion(view *insight.View) bool {
 	return view != nil && view.Verdict != nil && view.Verdict.State != "night"
 }
 
+// nightNoteFor is how long the card says that the record of the night changed it.
+const nightNoteFor = 2 * time.Hour
+
 // applyDayConclusion makes the conclusion of the day the verdict of every reader
 // of this view: one title, one text that ends with the advice, no second one.
 // The night before waking keeps its own card. Without a conclusion the view stays.
@@ -187,10 +190,13 @@ func (s *DB) applyDayConclusion(ctx context.Context, view *insight.View, date, l
 	if c == nil {
 		return
 	}
+	note := conclusion.UpdateNote(c.Change, c.Cause, c.PublishedAt.In(local.Location()).Format("15:04"), lang)
+	if strings.HasPrefix(c.Cause, "night_") && local.Sub(c.PublishedAt) >= nightNoteFor {
+		note = ""
+	}
 	insight.ApplyConclusion(view, insight.Conclusion{
 		Kind: c.Kind, Phrase: phrase, Provisional: c.Provisional, PublishedAt: c.PublishedAt, Cause: c.Cause,
-		Note:         conclusion.UpdateNote(c.Change, c.Cause, c.PublishedAt.In(local.Location()).Format("15:04"), lang),
-		WordingState: state,
+		Note: note, WordingState: state, Daytime: local.Hour() >= nightToldHour,
 	}, lang)
 }
 

@@ -380,6 +380,7 @@ models:
                 says: [recovery_high, night_long]
                 brief: {en: "today suits a workout, if the strength is there", ru: "сегодня можно потренироваться, если чувствуешь силы", sr: "danas može trening, ako osećaš snagu"}
                 meaning: {en: "the night went well, and how you feel will tell whether the strength is there", ru: "ночь прошла хорошо, а хватает ли сил, подскажет самочувствие", sr: "noć je dobro prošla, a ima li snage, reći će tvoj osećaj"}
+                day_meaning: {en: "the day still has room for it, and how you feel will tell whether the strength is there", ru: "день пока не нагружен, а хватает ли сил, подскажет самочувствие", sr: "dan još nije opterećen, a ima li snage, reći će tvoj osećaj"}
                 action: {en: "if you feel strong, today is a good day for a workout", ru: "если чувствуешь силы, сегодня хороший день для тренировки", sr: "ako osećaš snagu, danas je dobar dan za trening"}
                 variants:
                   - title: {en: "Today suits a workout", ru: "Сегодня можно потренироваться", sr: "Danas može trening"}

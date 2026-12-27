@@ -206,3 +206,20 @@ func TestBriefCarriesWordsOnly(t *testing.T) {
 		t.Fatalf("yesterday's check-in is not today's: %v", b.Known)
 	}
 }
+
+// A good night invites to train in the morning; later the day itself does.
+func TestGoodNightIsMorningNews(t *testing.T) {
+	f := Facts{Date: "2026-06-30", Kind: "room", Part: "morning", Reasons: []string{"recovery_high", "night_long"}}
+	morning, _ := BriefFor(f, "en", "")
+	f.Part = "day"
+	day, _ := BriefFor(f, "en", "")
+	if len(morning.Reasons) != 2 || len(day.Reasons) != 0 || strings.Contains(day.Meaning, "night") || day.Meaning == morning.Meaning {
+		t.Errorf("morning %+v, day %+v", morning, day)
+	}
+	if p, _ := Ready(f, "ru"); strings.Contains(strings.ToLower(p.Text), "ноч") {
+		t.Errorf("ready phrase of the day: %q", p.Text)
+	}
+	if b, _ := BriefFor(Facts{Kind: "bed", Part: "evening", Reasons: []string{"night_short"}}, "en", ""); len(b.Reasons) != 1 {
+		t.Errorf("a short night explains an early bed: %+v", b)
+	}
+}

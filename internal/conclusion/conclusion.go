@@ -14,6 +14,10 @@ import (
 
 const maxReasons = 2
 
+// goodNight are the reasons that are news of the morning alone. A short night or a
+// low recovery still explains the advice of the evening.
+var goodNight = []string{"recovery_high", "night_long"}
+
 // Facts is one published conclusion (grid_day_conclusions).
 type Facts struct {
 	Date         string
@@ -145,14 +149,18 @@ func BriefFor(f Facts, lang, previous string) (Brief, bool) {
 	if f.Part == "evening" && !k.EveningAction.IsZero() {
 		action = k.EveningAction
 	}
+	meaning := k.Meaning
+	if f.Part != "morning" && !k.DayMeaning.IsZero() {
+		meaning = k.DayMeaning
+	}
 	repeat, nth := repeatText(k, f, lang)
 	title, advice := restricted(f, lang)
 	if advice != "" {
 		// A former invitation or favourite sport may conflict with today's limits.
 		return Brief{Restricted: true, Kind: f.Kind, Conclusion: title, Reasons: reasons(k, f, lang),
-			Meaning: k.Meaning.For(lang), Action: advice, Time: f.Part, Repeat: repeat, RepeatWord: nth}, true
+			Meaning: meaning.For(lang), Action: advice, Time: f.Part, Repeat: repeat, RepeatWord: nth}, true
 	}
-	return Brief{Repeat: repeat, RepeatWord: nth, Kind: f.Kind, Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: k.Meaning.For(lang), Action: action.For(lang),
+	return Brief{Repeat: repeat, RepeatWord: nth, Kind: f.Kind, Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: meaning.For(lang), Action: action.For(lang),
 		Time: f.Part, Short: k.Short, Known: known(f, k.Short, lang), Previous: previous}, true
 }
 
@@ -173,6 +181,9 @@ func UpdateNote(change, cause, localTime, lang string) string {
 func reasons(k dbtmetrics.ConclusionKind, f Facts, lang string) []string {
 	var out []string
 	for _, key := range k.Says {
+		if f.Part != "morning" && slices.Contains(goodNight, key) {
+			continue
+		}
 		if text, ok := dbtmetrics.Presentation().Conclusions.Reasons[key]; ok && slices.Contains(f.Reasons, key) && len(out) < maxReasons {
 			out = append(out, text.For(lang))
 		}
@@ -186,7 +197,7 @@ func reasons(k dbtmetrics.ConclusionKind, f Facts, lang string) []string {
 func repeatText(k dbtmetrics.ConclusionKind, f Facts, lang string) (string, string) {
 	stated := 0
 	for _, key := range k.Says {
-		if !slices.Contains(f.Reasons, key) {
+		if !slices.Contains(f.Reasons, key) || f.Part != "morning" && slices.Contains(goodNight, key) {
 			continue
 		}
 		if stated++; stated > maxReasons {

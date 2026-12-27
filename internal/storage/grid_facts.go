@@ -87,6 +87,9 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if err != nil {
 		return m, fmt.Errorf("day facts: waking: %w", err)
 	}
+	if m.Daytime, err = s.nightIsTold(ctx, date, at); err != nil {
+		return m, fmt.Errorf("day facts: waking: %w", err)
+	}
 	if m.Facts, err = s.rankedFacts(ctx, date, hour, m.NightPartial); err != nil {
 		return m, fmt.Errorf("day facts: ranking: %w", err)
 	}
@@ -144,6 +147,26 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 		return m, fmt.Errorf("day facts: story: %w", err)
 	}
 	return m, nil
+}
+
+// A card speaks of the last night until noon, a late riser's for the first hours
+// after waking, and never in the evening.
+const (
+	nightToldHour    = 12
+	nightToldEvening = 18
+	nightToldAfter   = 3 * time.Hour
+)
+
+func (s *DB) nightIsTold(ctx context.Context, date string, at time.Time) (bool, error) {
+	if at.Hour() < nightToldHour || at.Hour() >= nightToldEvening {
+		return at.Hour() >= nightToldEvening, nil
+	}
+	var woke *time.Time
+	err := s.pool.QueryRow(ctx, `select wake_at from grid_sleep_days where date = $1`, date).Scan(&woke)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
+	}
+	return woke == nil || !at.Before(woke.Add(nightToldAfter)), nil
 }
 
 // stressBefore reads the daytime stress of the finished hours, nil unless the newest
