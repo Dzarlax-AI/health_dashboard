@@ -134,7 +134,7 @@ func (s *DB) latestEnergyValue(ctx context.Context, today string) (*health.Dated
 		SELECT date, bank
 		FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
 		WHERE date <= $1 AND NOT ('missing_sleep_input'=ANY(flags)) AND NOT ($2=ANY(flags))
-		ORDER BY date DESC,ts_bucket DESC
+		ORDER BY date DESC, formula_version DESC, ts_bucket DESC
 		LIMIT 1`, today, energySnapshotStaleFlag).Scan(&date, &bank)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -142,7 +142,11 @@ func (s *DB) latestEnergyValue(ctx context.Context, today string) (*health.Dated
 	if err != nil {
 		return nil, err
 	}
-	return &health.DatedValue{Value: float64(clampPercent(bank)), Date: date}, nil
+	snap := LatestEnergySnapshot{Bank: bank}
+	if err := s.settleEnergy(ctx, date, &snap); err != nil {
+		return nil, err
+	}
+	return &health.DatedValue{Value: float64(clampPercent(snap.Bank)), Date: date}, nil
 }
 
 func clampPercent(v int) int {

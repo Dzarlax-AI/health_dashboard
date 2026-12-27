@@ -143,6 +143,10 @@ func seedBaselineParityFixture(t *testing.T, db *DB, loc *time.Location, from, t
 	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, scoreDates); err != nil {
 		t.Fatalf("seed daily_scores: %v", err)
 	}
+	// The awake windows of the writers come from the stored nights.
+	if err := db.refreshDeviceNights(ctx, from, addDaysText(to, 1)); err != nil {
+		t.Fatalf("build nights: %v", err)
+	}
 }
 
 func baselineSnapshot(t testing.TB, db *DB) []string {

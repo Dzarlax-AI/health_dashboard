@@ -310,7 +310,8 @@ func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string,
 	}
 	switch phase {
 	case "baseline":
-		if err := s.refreshDeviceNights(ctx, from, to); err != nil {
+		// One night further: the awake hours of the last date end with the next night.
+		if err := s.refreshDeviceNights(ctx, from, addDaysText(to, 1)); err != nil {
 			return err
 		}
 		if maintenancePerDateWriters {

@@ -3,6 +3,7 @@ package storage
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"health-receiver/internal/health"
 )
@@ -172,5 +173,50 @@ func TestEnergyAdviceWithoutBank(t *testing.T) {
 		if b.TodayGuidance == nil || b.TodayGuidance.Action != tc.want || b.TodayGuidance.Reason != ls["energy_reason_readiness_only"] {
 			t.Fatalf("readiness-only guidance: %+v", b.TodayGuidance)
 		}
+	}
+}
+
+// A finished day has one energy value: the one of the grid. Rows of an earlier formula or
+// of another time zone never stand for it, and the recalculated day drops the latter.
+func TestFinishedDayEnergyComesFromTheGrid(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	const day = "2026-12-05"
+	ins := func(ts string, bank, formula int, flags string) {
+		gridExec(t, db, `INSERT INTO energy_snapshots (ts_bucket, date, bank, drain_delta, restore_delta, formula_version, flags, components)
+			VALUES ($1::timestamptz, $2, $3, 30, 20, $4, $5::text[], '{"active_kcal": 500}')`, ts, day, bank, formula, flags)
+	}
+	ins("2026-12-05 22:55+00", 41, 6, "{backfilled}")
+	ins("2026-12-05 23:55+00", 83, 4, "{backfilled}")
+	check := func(want int, components bool) {
+		t.Helper()
+		snap, err := db.GetLatestEnergySnapshotForDate(ctx, day)
+		if err != nil || snap == nil || snap.Bank != want || (snap.Components != nil) != components {
+			t.Fatalf("of the date: %+v %v, want %d", snap, err, want)
+		}
+		date, held, err := db.energyHeldSnapshot(ctx, "2026-12-07")
+		if err != nil || date != day || held.Bank != want {
+			t.Fatalf("held: %s %+v %v, want %d", date, held, err, want)
+		}
+		latest, err := db.latestEnergyValue(ctx, "2026-12-07")
+		if err != nil || latest == nil || latest.Date != day || latest.Value != float64(want) {
+			t.Fatalf("latest: %+v %v, want %d", latest, err, want)
+		}
+	}
+	check(41, true)
+	gridExec(t, db, `insert into grid_daily_composites (date, energy_eod, energy_version, computed_at) values ($1, 47, 6, now())`, day)
+	check(47, false)
+
+	loc, err := time.LoadLocation("Europe/Belgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.writeHistoricalEnergyResult(ctx, day, loc, BankResult{Bank: 47, State: "fresh", FormulaVersion: 6}); err != nil {
+		t.Fatal(err)
+	}
+	var rows, bank int
+	if err := db.pool.QueryRow(ctx, `select count(*), max(bank) from energy_snapshots where date=$1`, day).Scan(&rows, &bank); err != nil || rows != 1 || bank != 47 {
+		t.Fatalf("%d rows, bank %d, %v", rows, bank, err)
 	}
 }

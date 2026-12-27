@@ -694,6 +694,13 @@ func (s *DB) buildBaselineHROvernightAll(force bool) {
 	if len(dates) == 0 {
 		return
 	}
+	// The first build of a profile has no nights yet, and the windows below read them.
+	var known bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM grid_sleep_days)`).Scan(&known); err == nil && !known {
+		if err := s.refreshDeviceNights(ctx, dates[0], dates[len(dates)-1]); err != nil {
+			log.Printf("baseline_hr_overnight nights: %v", err)
+		}
+	}
 	loc := s.reportTZLocation()
 	for _, d := range dates {
 		s.upsertBaselineHROvernightForDate(d, loc)

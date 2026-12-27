@@ -44,6 +44,11 @@ func historicalEnergyBucket(date string, loc *time.Location) (time.Time, error) 
 }
 
 func (s *DB) writeHistoricalEnergyBucket(ctx context.Context, date string, ts time.Time, res BankResult) error {
+	// A date has one end-of-day row. One written under another time zone sits in another
+	// bucket and would pass for the last value of the day.
+	if _, err := s.execBriefingWrite(ctx, `DELETE FROM energy_snapshots WHERE date=$1 AND ts_bucket<>$2 AND 'backfilled'=ANY(flags)`, date, ts); err != nil {
+		return err
+	}
 	if res.State == "stale" {
 		_, err := s.execBriefingWrite(ctx, `DELETE FROM energy_snapshots WHERE ts_bucket=$1 AND 'backfilled'=ANY(flags)`, ts)
 		return err
