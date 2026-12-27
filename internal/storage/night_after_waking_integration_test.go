@@ -25,8 +25,8 @@ func partialNight(t *testing.T, db *DB, today string, hours float64, over time.T
 			values ($1,70,'ok','high','','{}',8,1,false,now())`, date)
 		gridExec(t, db, `insert into completed_night_sleep (wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,duration_assessment,
 			finalization_state,claim_eligibility,observed_at,algorithm_version) values ($1,$2,'Watch','e','h',$3,'plausible','provisional','ineligible',now(),'v')`, date, sleep, capture)
-		gridExec(t, db, `insert into grid_sleep_days (date,source,method,night_hours,nap_hours,total_hours,provisional,over_at,rule_version,computed_at)
-			values ($1::text,'Watch','stages',$2,0,$2,false,case when $3::int > 0 then ($1::text::date + interval '9 hours') at time zone 'UTC' else $4::timestamptz end,$5,now())`,
+		gridExec(t, db, `insert into grid_sleep_days (date,source,method,usual_hours,night_hours,nap_hours,total_hours,provisional,over_at,rule_version,computed_at)
+			values ($1::text,'Watch','stages',7.5,$2,0,$2,false,case when $3::int > 0 then ($1::text::date + interval '9 hours') at time zone 'UTC' else $4::timestamptz end,$5,now())`,
 			date, sleep, back, over, sleepDaysRuleVersion)
 	}
 }
