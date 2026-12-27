@@ -54,6 +54,8 @@ type Input struct {
 
 	// Kind is the conclusion of the day, for the local checks only.
 	Kind string `json:"-"`
+	// Daytime: the last night may be told only if the input itself speaks of nights.
+	Daytime bool `json:"-"`
 }
 
 // Item is one fact. ID is the metric.
@@ -119,11 +121,11 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 	if !ok {
 		return Input{}, false
 	}
-	m = withoutSportSteps(m)
+	m = withoutToldNight(withoutSportSteps(m))
 	restriction := b.Restricted || len(m.Decision.Restrictions) > 0
 	in := Input{
 		Time: fmt.Sprintf("%02d:%02d", m.Hour, m.Minute), Part: m.Decision.Part, DayFinished: m.Hour >= finishedHour,
-		Kind: b.Kind,
+		Kind: b.Kind, Daytime: m.Daytime,
 		Decision: DecisionItem{Conclusion: b.Conclusion, Reasons: b.Reasons, Action: b.Action, Restricted: b.Restricted,
 			TrainingAllowed: b.Kind == "room" && !restriction, ActiveRestriction: restriction},
 	}
@@ -144,7 +146,14 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 			}
 		}
 	}
-	in.Story = storyTexts(l.story(m, lang, workoutName), maxStory)
+	lines := l.story(m, lang, workoutName)
+	if m.Daytime {
+		lines = withoutNightLines(lines)
+	}
+	in.Story = storyTexts(lines, maxStory)
+	if len(in.Story) == 0 && m.Daytime && aboutSleep[b.Kind] {
+		in.Story = l.ordinaryDay(m, lang)
+	}
 	if len(in.Story) == 0 && (b.Kind == "calm" || b.Kind == "usual" || b.Kind == "quiet") {
 		// An ordinary day still gets a text of its own when anything can be told.
 		in.Story = l.quietStory(m, lang)
@@ -156,6 +165,9 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 		in.Other = slices.DeleteFunc(in.Other, func(f Item) bool {
 			return !f.Notable && (f.ID == "night_hrv" || f.ID == "recovery")
 		})
+	}
+	if m.Daytime && in.Main == nil && len(in.Story) == 0 && len(b.Reasons) == 0 && len(m.Workouts) == 0 {
+		return Input{}, false // only the night had news, and it is told
 	}
 	in.Takeaway = l.takeaway(m, in.Story, lang)
 	for _, w := range m.Workouts {

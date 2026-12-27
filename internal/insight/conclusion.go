@@ -16,6 +16,8 @@ type Conclusion struct {
 	Cause        string
 	Note         string
 	WordingState string
+	// Daytime: the caption of the morning assessment no longer belongs to the card.
+	Daytime bool
 }
 
 // ApplyConclusion replaces the verdict's words with the conclusion. The text
@@ -32,6 +34,9 @@ func ApplyConclusion(view *View, c Conclusion, lang string) {
 	v.Title, v.Reason = c.Phrase.Emoji+" "+c.Phrase.Title, c.Phrase.Text
 	v.Action, v.Routine, v.ReasonFindingKey = nil, false, ""
 	view.Evening = nil
+	if c.Daytime {
+		v.AssessedLabel = ""
+	}
 	if c.Provisional || v.State != "ready" {
 		v.State = "preliminary"
 		v.Badge, _ = dbtmetrics.Presentation().InsightText("verdict.preliminary_badge", lang)

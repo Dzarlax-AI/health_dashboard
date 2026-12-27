@@ -32,6 +32,23 @@ The morning bundle adds `ENERGY` to its single structured call. The server owns
 identity. Incomplete capture can use a server-selected limitation; complete recorded sleep receives an actual analysis before calendar finalization. The archive
 distinguishes model prose, server-selected text and deterministic output.
 
+## The card follows the day
+
+The card of the day is written again when its meaning or the part of the day changes.
+The last night is its subject in the morning only: until noon, for a late riser three
+hours after waking, never from 18:00 (`nightIsTold`). Later the card tells of the day:
+workouts, movement, energy, stress.
+
+- The night stays only where it explains a sleep-related advice (`easy`, `bed`,
+  `catch_up`, `recover_sleep`) or little energy, and it never leads the card.
+- Links with past nights, the reasons of a good night and conclusions about the night go.
+- A day without news keeps the ready phrase; no text is written for it.
+- "Refined at …: the rest of the night arrived" is shown for two hours. The caption of
+  the morning assessment is shown until noon.
+- The local check refuses a daytime text about the night when its input has none.
+
+The notes of the Sleep, Recovery and Energy sections do not change.
+
 ## Morning sleep and timing
 
 `MorningSleepReadiness` is separate from canonical complete/final sleep. A

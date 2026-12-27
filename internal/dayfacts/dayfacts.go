@@ -7,6 +7,9 @@ type Material struct {
 	Date         string
 	Hour, Minute int
 	NightPartial bool
+	// Daytime: the person has been up for hours, so the last night is no news any
+	// more. It is told only where it explains the advice or little energy.
+	Daytime bool
 	// Facts are ordered, the most important first.
 	Facts    []Fact
 	Workouts []Workout

@@ -374,7 +374,7 @@ func cleanDayCard(in dayfacts.Input, card DayCard, lang string) DayCard {
 // DayProblem names the first rule the card breaks, or "" for a good one: first
 // what it says, then how it says it.
 func DayProblem(in dayfacts.Input, card DayCard, lang string) string {
-	return cmp.Or(factProblem(in, card, lang), voiceProblem(card, lang), adviceProblem(in, card, lang))
+	return cmp.Or(factProblem(in, card, lang), nightProblem(in, card, lang), voiceProblem(card, lang), adviceProblem(in, card, lang))
 }
 
 // factProblem checks the card against its input and the decision.
@@ -425,6 +425,33 @@ func factProblem(in dayfacts.Input, card DayCard, lang string) string {
 		}
 	}
 	return ""
+}
+
+// dayNight finds words about the last night. The advice to go to bed is not one.
+var dayNight = dayWords(
+	[]string{`ночь|ночи|ночью|ночей|ночам|ночами|ночах|ночн*|сон|сна|сну|сном|сне|спалось|выспа*|недосып*|утро|утра`},
+	[]string{`night|nights|overnight|sleep|slept|asleep`},
+	[]string{`noć|noći|noću|noćas|noćn*|san|sna|snu|snom|spava*|naspava*|jutro`},
+)
+
+// nightProblem keeps last night out of a daytime card, unless the server itself
+// tells of nights there: they explain the advice or little energy.
+func nightProblem(in dayfacts.Input, card DayCard, lang string) string {
+	if !in.Daytime {
+		return ""
+	}
+	night := dayNight[lang]
+	told := append(slices.Clone(in.Story), in.Decision.Reasons...)
+	told = append(told, in.Takeaway, in.Decision.Conclusion)
+	for _, f := range in.Items() {
+		if f.ID != "steps" && f.ID != "load" && f.ID != "energy" {
+			return ""
+		}
+	}
+	if slices.ContainsFunc(told, night.MatchString) || !night.MatchString(card.Title+". "+card.Text) {
+		return ""
+	}
+	return "the last night is old news by now: tell of the day itself"
 }
 
 // repeatsTitle finds the title as whole words in the text.

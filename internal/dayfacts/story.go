@@ -184,11 +184,16 @@ func stressStory(st Stress, lang string) string {
 // a shift of the week or how the last night compares with the nights before it. A
 // shift lasts for days, so the subjects take turns by the date. Walking and energy
 // move by the hour, so they are told only of a finished day that has no other line:
-// the subject of a card must not change as the day goes on.
+// the subject of a card must not change with every sync. In the daytime the night is
+// told already, so the day itself is the subject.
 func (l *languageWords) quietStory(m Material, lang string) []string {
 	day, err := time.Parse("2006-01-02", m.Date)
 	if err != nil {
 		return nil
+	}
+	var today []string
+	if m.Daytime {
+		today = l.ordinaryDay(m, lang)
 	}
 	week := func(metric string) []string {
 		i := slices.IndexFunc(m.Facts, func(f Fact) bool { return f.Metric == metric })
@@ -220,6 +225,12 @@ func (l *languageWords) quietStory(m Material, lang string) []string {
 		if line := subjects[(day.YearDay()+i)%len(subjects)]; len(line) > 0 {
 			return line
 		}
+	}
+	if m.Daytime {
+		if m.Hour >= eveningHour {
+			today = append(today, week("steps")...)
+		}
+		return today
 	}
 	if m.Hour >= finishedHour {
 		if line := week("steps"); line != nil {

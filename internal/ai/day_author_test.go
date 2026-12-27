@@ -558,3 +558,25 @@ func TestDayVoice(t *testing.T) {
 		}
 	}
 }
+
+// In the daytime the last night is told only when the input speaks of nights.
+func TestDayProblemOldNight(t *testing.T) {
+	for lang, c := range map[string][2]string{
+		"ru": {"Ночь вышла заметно длиннее предыдущей.", "Сил сегодня хватает, а движения столько же, сколько всегда."},
+		"en": {"Last night was clearly longer than the one before.", "There is plenty of energy and as much movement as ever."},
+		"sr": {"Noć je bila primetno duža od prethodne.", "Snage danas ima dovoljno, a kretanja je koliko i uvek."},
+	} {
+		in := dayfacts.Input{Daytime: true, Other: []dayfacts.Item{{ID: "energy"}}}
+		if nightProblem(in, DayCard{Text: c[0]}, lang) == "" || nightProblem(in, DayCard{Text: c[1]}, lang) != "" {
+			t.Errorf("%s: an old night is not told apart", lang)
+		}
+		in.Daytime = false
+		if p := nightProblem(in, DayCard{Text: c[0]}, lang); p != "" {
+			t.Errorf("%s in the morning: %s", lang, p)
+		}
+		in.Daytime, in.Other = true, []dayfacts.Item{{ID: "sleep"}}
+		if p := nightProblem(in, DayCard{Text: c[0]}, lang); p != "" {
+			t.Errorf("%s, a night that explains the advice: %s", lang, p)
+		}
+	}
+}

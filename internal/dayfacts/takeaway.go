@@ -63,9 +63,9 @@ func (l *languageWords) takeaway(m Material, story []string, lang string) string
 		return side[metric] > 0 && (f.Notable || m.Hour >= eveningHour && f.Importance > 0 && f.Value >= 1.25*f.Usual)
 	}
 	switch {
-	case long && side["night_hr"] < 0 && !poor:
+	case !m.Daytime && long && side["night_hr"] < 0 && !poor:
 		return w.rested
-	case short && side["night_hr"] > 0 && !good:
+	case !m.Daytime && short && side["night_hr"] > 0 && !good:
 		return w.unrested
 	case short && weak:
 		return w.shortAndWeak

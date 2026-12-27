@@ -350,6 +350,7 @@ type ConclusionKind struct {
 	Says          []string            `yaml:"says"`
 	Brief         Localized           `yaml:"brief"`
 	Meaning       Localized           `yaml:"meaning"`
+	DayMeaning    Localized           `yaml:"day_meaning"` // after the morning
 	Action        Localized           `yaml:"action"`
 	EveningAction Localized           `yaml:"evening_action"`
 	Short         bool                `yaml:"short"`
