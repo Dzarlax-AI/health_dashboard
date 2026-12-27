@@ -19,11 +19,15 @@ import (
 // temperature (channel wrist); the day insight reads its vitals here (device_vitals.go).
 // Version 5 keeps the moments asleep of a sleep row (asleep), from which grid_sleep_days
 // tells the night from the naps.
-const deviceNightsRuleVersion = 5
+// Version 6 counts a night the episodes give no window for (a pause of one to three hours,
+// no episodes, no night sent) from the device's own stages (stage_night_v1).
+const deviceNightsRuleVersion = 6
 
 // sleepDaysRuleVersion identifies grid_sleep_days (sleep_day_v1). Version 2 writes 0
 // for a stage a night did not have when its device records that stage.
-const sleepDaysRuleVersion = 2
+// Version 3 has a row for every date with sleep, the times of falling asleep and waking
+// (sleep_at, wake_at) and the time the night is over (night_state_v1).
+const sleepDaysRuleVersion = 3
 
 // leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
 const leadDeviceRuleVersion = 1
@@ -184,9 +188,6 @@ func (s *DB) refreshDeviceNights(ctx context.Context, from, to string) error {
 	// A night begins on the evening before: what the day before from took for a nap
 	// until this night arrived is part of it now.
 	before := subtractDays(from, 1)
-	if _, err := s.pool.Exec(ctx, `DELETE FROM grid_sleep_days WHERE date = $1`, before); err != nil {
-		return fmt.Errorf("clear sleep day: %w", err)
-	}
 	return s.rebuildSleepDays(ctx, before, before)
 }
 
@@ -240,7 +241,33 @@ func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) 
 	if _, err := s.pool.Exec(ctx, deviceSentSleepSQL, from, last, today, deviceNightsRuleVersion); err != nil {
 		return fmt.Errorf("device sleep totals: %w", err)
 	}
+	if err := s.fillStageNights(ctx, from, last); err != nil {
+		return err
+	}
 	return s.rebuildDeviceNormsAndLead(ctx, from, last)
+}
+
+// fillStageNights gives the sleep rows of from..last without a night the one their
+// stages tell. An implausibly short or long night keeps the reason that says so, and is
+// asked again: an afternoon nap must not stand for the night slept after it.
+func (s *DB) fillStageNights(ctx context.Context, from, last string) error {
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return fmt.Errorf("stage nights: %w", err)
+	}
+	lit := sqlTextLiteral
+	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
+		end := min(addDaysText(start, deviceNightSpanDates-1), last)
+		rows := "(select date, source from grid_device_nights where channel = 'sleep' and (value is null or reason = 'sleep_outlier') and date between " + lit(start) + " and " + lit(end) + ")"
+		if _, err := s.pool.Exec(ctx, `UPDATE grid_device_nights d SET value = q.hours, asleep = q.asleep, quality = q.quality, window_source = d.source,
+			reason = CASE WHEN q.assessment <> 'plausible' THEN 'sleep_' || q.assessment END
+			FROM (SELECT n.*, `+dbtmetrics.CompletedNightDurationAssessmentSQL("n.hours")+` AS assessment
+			        FROM (`+dbtmetrics.StageNightSQL(rows, "metric_points", lit(start), lit(end), lit(loc.String()))+`) n) q
+			WHERE d.channel = 'sleep' AND d.date = q.date AND d.source = q.source`); err != nil {
+			return fmt.Errorf("stage nights %s..%s: %w", start, end, err)
+		}
+	}
+	return nil
 }
 
 // usableDeviceNightsSQL is the rows of grid_device_nights of first..last that

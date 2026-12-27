@@ -35,7 +35,7 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	// The phone's own total and a ring's nap of that day are not the watch's.
 	stages(napped, "Apple Watch", `('sleep_total',0,'00:00:00',3.0)`)
 	stages(napped, "RingConn", `('sleep_unspecified',0,'17:00:00',2.0)`)
-	// Without stages there is no row and the sent total stays.
+	// Without stages the row says what was sent, and the times stay unknown.
 	bare := gridDay(today, 6)
 	night(bare)
 	stages(bare, "Apple Watch", `('sleep_total',0,'00:00:00',6.5)`)
@@ -47,8 +47,8 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := days[bare]; ok {
-		t.Fatalf("a night without stages has a row: %+v", days[bare])
+	if d := days[bare]; d.Method != "sent" || d.Total != 6.5 || d.WakeAt != nil || d.SleepAt != nil {
+		t.Fatalf("a night without stages: %+v", d)
 	}
 	ptrOf := func(v float64) *float64 { return &v }
 	near := func(v *float64, want float64) bool { return v != nil && math.Abs(*v-want) < 0.001 }
@@ -60,22 +60,22 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	}
 	var off int
 	if err := db.pool.QueryRow(ctx, `select count(*) from grid_sleep_days g join grid_device_nights n on n.date=g.date and n.source=g.source and n.channel='sleep'
-		where g.night_hours <> n.value or abs(coalesce(deep_hours,0)+coalesce(rem_hours,0)+coalesce(core_hours,0)+coalesce(unspecified_hours,0)-total_hours) > 0.002`).Scan(&off); err != nil {
+		where g.method='stages' and g.night_hours <> n.value or g.method='stages' and abs(coalesce(deep_hours,0)+coalesce(rem_hours,0)+coalesce(core_hours,0)+coalesce(unspecified_hours,0)-total_hours) > 0.002`).Scan(&off); err != nil {
 		t.Fatal(err)
 	}
 	if off != 0 {
 		t.Fatalf("%d of %d days disagree with their night", off, len(days))
 	}
 
-	// A night broken by an hour and a half has no value of its own; its evening half is
-	// part of the next day, never a nap of the day it began on.
+	// A night broken by an hour and a half is one night; its evening half is part of the
+	// next day, never a nap of the day it began on.
 	broken, eve := gridDay(today, 2), gridDay(today, 3)
 	night(broken)
 	stages(broken, "Apple Watch", `('sleep_core',-1,'21:00:01',1.5),('sleep_core',0,'00:00:01',6.0)`)
 	if err := db.refreshRecentDeviceNights(ctx, broken); err != nil {
 		t.Fatal(err)
 	}
-	if days, err = db.sleepDays(ctx, eve, broken); err != nil || days[eve].Nap != 0 {
+	if days, err = db.sleepDays(ctx, eve, broken); err != nil || days[eve].Nap != 0 || days[broken].Night != 7.5 || days[broken].Method != "stages" {
 		t.Fatalf("evening half of a broken night: %+v %v", days, err)
 	}
 	// Falling asleep before midnight looks like a nap until the night arrives; then the

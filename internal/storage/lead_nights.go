@@ -31,7 +31,7 @@ func leadNightsSQL(from, to string) string {
 		       n.finalization_state, n.coverage_generation, n.covered_interval_start, n.covered_interval_end,
 		       n.observed_at, n.finalized_at, n.algorithm_version, n.diagnostics
 		  from completed_night_sleep n
-		  join grid_sleep_days g on g.date = n.wake_date and g.computed_at >= n.observed_at
+		  join grid_sleep_days g on g.date = n.wake_date and g.computed_at >= n.observed_at and g.night_hours is not null
 		  left join night_sleep_coverage_commitments c on c.wake_date = n.wake_date and c.source = g.source
 		 where n.wake_date between ` + from + ` and ` + to + `
 	) a
@@ -41,7 +41,7 @@ func leadNightsSQL(from, to string) string {
 	       n.covered_interval_start, n.covered_interval_end, n.observed_at, n.finalized_at, n.algorithm_version, n.diagnostics
 	  from completed_night_sleep n
 	 where n.wake_date between ` + from + ` and ` + to + `
-	   and not exists (select 1 from grid_sleep_days g where g.date = n.wake_date and g.computed_at >= n.observed_at))`
+	   and not exists (select 1 from grid_sleep_days g where g.date = n.wake_date and g.computed_at >= n.observed_at and g.night_hours is not null))`
 }
 
 // leadNightReferenceSQL is a WITH list: lead_nights, the nights from..to and the 30 days

@@ -12,7 +12,8 @@ import (
 // nightDevicePickRuleVersion identifies night_device_pick_v1: which device each
 // channel of a night is read from. Version 2 picks breathing, SpO2 and wrist
 // temperature too; heart rate, HRV and sleep are picked as in version 1.
-const nightDevicePickRuleVersion = 2
+// Version 3 reads an implausible night by its stages, not by the total sent.
+const nightDevicePickRuleVersion = 3
 
 // nightChannelSleep is the hours asleep of a night as one device recorded them.
 const nightChannelSleep = "sleep"

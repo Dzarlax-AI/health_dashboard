@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
-// rebuildSleepDays writes grid_sleep_days of from..last (cleared by the caller) from
+// rebuildSleepDays replaces grid_sleep_days of from..last from
 // the finished device nights and leads: the night, the naps and the stages of the one
 // device each night is read from.
 func (s *DB) rebuildSleepDays(ctx context.Context, from, last string) error {
@@ -18,21 +19,49 @@ func (s *DB) rebuildSleepDays(ctx context.Context, from, last string) error {
 	if err != nil {
 		return fmt.Errorf("sleep days: %w", err)
 	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM grid_sleep_days WHERE date BETWEEN $1 AND $2`, from, last); err != nil {
+		return fmt.Errorf("clear sleep days: %w", err)
+	}
 	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
 		end := min(addDaysText(start, deviceNightSpanDates-1), last)
 		lit := sqlTextLiteral
 		picks := "(select date, source, value from (" + dbtmetrics.NightDevicePickSQL(
 			"(select * from grid_device_nights where channel = 'sleep' and date between "+lit(subtractDays(start, readinessNightWindowDays-1))+" and "+lit(end)+")",
 			"(select date, source from grid_lead_device where role = 'night' and date between "+lit(start)+" and "+lit(end)+")", lit(start), lit(end)) +
-			") k where picked and method = 'stages')"
+			") k where picked)"
 		nights := "(select * from grid_device_nights where channel = 'sleep' and date between " + lit(subtractDays(start, 3)) + " and " + lit(addDaysText(end, 2)) + ")"
-		if _, err := s.pool.Exec(ctx, `INSERT INTO grid_sleep_days (date, source, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours, provisional, rule_version, computed_at)
-			SELECT date, source, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours, provisional, `+fmt.Sprint(sleepDaysRuleVersion)+`, now()
-			  FROM (`+dbtmetrics.SleepDaySQL(picks, nights, "metric_points", lit(start), lit(end), lit(loc.String()))+`) d`); err != nil {
+		sent := sentSleepSQL(lit(start), lit(end))
+		if _, err := s.pool.Exec(ctx, `INSERT INTO grid_sleep_days (date, source, method, sleep_at, wake_at, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours, provisional, rule_version, computed_at)
+			SELECT date, source, method, sleep_at, wake_at, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours, provisional, `+fmt.Sprint(sleepDaysRuleVersion)+`, now()
+			  FROM (`+dbtmetrics.SleepDaySQL(picks, nights, "metric_points", sent, lit(start), lit(end), lit(loc.String()))+`) d`); err != nil {
 			return fmt.Errorf("sleep days %s..%s: %w", start, end, err)
+		}
+		if _, err := s.pool.Exec(ctx, `UPDATE grid_sleep_days g SET usual_hours = n.usual_hours, over_at = n.over_at, over_reason = n.over_reason
+			FROM (`+dbtmetrics.NightStateSQL("grid_sleep_days", "grid_sleep_days", "metric_points", lit(start), lit(end), lit(loc.String()))+`) n
+			WHERE g.date = n.date`); err != nil {
+			return fmt.Errorf("night state %s..%s: %w", start, end, err)
 		}
 	}
 	return nil
+}
+
+// sentSleepSQL is what each device sent for the dates first..last (SQL text): the main
+// night (night_sleep_total) and the day totals of the stages.
+func sentSleepSQL(first, last string) string {
+	stage := func(name string) string {
+		return "sum(qty) filter (where metric_name = 'sleep_" + name + "')::float8 as " + name
+	}
+	return `(select date, source, max(night) as hours, max(deep) as deep, max(rem) as rem, max(core) as core, max(unspecified) as unspecified, max(awake) as awake from (
+		select c.wake_date as date, c.source, m.qty::float8 as night, null::float8 as deep, null::float8 as rem, null::float8 as core, null::float8 as unspecified, null::float8 as awake
+		  from night_sleep_coverage_commitments c
+		  join metric_points m on m.metric_name = 'night_sleep_total' and m.date = c.metric_date and m.source = c.source and m.quality = 'ok' and m.qty > 0
+		 where c.wake_date between ` + first + ` and ` + last + `
+		union all
+		select substring(date,1,10), source, null, ` + stage("deep") + `, ` + stage("rem") + `, ` + stage("core") + `, ` + stage("unspecified") + `, ` + stage("awake") + `
+		  from metric_points
+		 where metric_name in ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake') and qty > 0 and quality = 'ok'
+		   and substring(date,1,10) between ` + first + ` and ` + last + ` and ` + dbtmetrics.KeepSleepPointSQL() + `
+		 group by 1, 2) q group by date, source)`
 }
 
 // dailySleepSQL is daily_scores with the sleep of each date taken from grid_sleep_days
@@ -78,12 +107,19 @@ func sleepDayColumn(metric string) string {
 // sleepDay is one row of grid_sleep_days.
 type sleepDay struct {
 	Source                              string
-	Night, Nap, Total                   float64
+	Method                              string  // stages or sent (sleep_day_v1)
+	Night, Nap, Total                   float64 // Night is 0 when the device sent only a day total
 	Deep, REM, Core, Unspecified, Awake *float64
+	SleepAt, WakeAt                     *time.Time // unknown without stages
+	Usual                               *float64
+	OverAt                              time.Time // when the night is over (night_state_v1)
 }
 
 func (s *DB) sleepDays(ctx context.Context, from, to string) (map[string]sleepDay, error) {
-	rows, err := s.pool.Query(ctx, `SELECT date, source, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours
+	rows, err := s.pool.Query(ctx, `SELECT date, source, coalesce(method,'stages'), coalesce(night_hours,0), coalesce(nap_hours,0), total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours,
+		sleep_at, wake_at, usual_hours,
+		-- A row of the rule before has no time yet: maintenance is about to rebuild it.
+		coalesce(over_at, (date::date + interval '12 hours') at time zone 'UTC')
 		FROM grid_sleep_days WHERE date BETWEEN $1 AND $2`, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("sleep days: %w", err)
@@ -93,7 +129,8 @@ func (s *DB) sleepDays(ctx context.Context, from, to string) (map[string]sleepDa
 	for rows.Next() {
 		var date string
 		var d sleepDay
-		if err := rows.Scan(&date, &d.Source, &d.Night, &d.Nap, &d.Total, &d.Deep, &d.REM, &d.Core, &d.Unspecified, &d.Awake); err != nil {
+		if err := rows.Scan(&date, &d.Source, &d.Method, &d.Night, &d.Nap, &d.Total, &d.Deep, &d.REM, &d.Core, &d.Unspecified, &d.Awake,
+			&d.SleepAt, &d.WakeAt, &d.Usual, &d.OverAt); err != nil {
 			return nil, fmt.Errorf("sleep days: %w", err)
 		}
 		out[date] = d
@@ -153,12 +190,14 @@ func nightsOfSleepDays(sent []health.DatedSample, days map[string]sleepDay) []he
 	}
 	out := make([]health.DatedSample, 0, len(sent)+len(days))
 	for _, n := range sent {
-		if _, ok := days[n.Date]; !ok {
+		if d, ok := days[n.Date]; !ok || d.Night <= 0 {
 			out = append(out, n)
 		}
 	}
 	for date, d := range days {
-		out = append(out, health.DatedSample{Date: date, Val: d.Night})
+		if d.Night > 0 {
+			out = append(out, health.DatedSample{Date: date, Val: d.Night})
+		}
 	}
 	slices.SortFunc(out, func(a, b health.DatedSample) int { return strings.Compare(b.Date, a.Date) })
 	return out[:min(len(out), storedInputsWindowDays)]

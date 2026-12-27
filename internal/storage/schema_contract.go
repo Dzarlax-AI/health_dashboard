@@ -43,7 +43,8 @@ import (
 // v47 adds the receipt columns of a device night and the sleep total the device sent.
 // v48 adds the moments asleep of a device night and grid_sleep_days, the sleep of each day by one device.
 // v49 adds the recording device of a workout and the watch its pulse was read from.
-const SchemaContractVersion = 49
+// v50 gives grid_sleep_days a row for every date with sleep, its falling asleep and waking, and the time the night is over.
+const SchemaContractVersion = 50
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally

@@ -1,8 +1,14 @@
-{% macro sleep_day_v1(picks, nights, points, first, last, tz) %}
--- The sleep of one calendar day, rule 2 (plan 2026-12-22-lead-device-and-norms.md,
--- PR 4b): the night and the naps of the one device the night is read from, by that
--- device's own stages. One row per date first..last that has such a night; a date
--- without a row keeps the total the phone sent.
+{% macro sleep_day_v1(picks, nights, points, sent, first, last, tz) %}
+-- The sleep of one calendar day, rule 3: the night and the naps of the one device the
+-- night is read from (plans 2026-12-22-lead-device-and-norms.md, PR 4b, and
+-- 2026-12-27-one-place-per-metric.md). The only place of the duration, the falling
+-- asleep and the waking of a night: every reader takes them from here. One row per date
+-- first..last on which a device recorded sleep.
+--  * method 'stages': by that device's own stages; sleep_at and wake_at are the ends of
+--    the very moments night_hours counts.
+--  * method 'sent': the device tells no stages. night_hours is the main night it sent
+--    (never the day total, which counts naps), or NULL when it sent none; the times are
+--    unknown, never a default. A sleep over 14 hours by its stages is read this way too.
 --  * The night is the moments its device night was counted from (nights.asleep), so
 --    night_hours equals the hours readiness reads.
 --  * Everything else the device recorded as sleep is a nap. Pieces less than three
@@ -15,10 +21,15 @@
 --    one of the 30 dates before (rule 2); otherwise it is NULL: the device may not tell it.
 --  * awake is the time awake between falling asleep and getting up, naps included;
 --    NULL when the device told no stage apart, because then it is not known.
--- picks: date, source, value of the picked nights read by stages; nights: the sleep
--- rows of grid_device_nights from three days around; points: metric_points.
-with pick as materialized (
+-- picks: date, source, value of the picked nights; nights: the sleep rows of
+-- grid_device_nights from three days around; points: metric_points; sent: date, source,
+-- hours (the main night each device sent) and deep, rem, core, unspecified, awake (the
+-- totals it sent for the date).
+with chosen as materialized (
     select date, source, value from {{ picks }} p
+), pick as materialized (
+    select c.date, c.source from chosen c
+    where exists (select 1 from {{ nights }} n where n.date = c.date and n.source = c.source and n.asleep is not null and n.value <= 14)
 ), known as (
     select n.source, range_agg(n.asleep) as r from {{ nights }} n
     where n.asleep is not null and n.source in (select source from pick)
@@ -66,7 +77,8 @@ with pick as materialized (
     where (select sum(upper(u) - lower(u)) from unnest(n.r) u) >= interval '5 minutes'
     group by n.source, n.date
 ), day as (
-    select p.date, p.source, p.value as night_hours, n.quality, n.provisional,
+    select p.date, p.source, n.quality, lower(n.asleep) as sleep_at, upper(n.asleep) as wake_at,
+           (select sum(extract(epoch from upper(u) - lower(u))) from unnest(n.asleep) u)::float8 / 3600 as night_hours, n.provisional,
            n.asleep + coalesce(x.r, '{}'::tstzmultirange) as cover,
            coalesce(x.r, '{}'::tstzmultirange) as nap,
            tstzmultirange(tstzrange(lower(n.asleep), upper(n.asleep), '[)')) + coalesce(x.span, '{}'::tstzmultirange) as span
@@ -89,7 +101,7 @@ with pick as materialized (
         cross join lateral unnest(v.mr) u
     ) h
 )
-select date, source, night_hours, nap_hours, night_hours + nap_hours as total_hours,
+select date, source, 'stages' as method, sleep_at, wake_at, night_hours, nap_hours, night_hours + nap_hours as total_hours,
        case when deep > 0 or told.deep_told then deep end as deep_hours,
        case when rem > 0 or told.rem_told then rem end as rem_hours,
        case when core > 0 or told.core_told then core end as core_hours,
@@ -109,4 +121,12 @@ cross join lateral (
       and not (coalesce(q.origin, 'live') <> 'apple_health_xml' and substring(q.date, 12, 8) = '00:00:00')
       and substring(q.date, 1, 10) between to_char(part.date::date - 30, 'YYYY-MM-DD') and to_char(part.date::date - 1, 'YYYY-MM-DD')
 ) told
+union all
+select c.date, c.source, 'sent', null, null, s.hours, case when s.hours is not null then greatest(c.value - s.hours, 0) end,
+       greatest(c.value, s.hours), s.deep, s.rem, s.core, s.unspecified, s.awake, n.provisional
+from chosen c
+join {{ nights }} n on n.date = c.date and n.source = c.source
+left join {{ sent }} s on s.date = c.date and s.source = c.source
+where c.date between {{ first }} and {{ last }}
+  and not exists (select 1 from pick p where p.date = c.date)
 {% endmacro %}
