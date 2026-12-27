@@ -80,7 +80,7 @@ func (s *DB) activityComparison(ctx context.Context, points []DataPoint, today s
 		}
 		rows = append(rows, row{Date: d, Qty: p.Qty})
 	}
-	if len(rows) < 8 {
+	if len(rows) < 11 {
 		return nil, nil
 	}
 	payload, err := json.Marshal(rows)

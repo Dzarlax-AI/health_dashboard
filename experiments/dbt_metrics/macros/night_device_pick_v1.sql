@@ -1,5 +1,5 @@
 {% macro night_device_pick_v1(nights, leads, first, last) %}
--- The device each night channel is read from, rule 1 (plan
+-- The device each night channel is read from, rule 3 (plan
 -- 2026-12-22-lead-device-and-norms.md, "The night's value"), for the wake dates
 -- first..last. One row per date, channel (hr, hrv, sleep, resp, spo2, wrist) and device with a value;
 -- picked marks the one a reader shows, the others are the devices' own nights,
@@ -14,11 +14,12 @@
 -- count overlapping stages twice, so a device whose own
 -- norm is ready and that has stages goes first (stages without a norm do not), and a total
 -- over 14 hours (completed_night_duration_assessment_v1) is not a night.
--- A night whose stages are implausible keeps the total too, as formula 8 did.
+-- A night whose stages are implausibly short or long goes last too, with the hours by
+-- its stages (rule 3): the same number the sleep of the day shows.
 -- nights: grid_device_nights from first - 29 days on; leads: date, source of the night role.
 with v as (
     select d.date, d.date::date as d, d.channel, d.source, d.epoch,
-           case when d.channel = 'sleep' then coalesce(case when d.reason is null then d.value end, case when d.sent_hours <= 14 then d.sent_hours end) else d.value end as value,
+           case when d.channel = 'sleep' then coalesce(case when d.reason is null or d.value <= 14 then d.value end, case when d.sent_hours <= 14 then d.sent_hours end) else d.value end as value,
            case d.channel when 'hr' then 'median' when 'hrv' then 'sdnn' when 'resp' then 'mean' when 'spo2' then 'mean' when 'wrist' then 'last'
                 else case when d.reason is null and d.value > 0 then 'stages' else 'sent' end end as method,
            d.n, d.hours_hit, d.coverage, d.window_hours, d.quality, d.points_version,

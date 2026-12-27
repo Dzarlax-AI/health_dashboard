@@ -198,6 +198,7 @@ type nightCandidate struct {
 	hours             float64
 	quality           string
 	durationPlausible bool
+	history           bool // the stored total came from a history upload
 }
 
 func (n nightCandidate) full() bool {
@@ -209,9 +210,11 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 	rows, err := catalog.Query(ctx, `
 		SELECT c.wake_date,c.source,c.metric_date,c.source_epoch,c.capture_completeness,
 		       c.coverage_generation,c.covered_interval_start,c.covered_interval_end,c.observed_at,c.input_hash,
-		       COALESCE(m.qty,0), COALESCE(m.quality,'unknown'), (`+assessment+`='plausible')
+		       COALESCE(m.qty,0), COALESCE(m.quality,'unknown'), (`+assessment+`='plausible'),
+		       COALESCE(h.processing_kind,'') = 'history'
 		  FROM night_sleep_coverage_commitments c
 		  LEFT JOIN metric_points m ON m.metric_name='night_sleep_total' AND m.date=c.metric_date AND m.source=c.source
+		  LEFT JOIN health_records h ON h.id=m.health_record_id
 		 WHERE c.wake_date=$1`, wakeDate)
 	if err != nil {
 		return err
@@ -219,7 +222,7 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (nightCandidate, error) {
 		var n nightCandidate
 		err := row.Scan(&n.WakeDate, &n.Source, &n.MetricDate, &n.SourceEpoch, &n.CaptureCompleteness,
-			&n.CoverageGeneration, &n.CoveredIntervalStart, &n.CoveredIntervalEnd, &n.ObservedAt, &n.InputHash, &n.hours, &n.quality, &n.durationPlausible)
+			&n.CoverageGeneration, &n.CoveredIntervalStart, &n.CoveredIntervalEnd, &n.ObservedAt, &n.InputHash, &n.hours, &n.quality, &n.durationPlausible, &n.history)
 		return n, err
 	})
 	if err != nil || len(candidates) == 0 {
@@ -250,6 +253,10 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 		if left.full() != right.full() {
 			return left.full()
 		}
+		// A night uploaded with the history never displaces one sent in the ordinary way.
+		if left.full() && left.history != right.history {
+			return right.history
+		}
 		if rank(left.Source) != rank(right.Source) {
 			return rank(left.Source) < rank(right.Source)
 		}
@@ -270,7 +277,7 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 		if preferred != "" && qualifies(other) != qualifies(selected) {
 			continue
 		}
-		if selected.full() != other.full() || rank(other.Source) != rank(selected.Source) {
+		if selected.full() != other.full() || selected.full() && selected.history != other.history || rank(other.Source) != rank(selected.Source) {
 			continue
 		}
 		if other.SourceEpoch == selected.SourceEpoch && other.hours > 0 && other.quality == "ok" &&
@@ -338,10 +345,10 @@ func canonicalizeCompletedNight(ctx context.Context, queryer completedNightQuery
 	if in.CoveredIntervalEnd != nil {
 		end = *in.CoveredIntervalEnd
 	}
-	sql := dbtmetrics.CompletedNightSleepSQL(`(select $1::text as wake_date,$2::float8 as duration_hours,$3::text as capture_completeness,$4::text as coverage_generation,$5::timestamptz as covered_interval_start,$6::timestamptz as covered_interval_end,$7::timestamptz as decision_at,$8::text as zone,$9::timestamptz as existing_finalized_at,$10::timestamptz as finalized_at_fallback,false as persisted_state,null::text as persisted_capture_completeness,null::text as persisted_duration_assessment)`)
+	sql := dbtmetrics.CompletedNightSleepSQL(`(select $1::text as wake_date,$2::float8 as duration_hours,$3::text as capture_completeness,$4::text as coverage_generation,$5::timestamptz as covered_interval_start,$6::timestamptz as covered_interval_end,$7::timestamptz as decision_at,$8::timestamptz as existing_finalized_at,$9::timestamptz as finalized_at_fallback)`)
 	var capture, assessment, finality, eligibility string
 	var finalizedAt *time.Time
-	err := queryer.QueryRow(ctx, `select capture_state,duration_assessment,finalization_state,claim_eligibility,finalized_at from (`+sql+`) canonical`, in.WakeDate, in.DurationHours, in.CaptureCompleteness, in.CoverageGeneration, start, end, now, loc.String(), existingFinalizedAt, finalizedAtFallback).Scan(&capture, &assessment, &finality, &eligibility, &finalizedAt)
+	err := queryer.QueryRow(ctx, `select capture_state,duration_assessment,finalization_state,claim_eligibility,finalized_at from (`+sql+`) canonical`, in.WakeDate, in.DurationHours, in.CaptureCompleteness, in.CoverageGeneration, start, end, now, existingFinalizedAt, finalizedAtFallback).Scan(&capture, &assessment, &finality, &eligibility, &finalizedAt)
 	if err != nil {
 		return health.CompletedNightSleep{}, err
 	}
@@ -452,44 +459,6 @@ func listCompletedNightSleep(ctx context.Context, queryer completedNightSleepQue
 	return nights, rows.Err()
 }
 
-// FinalizeCompletedNightSleep marks eligible canonical rows final at the
-// tenant-local 18:00 boundary. It never invents completeness from legacy data.
-func (s *DB) FinalizeCompletedNightSleep(ctx context.Context, now time.Time) error {
-	loc := s.reportTZLocation()
-	today := now.In(loc).Format("2006-01-02")
-	if now.In(loc).Hour() < 18 {
-		today = now.In(loc).AddDate(0, 0, -1).Format("2006-01-02")
-	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if err = lockNightSleepIngest(ctx, tx); err != nil {
-		return err
-	}
-	input := `(select wake_date,duration_hours,capture_completeness,coverage_generation,covered_interval_start,covered_interval_end,$2::timestamptz as decision_at,$3::text as zone,finalized_at as existing_finalized_at,$2::timestamptz as finalized_at_fallback,true as persisted_state,capture_completeness as persisted_capture_completeness,duration_assessment as persisted_duration_assessment from locked)`
-	canonical := dbtmetrics.CompletedNightSleepSQL(input)
-	if _, err = tx.Exec(ctx, `
-		WITH locked AS MATERIALIZED (
-			SELECT wake_date,duration_hours,capture_completeness,duration_assessment,COALESCE(coverage_generation,'') AS coverage_generation,
-			       covered_interval_start,covered_interval_end,finalized_at,input_hash,algorithm_version
-			  FROM completed_night_sleep
-			 WHERE wake_date <= $1 AND finalization_state=$4
-			 ORDER BY wake_date FOR UPDATE
-		), canonical AS MATERIALIZED (`+canonical+`)
-		UPDATE completed_night_sleep target
-		   SET finalization_state=canonical.finalization_state,
-		       claim_eligibility=canonical.claim_eligibility,
-		       finalized_at=canonical.finalized_at
-		  FROM canonical
-		 WHERE target.wake_date=canonical.wake_date
-		   AND target.finalization_state=$4`, today, now, loc.String(), health.NightFinalProvisional); err != nil {
-		return err
-	}
-	return s.commitBriefingWrite(ctx, tx)
-}
-
 // ReconcileRecentCompletedNightSleep replays only adapter commitments in the
 // bounded B0 evidence horizon. It never synthesizes records from legacy
 // aggregates, so an installation without the controlled adapter stays in the
@@ -523,7 +492,7 @@ func (s *DB) ReconcileRecentCompletedNightSleep(ctx context.Context, now time.Ti
 			return fmt.Errorf("reconcile %s: %w", wakeDate, err)
 		}
 	}
-	return s.FinalizeCompletedNightSleep(ctx, now)
+	return nil
 }
 
 // EvaluateRecentSleepBelowReference loads only the bounded B0 evidence window;

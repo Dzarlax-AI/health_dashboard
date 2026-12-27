@@ -72,21 +72,27 @@ func RegularNightRecorder(recordedNights int) bool {
 func (s *DB) RecordsNightsRegularly(ctx context.Context, today string) bool {
 	var n int
 	err := s.pool.QueryRow(ctx, `
-		select count(distinct wake_date) from completed_night_sleep
-		 where wake_date::text < $1::text
-		   and wake_date::text >= to_char(($1::text)::date - $2::int, 'YYYY-MM-DD')
-		   and duration_hours > 0`, today, MorningRegularNightsWindow).Scan(&n)
+		select count(*) from grid_sleep_days
+		 where date < $1::text
+		   and date >= to_char(($1::text)::date - $2::int, 'YYYY-MM-DD')
+		   and night_hours > 0`, today, MorningRegularNightsWindow).Scan(&n)
 	return err == nil && RegularNightRecorder(n)
 }
 
-// HasNightForWakeDate reports whether the report's own dated sleep evidence
-// (completed_night_sleep, the table MorningReportEvidence reads) has a night
-// with a positive duration for the wake date, whatever its capture state.
+// HasNightForWakeDate reports whether the night of the wake date is on record and over
+// (over_at of grid_sleep_days), so a report about it will not change under the reader.
 // Errors report true so a failing read never extends a wait.
 func (s *DB) HasNightForWakeDate(ctx context.Context, wakeDate string) bool {
 	var n int
-	err := s.pool.QueryRow(ctx, `select count(*) from completed_night_sleep where wake_date::text = $1::text and duration_hours > 0`, wakeDate).Scan(&n)
+	err := s.pool.QueryRow(ctx, `select count(*) from grid_sleep_days where date = $1 and night_hours > 0 and over_at <= now()`, wakeDate).Scan(&n)
 	return err != nil || n > 0
+}
+
+// NightOver reports whether the night of the running date is over at now, or can no
+// longer be expected (noon without a night on record).
+func (s *DB) NightOver(ctx context.Context, now time.Time) (bool, error) {
+	wait, err := s.awakeAt(ctx, now.Format(isoDate), now)
+	return err == nil && wait == nil, err
 }
 
 // MorningCapAt is the morning cap of the profile for the day of now, from its

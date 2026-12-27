@@ -417,8 +417,10 @@ func TestChipDBTFeatureWindows(t *testing.T) {
 			if today != nil {
 				// z45 scores today against the 45 days strictly before it;
 				// the reference day must not shape its own baseline.
-				priorMean, priorSD, _ := windowStatsBefore(date, 45, epoch, lookup)
-				z = zScoreOrNil(*today, priorMean, priorSD)
+				// it needs at least 14 of them.
+				if priorMean, priorSD, prior := windowStatsBefore(date, 45, epoch, lookup); prior >= 14 {
+					z = zScoreOrNil(*today, priorMean, priorSD)
+				}
 				if adaptive != nil {
 					dAdaptive = ptrFloat(*today - *adaptive)
 				}

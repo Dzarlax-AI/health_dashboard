@@ -2,6 +2,75 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-27 · MCP: profile days for workouts, today's running total left out
+
+`list_workouts` and `workout_stats` read the dates as days of the profile's time zone (ending before the next local midnight), not UTC days. `summarize_metric`, `get_personal_records`, `get_weekly_summary` and `compare_periods` no longer count today's total of a SUM metric (sleep aside) in minimums, averages, period values and day counts; a maximum already reached today still counts. Nothing stored changes.
+
+## 2026-12-27 · One usual workout of a sport (`workout_usual_v1`)
+
+**Rule.** The Activity workouts took the mean of the previous three sessions of the same name, however old; the day facts took up to five within 180 days, at least three. Both now read `workout_usual_v1`: up to five sessions of the same name that finished before this one started, within 180 days of it, at least three, and each measure needs three values of its own. Both use the sessions of `workout_valid_v1` (at least 30 seconds, not longer than the interval, pulse in (0, 300)), so the day facts no longer list a shorter or broken record. The mean is taken from unrounded values and rounded only where it is shown. The note of one workout keeps its own list of sessions (90 days) and now asks three values per measure, not a value in every session.
+
+**Versions and recompute.** Nothing stored changes: both readers compute at read time, so there is no rule version, no schema contract bump and no recompute. A stored workout note whose comparison changed is written again.
+
+## 2026-12-27 · One value per metric and day (aggregate contract 10, grid inputs rule 2)
+
+**Rule.** Every reader of a metric and day takes the same number.
+
+- Resting heart rate, HRV, breathing and SpO₂ of a day come from one device: a watch, else a ring, else the first by name (`daily_source_value`). HRV and breathing were averaged across devices before.
+- A day total comes from a watch, else a phone, else the largest source (`daily_preferred_sum`). The charts and latest values took the largest source.
+- Readers that cannot wait for the cache (today's briefing, grid inputs, the cold-cache briefing) run the hourly and daily rules over raw points (`internal/storage/day_values.go`).
+- The history of the night heart rate and HRV tiles (`/api/monitor-series`) is the night series the tile reads, not the day's resting heart rate and HRV.
+- The dates a metric reports as available skip rejected and empty readings.
+
+**Versions and recompute.** `AggregateContractVersion` 9 → 10 and the macro text change the aggregate checksum, so the history of every profile is recomputed once. `gridInputsRuleVersion` 1 → 2. The schema contract and `ScoreVersion` do not change; dbt workers need new images. A rollback to the previous image recomputes the history back.
+
+## 2026-12-27 · One night: its times, its length, its end and the usual sleep (schema contract 50)
+
+**Why.** Three clocks decided that a night was over: the end of the sleep, the phone's mark after noon and 18:00. The usual sleep was counted three ways. In the morning one screen used the night and another did not.
+
+**Rule.** `grid_sleep_days` holds the night, and every reader takes it from there: hours asleep, stages, naps, falling asleep, waking, `usual_hours` and `over_at` (`night_state_v1`). A night is over at the first of these:
+
+- half an hour after the sleep ended, once steps were counted after it;
+- the end of the sleep, when the night is not shorter than usual;
+- noon, and at least half an hour after the sleep ended;
+- the midnight that ends its date.
+
+The time comes from the data and never from the clock of the calculation, so every path stores the same row. When the person falls asleep again, the new data moves it. A message about a changed night looks at its content (device, times, minutes): a repeated upload or noon itself sends nothing.
+
+**Usual sleep.** The median of the nights of the same device, from three hours up, over the 28 dates before, at least ten of them. The report, the comparison (`SleepComparisonRuleVersion` `night_state_v1`), the insights (optional `sleep_usual` in the receipt) and MCP read the stored value. An older insight receipt keeps the old rule, so its replay does not change. The view `sleep_duration_reference_v1` stays in the contract without a reader.
+
+**Phone record.** `completed_night_sleep` is what the phone sent. A complete record is final at once; the minute job that finalized nights at 18:00 is gone. An ordinary upload outranks history in any order, also when it repeats the history night exactly; a complete history night finishes a partial one and never replaces a complete one. A history night that lost brings no stages into a sleep that has its own; its naps still arrive. An ordinary correction removes only the history points it replaces: the stages of the same sleep and the total, never a nap or stages it did not send.
+
+**Sleep balance** (`sleep-duration-balance-v3`). A finished night enters the current period at once as its provisional part, and the period closed at noon replaces it. A correction of a date whose period is the night itself queues the balance again, old dates included.
+
+**Waking today.** A recorded waking counts at once, also while the next night is still ahead: the overnight pulse window and the awake window start from it. Only the falling asleep is a default then (`WakeTimes.WakeKnown`).
+
+**Devices without stages.** Readiness reads the main night the device sent, as the Sleep screen does; the day total, which counts naps, only where no night was sent apart. A night belongs to the local date it ends in the time zone of the profile, whatever offset its stages carry.
+
+**Day conclusion.** Short night and sleep debt use `usual_hours` of each night, so a change of device is neither. Debt: the last three nights were more than half an hour shorter than usual on average.
+
+**Dashboard cards and latest values** of the sleep metrics are the row of `grid_sleep_days`, as the charts are.
+
+**Readers moved.** Awake window (rule 3), night heart rate, Energy, day stress, recovery stability (formula and feature version 5; the recovery phase runs after baseline), day conclusion (rule 3), messages of the day, MCP.
+
+**Versions and recompute.** Contract 49 → 50, `deviceNightsRuleVersion` 6, `sleepDaysRuleVersion` 3, `nightDevicePickRuleVersion` 3: the whole history is computed once. dbt workers need new images. The previous image does not start on contract 50, so a rollback needs the rehearsed step of the plan.
+
+## 2026-12-27 · One score, one Energy, one norm for the other metrics
+
+- **Readiness.** History, trends, reports and MCP give `grid_daily_readiness.display_score`, the score of Today with its caps. They gave the score before the caps.
+- **Energy of a finished day** comes from the hourly grid, not from `energy_snapshots`.
+- **Recovery section** is judged by the night heart rate and HRV and the norm of the readiness score, not by day averages.
+- **Usual steps** are the median of the 28 days before, at least ten (`activity_vs_usual_v1`, guidance rule 2). The Activity section and the "more active than usual" text use the same number.
+- **Headline** (`headline_usual_v1`, guidance rule 3): the "usual" a reader sees is the shared one — the median of the readiness norm for night heart rate and HRV, `usual_hours` for sleep. The verdict's own mean stays only as its test. A deviation stands when it is as large and to the same side against the usual value; otherwise the next candidate is taken, or the day is `stable`. Stress and sleep debt keep their decision.
+- **Charts of night heart rate and HRV** hold the night values of the tile. Someone without a single night value of the channel is shown the day's own series; one chart never mixes the two.
+- **Night temperature** in the morning evidence is the night value of the picked device; the illness fallback takes one device's day value, never a mean across devices.
+- **Latest load** uses the short-history norm the screen uses (acute risk feature version 3, chronic load 4).
+- **Personal patterns, energy at this hour, sleep stages, anomalies in MCP** compare with 28 days, at least ten values. A higher minimum stays where something is called unusual (14 or 20), and seven stays for one weekday out of twelve weeks and for the hour of activity.
+- **Insight policy**: `window_days` 28, `sleep_min_nights` 10, `insight_models_v3`.
+- **Week-shift texts** differ for a rise and a fall and name the usual causes. **Card colour** needs a change above the person's own day-to-day spread (one SD, at least 7 days). **`z45`** in Admin needs 14 days before.
+
+**Guard.** `internal/onesource` fails the Go tests when a new file reads the phone's night record, its completeness mark, the raw night total or a former table past the owner. A file goes on its list only with a reason.
+
 ## 2026-12-25 · A late night is a night for the awake window (wake window rule 2)
 
 **Rule.** `WakeTimeForDateContext` and `WakeTimesForDatesContext` looked for the main sleep only with its midpoint within 6 hours of local midnight. A sleep from 03:00 to 09:30 was no night, and both days next to it got the stand-in 07:00 / 22:00. Now the midpoint may be up to local noon (`pickNight`) when the sleep lasts 3 hours or more, the shortest night that makes a claim elsewhere (`dayFactsMinNight`). A shorter morning sleep stands in for no night, and the longest sleep still wins. A day whose next onset comes 24 hours or more after the wake by the clock (also over a clock change) keeps the stand-in window: a night between them was not recorded. `awakeAt` keeps its own window.
@@ -179,7 +248,7 @@ The grid pass now chooses one conclusion of the day and notices that the persona
 
 **Conclusion** (`day_conclusion_v1`). The first matching rule applies: `pause`, `unwell` (a moderate illness signal or a "bad" mark), `enough` (in the evening `recover`, and after a short night or lack of sleep `recover_sleep`), `bed` (evening), `easy`, `low` (from 12:00), `catch_up` and `room` (until evening), `learning` (nothing to compare with yet), then the calm `quiet`/`calm` in the evening and `usual` in the daytime. `room` requires Recovery 8 above usual and does not happen for two days after a strong illness signal, after a workout, after the day has already been loaded, after a "so-so" mark, or while energy is more than 3 below the usual for that hour. After noon, a `room` that has gone away does not come back. The text does not claim that the strength is there but asks about it ("if you feel up to it"), because Recovery does not show that. The thresholds are written in the macro's `params`. "Usual" is the median of 28 days before that date, with at least 10 values required; load and energy are compared with the same hour, an unfinished hour with a fraction of the hour. `enough` holds until the end of the day. `low` has a softer threshold for returning than for entering, so that the conclusion does not flicker. `quiet` may change to `calm` but not back, and is not shown after 21:00. Load and energy are taken separately, each from its own last hour: energy for the unfinished hour does not exist yet.
 
-**Uneven data.** A conclusion is made right away from what is there. A night shorter than 3 hours and an incomplete night count neither as lack of sleep nor as part of usual sleep. A low score of an incomplete night gives no conclusion. While there is no night for today, lack of sleep is computed from the three previous ones. If no movement data has arrived for more than 3 hours, nothing is said about load and energy.
+**Uneven data.** A conclusion is made right away from what is there. A night shorter than 3 hours and an incomplete night count neither as lack of sleep nor as part of usual sleep. (Since conclusion rule 2 a night is incomplete only while it may still go on.) A low score of an incomplete night gives no conclusion. While there is no night for today, lack of sleep is computed from the three previous ones. If no movement data has arrived for more than 3 hours, nothing is said about load and energy.
 
 **Revision of the conclusion** (`day_conclusion_revision_v1`). `moved`: the day went further. `refined`: data for already counted time changed and the conclusion became different. `confirmed`: such data changed the named reason, but the conclusion is the same. `cause` names the reason: `night_arrived`, `night_completed`, `night_changed`, `activity_changed`. If neither the conclusion nor the reason changed, there is no new row.
 
@@ -1554,3 +1623,16 @@ workouts are written anew (`note-author-v4`).
   fact is left out unless the rest of the day is above the usual as well.
 - Every HealthKit workout type has a label. A name without one (`Workout`,
   `Other`) may cover several sports and is compared with nothing.
+
+## 2026-12-27 · Every reader of sleep duration takes `grid_sleep_days`
+
+Step 5 of the plan [“One place per metric”](ai-plans/2026-12-27-one-place-per-metric.md).
+
+- **Day conclusion** (`gridConclusionRuleVersion` 2 → 3): judges the night (`night_hours`), not the day total with naps. A day total with no night makes no sleep claim.
+- **Recovery targets** (`recovery_stability` formula and feature 4 → 5): read the sleep of the day through `dailySleepSQL`; the maths is the same. The `recovery` phase now runs after `baseline` (graph edge and repair lanes).
+- **MCP `get_sleep_summary`:** the row of the date, with `night` and `nap` added.
+- **Personal patterns** (`insight_patterns_v1`): the nights of `leadNightsSQL`, as the usual-duration comparison.
+- **Low-sleep question:** a disagreeing device is found in `grid_device_nights`, not in the hourly totals.
+- **Briefing night series:** a date with a sleep day never keeps the sent night total.
+
+A date without a row of `grid_sleep_days` (not computed yet) keeps the earlier value.

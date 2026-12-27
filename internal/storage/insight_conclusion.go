@@ -64,9 +64,12 @@ func (s *DB) DayConclusionForDate(ctx context.Context, date string) (*DayConclus
 
 // AdvanceDayConclusion moves today's conclusion on with the clock. Between
 // uploads no pass runs, but the stored hours already say what holds if nothing
-// new arrives. It works once per local hour.
+// new arrives. It works once per local hour, and once more when the person is up.
 func (s *DB) AdvanceDayConclusion(ctx context.Context, now time.Time) error {
 	local := now.In(s.reportTZLocationContext(ctx))
+	if err := s.countNightAfterWaking(ctx, local); err != nil {
+		return err
+	}
 	hour := local.Format("2006-01-02 15")
 	if last, _ := s.conclusionHour.Load().(string); last == hour {
 		return nil
@@ -76,6 +79,29 @@ func (s *DB) AdvanceDayConclusion(ctx context.Context, now time.Time) error {
 	}
 	s.conclusionHour.Store(hour)
 	return nil
+}
+
+// countNightAfterWaking computes the day's night, readiness and conclusion again once the
+// night they hold as unfinished is over. Half an hour after the sleep only the clock tells that, no upload.
+func (s *DB) countNightAfterWaking(ctx context.Context, local time.Time) error {
+	date := local.Format(isoDate)
+	var partial bool
+	err := s.pool.QueryRow(ctx, `select exists(select 1 from grid_hourly_conclusions
+		where date = $1 and local_hour = $2 and night_partial)`, date, local.Hour()).Scan(&partial)
+	if err != nil || !partial {
+		return err
+	}
+	if wait, err := s.awakeAt(ctx, date, local); err != nil || wait != nil {
+		return err
+	}
+	// A running rebuild is not waited for: it writes the same rows, or the next tick does.
+	lock, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := s.cacheMu.LockBackground(lock); err != nil {
+		return ctx.Err()
+	}
+	defer s.cacheMu.Unlock()
+	return s.rebuildGridRange(withGridLayers(ctx, gridLayerClosure(gridLayerSet(0).with(gridLayerSleep))), date, date)
 }
 
 // facts are the conclusion in the terms of its texts. The part of the day is the

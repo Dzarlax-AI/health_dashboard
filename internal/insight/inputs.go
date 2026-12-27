@@ -105,7 +105,11 @@ type Inputs struct {
 	// enough history: it fixes the cohort (source, epoch, algorithm).
 	// SleepHistory lists the nights of D-30..D-1, WakeTimes the wake times of
 	// the last 14 days.
+	// SleepUsual is the usual duration of the anchor night (usual_hours of
+	// grid_sleep_days) with the count of its nights. A receipt without it is an older
+	// one, whose usual duration dbt takes from SleepHistory.
 	SleepGoalH   *float64     `json:"sleep_goal_h,omitempty"`
+	SleepUsual   *SleepUsual  `json:"sleep_usual,omitempty"`
 	SleepAnchor  *SleepNight  `json:"sleep_anchor,omitempty"`
 	SleepHistory []SleepNight `json:"sleep_history,omitempty"`
 	WakeTimes    []WakeTime   `json:"wake_times,omitempty"`
@@ -115,6 +119,12 @@ type Inputs struct {
 	// day and the two days before it: key -> tile date -> baseline (see NightBaseline). The monitor judges
 	// those tiles against it instead of the median/MAD of the receipt series. Earlier formulas ignore it.
 	NightBaselines map[string]map[string]NightBaseline `json:"night_baselines,omitempty"`
+}
+
+// SleepUsual is the stored usual duration; Hours is nil below ten nights.
+type SleepUsual struct {
+	Hours  *float64 `json:"hours"`
+	Nights int      `json:"nights"`
 }
 
 // Canonical sorts every list so equal facts give equal JSON, and returns the

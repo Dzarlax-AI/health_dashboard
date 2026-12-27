@@ -19,11 +19,15 @@ import (
 // temperature (channel wrist); the day insight reads its vitals here (device_vitals.go).
 // Version 5 keeps the moments asleep of a sleep row (asleep), from which grid_sleep_days
 // tells the night from the naps.
-const deviceNightsRuleVersion = 5
+// Version 6 counts a night the episodes give no window for (a pause of one to three hours,
+// no episodes, no night sent) from the device's own stages (stage_night_v1).
+const deviceNightsRuleVersion = 6
 
 // sleepDaysRuleVersion identifies grid_sleep_days (sleep_day_v1). Version 2 writes 0
 // for a stage a night did not have when its device records that stage.
-const sleepDaysRuleVersion = 2
+// Version 3 has a row for every date with sleep, the times of falling asleep and waking
+// (sleep_at, wake_at) and the time the night is over (night_state_v1).
+const sleepDaysRuleVersion = 3
 
 // leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
 const leadDeviceRuleVersion = 1
@@ -148,16 +152,26 @@ var deviceRestingHRSQL = deviceNightsInsert + `
 	"metric_name = 'resting_heart_rate' and substring(hour,1,10) between $1::text and $2::text") + `) r
 	 WHERE avg_val > 0`
 
-// The sleep total each device sent for a date, naps included, as the day chart sums
-// it. A date without a night of that device gets a row that says so. $1..$2 dates,
-// $3 today, $4 rule version.
+// The hours asleep each device sent for a date: the main night (night_sleep_total), as
+// sleep_day_v1 reads it, or the day total where it sent no night apart, or none where it
+// sent only stages. A date without a night of that device gets a row
+// that says so. $1..$2 dates,
+// $3 today, $4 rule version, $5 time zone.
 var deviceSentSleepSQL = `
 	INSERT INTO grid_device_nights (date, channel, source, epoch, reason, provisional, rule_version, computed_at, sent_hours)
 	SELECT q.date, 'sleep', q.source, ` + profileEpochSQL("q.date") + `, 'no_night', q.date >= $3::text, $4::int, now(), q.hours
-	  FROM (SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours FROM metric_points
+	  FROM (SELECT date, source, coalesce(max(night), sum(hours)) AS hours FROM (
+	        SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours, NULL::float8 AS night FROM metric_points
 	         WHERE metric_name = 'sleep_total' AND qty > 0 AND quality = 'ok' AND substring(date,1,10) BETWEEN $1::text AND $2::text
 	           AND ` + dbtmetrics.KeepSleepPointSQL() + `
-	         GROUP BY 1, 2) q
+	         GROUP BY 1, 2
+	        UNION
+	        SELECT date, source, NULL, hours FROM ` + sentSleepSQL("$1::text", "$2::text") + ` sent WHERE hours IS NOT NULL
+	        UNION
+	        SELECT to_char(((` + metricInstantSQL("date") + `) at time zone 'UTC' + qty * interval '1 hour') at time zone $5::text, 'YYYY-MM-DD'), source, NULL, NULL FROM metric_points
+	         WHERE metric_name IN ` + sleepSegmentMetricsSQL + ` AND qty > 0 AND qty < 24 AND quality = 'ok' AND length(date) > 10
+	           AND substring(date,1,10) BETWEEN to_char($1::text::date - 2, 'YYYY-MM-DD') AND to_char($2::text::date + 1, 'YYYY-MM-DD')) u
+	        WHERE date BETWEEN $1::text AND $2::text GROUP BY date, source) q
 	ON CONFLICT (date, channel, source) DO UPDATE SET sent_hours = excluded.sent_hours`
 
 // deviceNightSpanDates bounds one statement: nights do not depend on each other,
@@ -184,9 +198,6 @@ func (s *DB) refreshDeviceNights(ctx context.Context, from, to string) error {
 	// A night begins on the evening before: what the day before from took for a nap
 	// until this night arrived is part of it now.
 	before := subtractDays(from, 1)
-	if _, err := s.pool.Exec(ctx, `DELETE FROM grid_sleep_days WHERE date = $1`, before); err != nil {
-		return fmt.Errorf("clear sleep day: %w", err)
-	}
 	return s.rebuildSleepDays(ctx, before, before)
 }
 
@@ -229,6 +240,10 @@ func (s *DB) refreshRecentDeviceNights(ctx context.Context, date string) error {
 // rebuildDeviceNights writes grid_device_nights of from..last; the caller has
 // cleared the range.
 func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) error {
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return fmt.Errorf("device nights: %w", err)
+	}
 	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
 		if err := s.rebuildDeviceNightSpan(ctx, start, min(addDaysText(start, deviceNightSpanDates-1), last), today); err != nil {
 			return err
@@ -237,10 +252,36 @@ func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) 
 	if _, err := s.pool.Exec(ctx, deviceRestingHRSQL, from, last, today, deviceNightsRuleVersion); err != nil {
 		return fmt.Errorf("device resting heart rate: %w", err)
 	}
-	if _, err := s.pool.Exec(ctx, deviceSentSleepSQL, from, last, today, deviceNightsRuleVersion); err != nil {
+	if _, err := s.pool.Exec(ctx, deviceSentSleepSQL, from, last, today, deviceNightsRuleVersion, loc.String()); err != nil {
 		return fmt.Errorf("device sleep totals: %w", err)
 	}
+	if err := s.fillStageNights(ctx, from, last); err != nil {
+		return err
+	}
 	return s.rebuildDeviceNormsAndLead(ctx, from, last)
+}
+
+// fillStageNights gives the sleep rows of from..last without a night the one their
+// stages tell. An implausibly short or long night keeps the reason that says so, and is
+// asked again: an afternoon nap must not stand for the night slept after it.
+func (s *DB) fillStageNights(ctx context.Context, from, last string) error {
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return fmt.Errorf("stage nights: %w", err)
+	}
+	lit := sqlTextLiteral
+	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
+		end := min(addDaysText(start, deviceNightSpanDates-1), last)
+		rows := "(select date, source from grid_device_nights where channel = 'sleep' and (value is null or reason = 'sleep_outlier') and date between " + lit(start) + " and " + lit(end) + ")"
+		if _, err := s.pool.Exec(ctx, `UPDATE grid_device_nights d SET value = q.hours, asleep = q.asleep, quality = q.quality, window_source = d.source,
+			reason = CASE WHEN q.assessment <> 'plausible' THEN 'sleep_' || q.assessment END
+			FROM (SELECT n.*, `+dbtmetrics.CompletedNightDurationAssessmentSQL("n.hours")+` AS assessment
+			        FROM (`+dbtmetrics.StageNightSQL(rows, "metric_points", lit(start), lit(end), lit(loc.String()))+`) n) q
+			WHERE d.channel = 'sleep' AND d.date = q.date AND d.source = q.source`); err != nil {
+			return fmt.Errorf("stage nights %s..%s: %w", start, end, err)
+		}
+	}
+	return nil
 }
 
 // usableDeviceNightsSQL is the rows of grid_device_nights of first..last that

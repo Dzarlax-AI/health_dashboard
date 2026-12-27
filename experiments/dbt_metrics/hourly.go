@@ -69,9 +69,10 @@ func DailySourceMeanSQL() string {
 var dailySourceValueMacro string
 
 // DailySourceValueSQL is the day value over per-source rows (DailySourceRowsSQL)
-// grouped by date and one metric. Resting heart rate and SpO2 are each device's
-// own estimate, so one device gives the day (watch, ring, then the rest) and
-// value is its column; every other metric takes the merged expression.
+// grouped by date and one metric. Resting heart rate, HRV, breathing and SpO2
+// are each device's own estimate, so one device gives the day (watch, ring,
+// then the rest by name) and value is its column; every other metric takes the
+// merged expression.
 func DailySourceValueSQL(value, merged string) string {
 	body := strings.NewReplacer("{{ value }}", value, "{{ merged }}", merged).Replace(macroBody(dailySourceValueMacro))
 	return expandDeviceKind(body)

@@ -224,6 +224,11 @@ func TestPreliminarySleepUpdateIsNotRepeatedAtCompletion(t *testing.T) {
 		if e := db.SaveCompletedNightSleep(ctx, n, nil); e != nil {
 			t.Fatal(e)
 		}
+		// The row of the day (grid_sleep_days) says that the night is over.
+		if _, e := pool.Exec(ctx, `insert into grid_sleep_days (date,source,method,night_hours,nap_hours,total_hours,provisional,over_at,rule_version,computed_at)
+			values ($1,'fixture','stages',$2,0,$2,false,$3,1,now()) on conflict (date) do update set night_hours=excluded.night_hours, computed_at=now()`, wake, h, morningAt); e != nil {
+			t.Fatal(e)
+		}
 	}
 	for i, wake := range []string{"2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"} {
 		save(wake, 7+float64(i)*0.25, health.NightCaptureComplete, true, "old-"+wake)

@@ -74,17 +74,11 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
 	if got := capOf(); !got.Equal(staticCap) {
 		t.Fatalf("not enrolled: cap %v", got)
 	}
-	// With canonical wake rows the Go median (07:00) stands in for the missing
+	// With recorded nights the Go median (07:00) stands in for the missing
 	// result, exactly as before; the published value wins once readable.
 	for i := 1; i <= 8; i++ {
-		metric := validWakeMetric()
 		wake := time.Now().In(loc).AddDate(0, 0, -i)
-		wake = time.Date(wake.Year(), wake.Month(), wake.Day(), 7, 0, 0, 0, loc)
-		metric.MetricDate = wake.Format(time.DateOnly)
-		metric.ValueTimestamp = &wake
-		if err := unit.SaveDerivedMetric(metric); err != nil {
-			t.Fatal(err)
-		}
+		saveWakeDay(t, unit, wake.Format(time.DateOnly), time.Date(wake.Year(), wake.Month(), wake.Day(), 7, 0, 0, 0, loc))
 	}
 	if got, want := capOf(), time.Date(2026, 12, 7, 8, 0, 0, 0, loc); !got.Equal(want) {
 		t.Fatalf("reads off with wake rows: cap %v, want Go median %v", got, want)

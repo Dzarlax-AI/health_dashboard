@@ -76,7 +76,7 @@ func (s *DB) morningInsightEvidence(ctx context.Context, briefing *health.Briefi
 			}
 		}
 	}
-	if !health.MorningSleepAnalysisEligible(&sleep, today) || sleep.BaselineNights < 7 || sleep.BaselineHours == nil || *sleep.BaselineHours <= 0 || *sleep.BaselineHours > 24 {
+	if !health.MorningSleepAnalysisEligible(&sleep, today) || sleep.BaselineNights < health.UsualMinNights || sleep.BaselineHours == nil || *sleep.BaselineHours <= 0 || *sleep.BaselineHours > 24 {
 		sleep.BaselineHours = nil
 		sleep.BaselineNights = 0
 	}

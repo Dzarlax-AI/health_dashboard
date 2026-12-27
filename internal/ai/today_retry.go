@@ -240,7 +240,7 @@ func editorialExcerpt(slot, text string) string {
 	return ""
 }
 
-var ambiguousSessionMean = regexp.MustCompile(`(?i)(?:дольше|меньше|короче|больше|выше|ниже)\s*,?\s*(?:чем\s+)?(?:две|три|двух|тр[её]х)\s+предыдущ(?:ие|их)(?:[[:space:][:punct:]]|$)`)
+var ambiguousSessionMean = regexp.MustCompile(`(?i)(?:дольше|меньше|короче|больше|выше|ниже)\s*,?\s*(?:чем\s+)?(?:две|три|четыре|пять|двух|тр[её]х|четыр[её]х|пяти)\s+предыдущ(?:ие|их)(?:[[:space:][:punct:]]|$)`)
 
 func storyCopyIssue(in health.AIInsightInput, text string) string {
 	if in.Story == nil {

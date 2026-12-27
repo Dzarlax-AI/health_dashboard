@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS grid_daily_guidance (
 -- Contract 40: the raw-table inputs of each date's briefing window, written by
 -- the grid pass (grid rule 8, grid_inputs.go): the date's raw-point values
 -- (fresh, NULL when the date has none), the per-source-max daily sums of
--- night_sleep_total and nap_total, the daily AVG of wrist_temperature, the
+-- night_sleep_total and nap_total, the wrist temperature of the night, the
 -- hourly active energy and the per-source sleep breakdown. observed marks a date with an hourly observation, so
 -- the briefing keeps its date without the raw tables. provisional marks today.
 CREATE TABLE IF NOT EXISTS grid_daily_inputs (
@@ -339,6 +339,17 @@ CREATE TABLE IF NOT EXISTS grid_sleep_days (
 	computed_at TIMESTAMPTZ NOT NULL,
 	PRIMARY KEY (date)
 );
+-- Contract 50 (rule 3 of the sleep days): every date with sleep has a row, with the
+-- ends of the very sleep its hours count and the time the night is over
+-- (night_state_v1). A device without stages may have sent no main night.
+ALTER TABLE grid_sleep_days ADD COLUMN IF NOT EXISTS method TEXT;
+ALTER TABLE grid_sleep_days ADD COLUMN IF NOT EXISTS sleep_at TIMESTAMPTZ;
+ALTER TABLE grid_sleep_days ADD COLUMN IF NOT EXISTS wake_at TIMESTAMPTZ;
+ALTER TABLE grid_sleep_days ADD COLUMN IF NOT EXISTS usual_hours DOUBLE PRECISION;
+ALTER TABLE grid_sleep_days ADD COLUMN IF NOT EXISTS over_at TIMESTAMPTZ;
+ALTER TABLE grid_sleep_days ADD COLUMN IF NOT EXISTS over_reason TEXT;
+ALTER TABLE grid_sleep_days ALTER COLUMN night_hours DROP NOT NULL;
+ALTER TABLE grid_sleep_days ALTER COLUMN nap_hours DROP NOT NULL;
 CREATE TABLE IF NOT EXISTS grid_lead_device (
 	date TEXT NOT NULL,
 	role TEXT NOT NULL,

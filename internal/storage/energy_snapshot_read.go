@@ -50,7 +50,7 @@ func (s *DB) energyHeldSnapshot(ctx context.Context, before string) (string, *La
 		FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
 		WHERE date < $1
 		  AND NOT ('missing_sleep_input'=ANY(flags)) AND NOT ($2=ANY(flags))
-		ORDER BY date DESC, ts_bucket DESC LIMIT 1`, before, energySnapshotStaleFlag).Scan(
+		ORDER BY date DESC, formula_version DESC, ts_bucket DESC LIMIT 1`, before, energySnapshotStaleFlag).Scan(
 		&date, &snap.Bank, &snap.DrainDelta, &snap.RestoreDelta, &snap.FormulaVersion, &snap.Flags, &components)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, nil
@@ -59,7 +59,30 @@ func (s *DB) energyHeldSnapshot(ctx context.Context, before string) (string, *La
 		return "", nil, err
 	}
 	snap.finish(components)
-	return date, &snap, nil
+	return date, &snap, s.settleEnergy(ctx, date, &snap)
+}
+
+// settleEnergy gives a finished day the energy of the unified grid, the value its
+// history bar shows. A snapshot is what was seen at its moment: rows of an earlier
+// formula or time zone stay in the table and are never recomputed. Today, and a day the
+// grid has no value for, keep the snapshot.
+func (s *DB) settleEnergy(ctx context.Context, date string, snap *LatestEnergySnapshot) error {
+	if s.profileGraphSchema != "" || date >= s.TodayContext(ctx) {
+		return nil
+	}
+	days, err := s.GridEnergyDays(ctx, date, date)
+	if err != nil {
+		return fmt.Errorf("energy of a finished day: %w", err)
+	}
+	if len(days) == 0 || days[0].EOD == snap.Bank {
+		return nil
+	}
+	snap.Bank = days[0].EOD
+	if days[0].Drain != nil {
+		snap.DrainDelta = *days[0].Drain
+	}
+	snap.Components = nil // the inputs of another number
+	return nil
 }
 
 // finish normalizes a scanned snapshot: no nil flags, and the stored audit trail
@@ -77,7 +100,8 @@ func (snap *LatestEnergySnapshot) finish(components []byte) {
 }
 
 // GetLatestEnergySnapshotForDate returns the most recent (by
-// ts_bucket) energy_snapshots row whose `date` column matches
+// ts_bucket, the current formula first) energy_snapshots row, settled for a
+// finished day (settleEnergy), whose `date` column matches
 // `dateStr` ("YYYY-MM-DD" in the tenant's TZ). Returns nil with no
 // error when no row exists for that date — a fresh tenant or a
 // recompute that hasn't run yet for today should not surface as a
@@ -93,7 +117,7 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 			WHERE date = $1
 		)
 		SELECT bank, drain_delta, restore_delta, formula_version, flags, components FROM day
-		ORDER BY ts_bucket DESC LIMIT 1`, dateStr)
+		ORDER BY formula_version DESC, ts_bucket DESC LIMIT 1`, dateStr)
 
 	var snap LatestEnergySnapshot
 	var components []byte
@@ -108,6 +132,9 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 		return nil, err
 	}
 	snap.finish(components)
+	if err := s.settleEnergy(ctx, dateStr, &snap); err != nil {
+		return nil, err
+	}
 	return &snap, nil
 }
 

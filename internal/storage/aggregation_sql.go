@@ -40,7 +40,7 @@ var aggregateProjections = strings.NewReplacer(
 	"{{BACKFILL_SLEEP_SELECTION}}", dbtmetrics.LegacySleepSelectionSQL("per_source", "{{SLEEP_PRIORITY_CASE}}", "{{SLEEP_MIN_HOURS}}", "{{SLEEP_DIVERGENCE}}", "{{SLEEP_TRADITIONAL_METRICS}}", "5", "{{SLEEP_COARSE_METRICS}}", "2"),
 	"{{DAILY_SLEEP_CANDIDATES}}", dbtmetrics.DailyCandidatesSQL("false", "false"),
 	"{{DAILY_RETAINED_SLEEP}}", dbtmetrics.DailyRetainedSleepSQL("excluded", "daily_scores"),
-	"{{DAILY_PREFERRED_SUM}}", dbtmetrics.DailyPreferredSumSQL(sourcePriorityCondition("source", sumSourcePriority[0]), sourcePriorityCondition("source", sumSourcePriority[1])),
+	"{{DAILY_PREFERRED_SUM}}", preferredSumSQL(),
 	"{{DAILY_CANDIDATES}}", dbtmetrics.DailyCandidatesSQL("{{SUM_WATCH_CONDITION}}", "{{SUM_IPHONE_CONDITION}}"),
 	"{{DAILY_RETAINED}}", dbtmetrics.DailyRetainedValuesSQL("excluded", "daily_scores", "false"),
 	"{{DAILY_SOURCE_VALUE}}", dbtmetrics.DailySourceValueSQL("avg_val", dbtmetrics.DailySourceMeanSQL()),
@@ -95,7 +95,7 @@ func liveDailyChangeGuard() string {
 
 // AggregateContractVersion identifies the current aggregation policy and SQL
 // contract. It is for reports and comparisons; cache rows do not store it.
-const AggregateContractVersion = "9"
+const AggregateContractVersion = "10"
 
 // AggregateContractChecksum is stable for a given policy catalog and embedded
 // SQL set, independent of filesystem ordering and map iteration.
@@ -124,7 +124,6 @@ func AggregateContractChecksum() string {
 		"sleep-dedup="+sleepDedupClause("sleep_total"),
 		"sleep-pick-value="+sleepCrossValidationPickExpr("sum_val"),
 		"sleep-pick-source="+sleepCrossValidationPickSourceExpr("source_totals", "sum_val"),
-		"preferred-source="+preferredSourceSQL,
 		"preferred-sleep-source="+preferredSleepSourceSQL,
 		"sleep-priority-case="+sleepSourcePriorityCaseExpr("source"),
 	)

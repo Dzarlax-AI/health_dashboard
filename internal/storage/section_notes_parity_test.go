@@ -122,6 +122,22 @@ func TestBriefingSectionsMacroMatchesGoScorers(t *testing.T) {
 	aligned.ReadinessEvidence = &health.ReadinessEvidenceInput{SleepDeep: health.ReadinessComponentEvidence{Value: f(1.4)}, SleepREM: health.ReadinessComponentEvidence{Value: f(2.1)}}
 	fixtures = append(fixtures, fixture{"published night", aligned})
 
+	// The live input: recovery is judged by the nights, with gaps, tonight missing or not.
+	for rep := 0; rep < 12; rep++ {
+		d := sectionFixture("2026-08-12", randomSectionRows(rng, 30, 0.2))
+		d.NightWindow = true
+		for back := rep % 3; back < 30-rep; back++ {
+			date := subtractDays("2026-08-12", back)
+			if rng.Float64() > 0.2 {
+				d.NightHR = append(d.NightHR, health.NightValue{Date: date, Value: 45 + rng.Float64()*20})
+			}
+			if rng.Float64() > 0.2 {
+				d.NightHRV = append(d.NightHRV, health.NightValue{Date: date, Value: 30 + rng.Float64()*50})
+			}
+		}
+		fixtures = append(fixtures, fixture{fmt.Sprintf("nights rep=%d", rep), d})
+	}
+
 	statuses := map[string]int{}
 	for _, fx := range fixtures {
 		for _, headline := range []*health.HeadlineSignal{nil, {Key: "stress"}, {Key: "sleep_debt"}} {

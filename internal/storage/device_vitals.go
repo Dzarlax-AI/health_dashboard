@@ -50,6 +50,30 @@ func (s *DB) deviceVitals(ctx context.Context, from, to string, channels ...stri
 	return out, true, rows.Err()
 }
 
+// nightTemperatures is the wrist temperature of each night of from..to, by the device
+// the monitor tile reads; the day value of one device where no pass has built the nights.
+func (s *DB) nightTemperatures(ctx context.Context, from, to string) (map[string]float64, error) {
+	vitals, ok, err := s.deviceVitals(ctx, from, to, nightChannelWrist)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	if ok {
+		for _, v := range vitals[nightChannelWrist] {
+			if v.Picked {
+				out[v.Date] = v.Value
+			}
+		}
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT date, value FROM (`+rawDayValuesSQL(rawDayPoints("substring(date,1,10) BETWEEN $2 AND $3"))+`) v`,
+		WristTemperatureMetric, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return collectDatedFloats(rows)
+}
+
 // oneDevice keeps the nights of the device the latest night is read from, the ones
 // another device led included: a shift between two devices is not a shift of the person.
 func oneDevice(nights []deviceVital) []deviceVital {
@@ -72,17 +96,16 @@ func oneDevice(nights []deviceVital) []deviceVital {
 	return out
 }
 
-// The stored resting heart rate of every device, the device to read first. The lead of a
-// day the device pass has not reached yet is the last one known. $1..$2 dates.
+// The stored resting heart rate of every device (the values the daily cache picks
+// from), the device to read first: the one the latest day's value comes from
+// (daily_source_value: watch, ring, then by name). $1..$2 dates.
 var deviceRestingRowsSQL = `SELECT r.date, r.source, r.value FROM grid_device_nights r
-	 WHERE r.channel = 'rhr' AND r.value > 0 AND r.reason IS NULL AND r.date BETWEEN $1::text AND $2::text
+	 WHERE r.channel = 'rhr' AND r.value > 0 AND r.date BETWEEN $1::text AND $2::text
 	 ORDER BY r.date DESC,
-	          coalesce((SELECT l.source FROM grid_lead_device l WHERE l.role = 'day' AND l.date <= r.date ORDER BY l.date DESC LIMIT 1) = r.source, false) DESC,
 	          CASE (` + dbtmetrics.DeviceKindSQL("r.source") + `) WHEN 'watch' THEN 0 WHEN 'ring' THEN 1 ELSE 2 END, r.source COLLATE "C"`
 
 // oneDeviceRestingHR puts the resting heart rate of one device on every row, the one
-// the latest day is read from (the device that leads the day, when it has a value): the
-// window is compared with itself, and two devices differ by several bpm. Days that
+// the latest day is read from: the window is compared with itself, and two devices differ by several bpm. Days that
 // device did not measure have no value. A window of one device is left as it is, and so
 // is one with a day the device pass has not stored: the device of its value is not known.
 func (s *DB) oneDeviceRestingHR(ctx context.Context, rows []dailyScoreRow) error {

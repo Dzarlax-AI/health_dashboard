@@ -90,9 +90,7 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 			FROM (SELECT ($1::text::date-n)::text AS d FROM generate_series(0,30) n) days
 			LEFT JOIN daily_scores cache ON cache.date=days.d
 			LEFT JOIN settings repair ON repair.key=$5 || days.d
-			LEFT JOIN LATERAL (SELECT avg(qty) AS ms FROM metric_points
-				WHERE metric_name='heart_rate_variability' AND substring(date,1,10)=days.d
-				AND quality='ok' AND qty>0) raw ON true`, anchor, reader, path, present, hrvRepairKeyPrefix)
+			LEFT JOIN (SELECT date AS d, value AS ms FROM (`+rawDayValuesSQL(localReadinessHRVPoints)+`) v) raw ON raw.d=days.d`, anchor, reader, path, present, hrvRepairKeyPrefix)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,21 +110,24 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 		}
 	}
 	morning := readMorning()
-	if !slices.Equal(morning.HRV, []float64{60, 41, 42, 43, 45, 46, 47, 48, 49, 50}) ||
+	if !slices.Equal(morning.HRV, []float64{50, 41, 42, 43, 45, 46, 47, 48, 49, 50}) ||
 		!morning.ReadinessEvidence.HRV.Present || morning.ReadinessEvidence.HRV.SampleCount != 2 {
 		t.Fatalf("morning input %v, evidence %+v", morning.HRV, morning.ReadinessEvidence.HRV)
 	}
-	history := []float64{60, 51, 52, 53, 55, 56, 57, 58, 59, 60}
-	verifyHistory(history, 62)
+	history := []float64{50, 51, 52, 53, 55, 56, 57, 58, 59, 60}
+	verifyHistory(history, 14)
 	compareModel("morning", morning.HRV, true)
 	compareModel("history", history, true)
-	exec(`UPDATE metric_points SET qty=40 WHERE metric_name='heart_rate_variability' AND source='ring'`)
-	history[0] = 45
+	// The ring's reading is not part of the watch's day; a correction of the watch's is.
+	exec(`UPDATE metric_points SET qty=20 WHERE metric_name='heart_rate_variability' AND source='ring'`)
+	verifyHistory(history, 14)
+	exec(`UPDATE metric_points SET qty=40 WHERE metric_name='heart_rate_variability' AND date='2026-03-31 07:00:00 +0000'`)
+	history[0] = 40
 	verifyHistory(history, 0)
 	corrected := readMorning()
 	compareModel("morning", corrected.HRV, true)
 	compareModel("history", history, true)
-	if corrected.HRV[0] != 45 || morning.HRV[0] != 60 {
+	if corrected.HRV[0] != 40 || morning.HRV[0] != 50 {
 		t.Fatal("corrected input and captured morning input must retain their own values")
 	}
 

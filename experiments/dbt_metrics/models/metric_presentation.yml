@@ -125,8 +125,8 @@ models:
               more: {en: "{delta}% more than usual", ru: "На {delta} % больше обычного", sr: "{delta}% više nego obično"}
               less: {en: "{delta}% less than usual", ru: "На {delta} % меньше обычного", sr: "{delta}% manje nego obično"}
               same: {en: "About the same as usual", ru: "Примерно как обычно", sr: "Otprilike kao obično"}
-              hourly: {en: "Through the {caption}:00 hour your average was {value} steps across {days} days.", ru: "Последний час с данными — {caption}:00–{caption}:59. Обычно к этому времени — {value}. Дней для сравнения — {days}.", sr: "Poslednji sat sa podacima je {caption}:00–{caption}:59. Prosek do tada za {days} dana je {value} koraka."}
-              daily: {en: "Daily average over {days} previous days with data is {value} steps.", ru: "В среднем за день — {value}. Для сравнения взяты дни с записями ({days}).", sr: "Dnevni prosek je {value} koraka. Broj prethodnih dana sa podacima je {days}."}
+              hourly: {en: "Through the {caption}:00 hour you usually have {value} steps. Days compared: {days}.", ru: "Последний час с данными — {caption}:00–{caption}:59. Обычно к этому времени — {value}. Дней для сравнения — {days}.", sr: "Poslednji sat sa podacima je {caption}:00–{caption}:59. Do tada obično imaš {value} koraka. Dana za poređenje: {days}."}
+              daily: {en: "You usually take {value} steps a day. Days compared: {days}.", ru: "Обычно за день — {value}. Дней для сравнения — {days}.", sr: "Obično praviš {value} koraka dnevno. Dana za poređenje: {days}."}
               night: {en: "Sleeping heart rate", ru: "Пульс во сне", sr: "Puls tokom sna"}
               related: {en: "Related metric", ru: "Связанный показатель", sr: "Povezana mera"}
               resting: {en: "A separate chart shows your heart rate during sleep.", ru: "Для пульса во время сна есть отдельный график.", sr: "Puls tokom sna ima zaseban grafikon."}
@@ -539,8 +539,10 @@ models:
             insight.recovery_strain.short: {en: "Still: pulse above usual, HRV below.", ru: "Всё ещё: пульс выше, ВСР ниже.", sr: "I dalje: puls viši, HRV niži."}
             insight.signal.full: {en: "{name} {state} for a second day in a row.", ru: "{name} {state} второй день подряд.", sr: "{name} {state} drugi dan zaredom."}
             insight.signal.short: {en: "{name}: {state} again.", ru: "{name}: снова {state}.", sr: "{name}: opet {state}."}
-            insight.respiratory_rate_week_shift.full: {en: "Your breathing rate is well outside your usual. This can be an early sign of getting sick or of stress. Watch how you feel.", ru: "Частота дыхания заметно отличается от обычной. Так бывает в начале болезни или при стрессе. Последи за самочувствием.", sr: "Frekvencija disanja je primetno drugačija nego obično. To može biti rani znak bolesti ili stresa. Prati kako se osećaš."}
-            insight.wrist_temp_week_shift.full: {en: "Your wrist temperature is well outside your usual. This can mean fever, inflammation or hormonal changes. Watch how you feel.", ru: "Температура запястья заметно отличается от обычной. Возможны жар, воспаление или гормональные изменения. Последи за самочувствием.", sr: "Temperatura zgloba je primetno drugačija nego obično. Moguća je groznica, upala ili hormonske promene. Prati kako se osećaš."}
+            insight.respiratory_rate_week_shift.above: {en: "Your breathing rate is well above your usual. This can happen early in an illness, after alcohol or a hard workout, or in a hot bedroom. Watch how you feel.", ru: "Частота дыхания заметно выше обычной. Так бывает в начале болезни, после алкоголя или тяжёлой нагрузки, в жаркой спальне. Последи за самочувствием.", sr: "Frekvencija disanja je primetno viša nego obično. To se dešava na početku bolesti, posle alkohola ili teškog treninga, u vrućoj spavaćoj sobi. Prati kako se osećaš."}
+            insight.respiratory_rate_week_shift.below: {en: "Your breathing rate is well below your usual. A new device, medication or a change in sleep can cause this. Watch how you feel.", ru: "Частота дыхания заметно ниже обычной. Причиной могут быть новое устройство, лекарства или перемены в режиме сна. Последи за самочувствием.", sr: "Frekvencija disanja je primetno niža nego obično. Uzrok mogu biti nov uređaj, lekovi ili promene u snu. Prati kako se osećaš."}
+            insight.wrist_temp_week_shift.above: {en: "Your wrist temperature is well above your usual. Early illness, alcohol, a hard workout, a hot bedroom or hormonal changes can cause this. Watch how you feel.", ru: "Температура запястья заметно выше обычной. Так бывает в начале болезни, после алкоголя или тяжёлой нагрузки, в жаркой спальне и при гормональных изменениях. Последи за самочувствием.", sr: "Temperatura zgloba je primetno viša nego obično. To se dešava na početku bolesti, posle alkohola ili teškog treninga, u vrućoj spavaćoj sobi i uz hormonske promene. Prati kako se osećaš."}
+            insight.wrist_temp_week_shift.below: {en: "Your wrist temperature is well below your usual. A cool bedroom, a loosely worn device or hormonal changes can cause this. Watch how you feel.", ru: "Температура запястья заметно ниже обычной. Причиной могут быть прохладная спальня, неплотно надетое устройство или гормональные изменения. Последи за самочувствием.", sr: "Temperatura zgloba je primetno niža nego obično. Uzrok mogu biti hladna spavaća soba, labavo nošen uređaj ili hormonske promene. Prati kako se osećaš."}
             verdict.reason.respiratory_rate_week_shift: {en: "Your breathing rate this week is well outside your usual.", ru: "Частота дыхания на этой неделе заметно отличается от обычной.", sr: "Frekvencija disanja ove nedelje je primetno drugačija nego obično."}
             verdict.reason.wrist_temp_week_shift: {en: "Your wrist temperature this week is well outside your usual.", ru: "Температура запястья на этой неделе заметно отличается от обычной.", sr: "Temperatura zgloba ove nedelje je primetno drugačija nego obično."}
             insight.sleep_debt_3n.full: {en: "Sleep debt over 3 nights: {total}", ru: "Недосып за 3 ночи — {total}", sr: "Manjak sna za 3 noći — {total}"}
@@ -592,13 +594,13 @@ models:
           # reader texts elsewhere in the file), so a change here makes every
           # earlier insight_day result unreadable until the new one is published.
           # Any change to the SQL of insight_* also needs a new
-          # "insight_models_v2" string in the Go policy_rev (see the design).
+          # "insight_models_v3" string in the Go policy_rev (see the design).
           insight_policy:
             version: 1
-            window_days: 30
+            window_days: 28
             z: 1.5
             min_samples: 14
-            sleep_min_nights: 7
+            sleep_min_nights: 10
             # Tile order is the output order. adverse: the direction that gets the
             # warning colour. good: the favourable direction (the entry's
             # good_direction; none for a target band), which gets the good colour.

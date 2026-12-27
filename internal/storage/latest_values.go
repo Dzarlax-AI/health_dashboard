@@ -62,8 +62,8 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 			var date string
 			var score float64
 			endStored := timings.Track("latest_values_stored_score")
-			err := s.pool.QueryRow(ctx, `select date, readiness::float8 from daily_scores
-				where readiness is not null and score_version = $1 order by date desc limit 1`, ScoreVersion).Scan(&date, &score)
+			err := s.pool.QueryRow(ctx, `select date, display_score::float8 from grid_daily_readiness
+				where display_score is not null order by date desc limit 1`).Scan(&date, &score)
 			endStored()
 			if err == nil {
 				resp.ReadinessLatest = &health.DatedValue{Value: score, Date: date}
@@ -98,8 +98,10 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 // latest measured hour while later hours are still accruing.
 func (s *DB) latestLoadValue(ctx context.Context, today string) (*health.DatedValue, error) {
 	var v health.DatedValue
-	err := s.pool.QueryRow(ctx, `select date, load_pct::float8 from grid_daily_composites
-		where date <= $1 and load_pct is not null order by date desc limit 1`, today).Scan(&v.Date, &v.Value)
+	// load_f4 is the load of a short history, before the person has a norm of their own:
+	// the Energy screen shows it in the same place.
+	err := s.pool.QueryRow(ctx, `select date, coalesce(load_pct, load_f4)::float8 from grid_daily_composites
+		where date <= $1 and coalesce(load_pct, load_f4) is not null order by date desc limit 1`, today).Scan(&v.Date, &v.Value)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -134,7 +136,7 @@ func (s *DB) latestEnergyValue(ctx context.Context, today string) (*health.Dated
 		SELECT date, bank
 		FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
 		WHERE date <= $1 AND NOT ('missing_sleep_input'=ANY(flags)) AND NOT ($2=ANY(flags))
-		ORDER BY date DESC,ts_bucket DESC
+		ORDER BY date DESC, formula_version DESC, ts_bucket DESC
 		LIMIT 1`, today, energySnapshotStaleFlag).Scan(&date, &bank)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -142,7 +144,11 @@ func (s *DB) latestEnergyValue(ctx context.Context, today string) (*health.Dated
 	if err != nil {
 		return nil, err
 	}
-	return &health.DatedValue{Value: float64(clampPercent(bank)), Date: date}, nil
+	snap := LatestEnergySnapshot{Bank: bank}
+	if err := s.settleEnergy(ctx, date, &snap); err != nil {
+		return nil, err
+	}
+	return &health.DatedValue{Value: float64(clampPercent(snap.Bank)), Date: date}, nil
 }
 
 func clampPercent(v int) int {

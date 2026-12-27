@@ -20,6 +20,13 @@ func TestMonitorSeriesReadsTheMonitorsOwnBasis(t *testing.T) {
 		delete from completed_sleep_episode where wake_date in ('2033-03-01','2033-03-02','2033-03-03');
 		delete from completed_night_sleep where wake_date in ('2033-03-01','2033-03-02','2033-03-03');
 		insert into daily_scores(date,rhr_avg,hrv_avg) values ('2033-03-01',60.5,40),('2033-03-02',NULL,0),('2033-03-03',62,45);
+		with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select 'heart_rate', to_char(ts,'YYYY-MM-DD HH24:MI:SS')||' +0000', 'watch', 'count/min', 55, 'live', 'ok', r.id
+		from receipt r cross join generate_series(timestamp '2033-02-28 23:05', timestamp '2033-03-01 05:55', interval '5 minutes') ts
+		union all
+		select 'heart_rate_variability', '2033-03-01 0'||h||':00:00 +0000', 'watch', 'ms', 48, 'live', 'ok', r.id
+		from receipt r cross join generate_series(1,4) h;
 		insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
 			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
 		values ('2033-03-01',7,'watch','e','h1','complete','plausible','provisional','ineligible',now(),'v1','2033-02-28 12:00:00+00','2033-03-01 12:00:00+00'),
@@ -53,9 +60,10 @@ func TestMonitorSeriesReadsTheMonitorsOwnBasis(t *testing.T) {
 		// The last sample of the night's noon-to-noon window, even one stamped
 		// before the main episode starts.
 		{"wrist_temp", []MonitorSeriesPoint{{"2033-03-01", 35.75}, {"2033-03-02", 36.25}}},
-		// Daily means; a missing or zero day has no point, never 0.
-		{"resting_hr", []MonitorSeriesPoint{{"2033-03-01", 60.5}, {"2033-03-03", 62}}},
-		{"hrv", []MonitorSeriesPoint{{"2033-03-01", 40}, {"2033-03-03", 45}}},
+		// The night's values, not the daily_scores ones; a night without readings
+		// has no point, never 0.
+		{"resting_hr", []MonitorSeriesPoint{{"2033-03-01", 55}}},
+		{"hrv", []MonitorSeriesPoint{{"2033-03-01", 48}}},
 	}
 	for _, c := range cases {
 		got, err := unit.MonitorSeries(ctx, c.key, "2033-03-01", "2033-03-03")
@@ -64,6 +72,21 @@ func TestMonitorSeriesReadsTheMonitorsOwnBasis(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", c.key, got, c.want)
+		}
+	}
+	// Someone without any night value is shown the day's own ones; one night value anywhere
+	// and the two metrics never share a chart.
+	if _, err := tx.Exec(ctx, `delete from grid_device_nights`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][]MonitorSeriesPoint{{{"2033-03-03", 62}}, nil} {
+		got, err := unit.MonitorSeries(ctx, "resting_hr", "2033-03-02", "2033-03-03")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("nights without a value: got %+v, want %+v (%v)", got, want, err)
+		}
+		if _, err := tx.Exec(ctx, `insert into grid_device_nights(date,channel,source,epoch,window_source,value,n,quality,provisional,rule_version,computed_at)
+			values ('2033-01-01','hr','watch','e','watch',55,80,'staged',false,1,now()) on conflict do nothing`); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if _, err := unit.MonitorSeries(ctx, "sleep_duration", "2033-03-01", "2033-03-03"); err == nil {

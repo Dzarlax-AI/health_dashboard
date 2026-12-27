@@ -26,10 +26,6 @@ const (
 	illnessCalmKey  = "daytime_illness_calm"
 	illnessCalmDays = 2
 	illnessMinCats  = 2
-	// illnessCommitHour: before the local noon commitment the night of today is provisional (readiness
-	// formula 5), and the illness finding may rest on it. The card is an irreversible message, so the
-	// rule waits for the commitment; the next tick after noon publishes it from the recomputed revision.
-	illnessCommitHour = 12
 )
 
 // illnessSignal is the server's published illness assessment of today.
@@ -43,9 +39,9 @@ type illnessSignal struct {
 	Present bool
 	// InMorning says today's delivered morning report already carried the finding.
 	InMorning bool
-	// Provisional says the night of today behind resting_hr or hrv is still provisional in the receipt
-	// (insight_day/5 inputs.provisional: a late sync can leave it so after the noon commitment). The
-	// finding may rest on it, so the rule neither publishes nor counts a calm day.
+	// Provisional says the night of today behind resting_hr or hrv may still go on in the
+	// receipt (insight_day/5 inputs.provisional). The finding may rest on it, so the rule
+	// neither publishes nor counts a calm day.
 	Provisional bool
 }
 
@@ -108,8 +104,10 @@ func illnessSignalFromDB(db *storage.DB) func(context.Context, *health.BriefingR
 func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error), load func(context.Context, *health.BriefingResponse) (illnessSignal, error)) bool {
 	loc := cfg.location()
 	date := now.In(loc).Format("2006-01-02")
-	if now.In(loc).Hour() < illnessCommitHour {
-		return false // provisional night: no card, no calm count; nothing is decided before the commitment
+	// The card is an irreversible message and may rest on the night of today: while that
+	// night may still go on or arrive, there is no card and no calm count.
+	if over, err := db.NightOver(ctx, now.In(loc)); err != nil || !over {
+		return false
 	}
 	briefing, err := loadBriefing()
 	if err != nil || briefing == nil || briefing.Date != date {
@@ -121,7 +119,7 @@ func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, bas
 		return false
 	}
 	if sig.Provisional {
-		return false // the judged night is not committed yet (late sync): wait for the next tick
+		return false // the receipt was taken before the night was over: wait for the next tick
 	}
 	active, err := db.ActiveProactiveEpisode(ctx, daytimeIllnessRule)
 	if err != nil {

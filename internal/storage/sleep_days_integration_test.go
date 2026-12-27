@@ -2,6 +2,7 @@ package storage
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,10 +36,14 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	// The phone's own total and a ring's nap of that day are not the watch's.
 	stages(napped, "Apple Watch", `('sleep_total',0,'00:00:00',3.0)`)
 	stages(napped, "RingConn", `('sleep_unspecified',0,'17:00:00',2.0)`)
-	// Without stages there is no row and the sent total stays.
+	// Without stages the row says what was sent, and the times stay unknown.
 	bare := gridDay(today, 6)
 	night(bare)
-	stages(bare, "Apple Watch", `('sleep_total',0,'00:00:00',6.5)`)
+	stages(bare, "Apple Watch", `('sleep_total',0,'00:00:00',8)`) // an hour and a half of it was a nap
+	gridExec(t, db, point+`values ('night_sleep_total', $1||' 07:00:00 +0000', 'Apple Watch', 'hr', 6.5, 'live', 'ok')) p`, bare)
+	gridExec(t, db, `delete from night_sleep_coverage_commitments where wake_date=$1 and source='Apple Watch'`, bare)
+	gridExec(t, db, `insert into night_sleep_coverage_commitments(wake_date,source,metric_date,source_epoch,capture_completeness,coverage_generation,covered_interval_start,covered_interval_end,observed_at,input_hash)
+		values ($1,'Apple Watch',$1||' 07:00:00 +0000','e','complete','g',$1::date-interval '12 hours',$1::date+interval '12 hours',$1::date+interval '12 hours','bare')`, bare)
 
 	if err := db.refreshDeviceNights(ctx, from, today); err != nil {
 		t.Fatal(err)
@@ -47,8 +52,12 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := days[bare]; ok {
-		t.Fatalf("a night without stages has a row: %+v", days[bare])
+	if d := days[bare]; d.Method != "sent" || d.Night != 6.5 || d.Nap != 1.5 || d.Total != 8 || d.WakeAt != nil || d.SleepAt != nil {
+		t.Fatalf("a night without stages: %+v", d)
+	}
+	var sent float64
+	if err := db.pool.QueryRow(ctx, `select sent_hours from grid_device_nights where channel='sleep' and source='Apple Watch' and date=$1`, bare).Scan(&sent); err != nil || sent != 6.5 {
+		t.Fatalf("readiness reads %v for a night of 6.5 hours: %v", sent, err)
 	}
 	ptrOf := func(v float64) *float64 { return &v }
 	near := func(v *float64, want float64) bool { return v != nil && math.Abs(*v-want) < 0.001 }
@@ -60,22 +69,22 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	}
 	var off int
 	if err := db.pool.QueryRow(ctx, `select count(*) from grid_sleep_days g join grid_device_nights n on n.date=g.date and n.source=g.source and n.channel='sleep'
-		where g.night_hours <> n.value or abs(coalesce(deep_hours,0)+coalesce(rem_hours,0)+coalesce(core_hours,0)+coalesce(unspecified_hours,0)-total_hours) > 0.002`).Scan(&off); err != nil {
+		where g.method='stages' and g.night_hours <> n.value or g.method='stages' and abs(coalesce(deep_hours,0)+coalesce(rem_hours,0)+coalesce(core_hours,0)+coalesce(unspecified_hours,0)-total_hours) > 0.002`).Scan(&off); err != nil {
 		t.Fatal(err)
 	}
 	if off != 0 {
 		t.Fatalf("%d of %d days disagree with their night", off, len(days))
 	}
 
-	// A night broken by an hour and a half has no value of its own; its evening half is
-	// part of the next day, never a nap of the day it began on.
+	// A night broken by an hour and a half is one night; its evening half is part of the
+	// next day, never a nap of the day it began on.
 	broken, eve := gridDay(today, 2), gridDay(today, 3)
 	night(broken)
 	stages(broken, "Apple Watch", `('sleep_core',-1,'21:00:01',1.5),('sleep_core',0,'00:00:01',6.0)`)
 	if err := db.refreshRecentDeviceNights(ctx, broken); err != nil {
 		t.Fatal(err)
 	}
-	if days, err = db.sleepDays(ctx, eve, broken); err != nil || days[eve].Nap != 0 {
+	if days, err = db.sleepDays(ctx, eve, broken); err != nil || days[eve].Nap != 0 || days[broken].Night != 7.5 || days[broken].Method != "stages" {
 		t.Fatalf("evening half of a broken night: %+v %v", days, err)
 	}
 	// Falling asleep before midnight looks like a nap until the night arrives; then the
@@ -98,7 +107,7 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	if in := inputs[napped]; !near(in.SleepTotal, 8) || !near(in.SleepDeep, 1) || !near(in.SleepAwake, 0.5) || !near(in.ActiveKcal, 400) {
 		t.Fatalf("energy inputs: %+v", in)
 	}
-	if in := inputs[bare]; !near(in.SleepTotal, 6.5) || in.SleepDeep != nil {
+	if in := inputs[bare]; !near(in.SleepTotal, 8) || in.SleepDeep != nil {
 		t.Fatalf("energy inputs without stages: %+v", in)
 	}
 	for metric, want := range map[string]float64{"sleep_total": 8, "sleep_rem": 3, "nap_total": 1.5, "night_sleep_total": 6.5} {
@@ -185,8 +194,8 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	gridExec(t, db, `insert into night_sleep_coverage_commitments(wake_date,source,metric_date,source_epoch,capture_completeness,coverage_generation,
 		covered_interval_start,covered_interval_end,observed_at,input_hash)
 		select wake_date,'Watch',wake_date,'watch-epoch','complete','g',observed_at-interval '12 hours',observed_at,observed_at,'c' from completed_night_sleep`)
-	gridExec(t, db, `insert into grid_sleep_days(date,source,night_hours,nap_hours,total_hours,provisional,rule_version,computed_at)
-		select wake_date,'Watch',case when wake_date=$1 then 6 else 7 end,1,8,false,2,observed_at+interval '1 hour' from completed_night_sleep`, today)
+	gridExec(t, db, `insert into grid_sleep_days(date,source,night_hours,usual_hours,nap_hours,total_hours,provisional,rule_version,computed_at)
+		select wake_date,'Watch',case when wake_date=$1 then 6 else 7 end,7,1,8,false,2,observed_at+interval '1 hour' from completed_night_sleep`, today)
 	gridExec(t, db, `insert into settings(key,value) values($1,'true') on conflict (key) do update set value='true'`, sleepComparisonSetting)
 
 	sleep, night, err := db.morningReportNight(ctx, first, today)
@@ -204,6 +213,65 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	if err != nil || len(nights) != 1 || nights[0].InputHash != night.InputHash || nights[0].SourceEpoch != "watch-epoch" || !nights[0].IsDefinitiveClaimEligible() {
 		t.Fatalf("listed night: %+v %v", nights, err)
 	}
+	// One night, one number: the charts, the MCP table, the briefing and the insight receipt.
+	for metric, want := range map[string]float64{"night_sleep_total": 6, "nap_total": 1, "sleep_total": 8} {
+		points, err := db.withSleepDays(ctx, metric, today, today, nil)
+		if err != nil || len(points) != 1 || points[0].Qty != want {
+			t.Fatalf("chart of %s: %+v %v", metric, points, err)
+		}
+		if points, err = db.MetricDataForContractContext(ctx, metric, today, today+" 23:59:59", "day", "SUM", false); err != nil || len(points) != 1 || points[0].Qty != want {
+			t.Fatalf("metric %s: %+v %v", metric, points, err)
+		}
+	}
+	if table, err := db.GetSleepSummary(today, today); err != nil || len(table) != 1 || table[0].Total != 8 {
+		t.Fatalf("sleep table: %+v %v", table, err)
+	}
+	// The cached hours still hold the total the phone sent.
+	gridExec(t, db, `delete from hourly_metrics where metric_name = 'sleep_total'`)
+	gridExec(t, db, `insert into hourly_metrics(metric_name,hour,source,avg_val,min_val,max_val,sample_count) values('sleep_total',$1||' 08:00','Ring',9,9,9,1), ('sleep_total',$2||' 08:00','Ring',9,9,9,1)`, today, gridDay(today, 1))
+	latest, err := db.GetLatestMetricValues()
+	if at := slices.IndexFunc(latest, func(v LatestValue) bool { return v.Metric == "sleep_total" }); err != nil || at < 0 || latest[at].Value != 8 || latest[at].Date != today {
+		t.Fatalf("latest value: %+v %v", latest, err)
+	}
+	if !slices.ContainsFunc(latest, func(v LatestValue) bool { return v.Metric == "nap_total" && v.Value == 1 }) {
+		t.Fatalf("a value only the grid has: %+v", latest)
+	}
+	if err := db.refreshDashboardSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dashboard, err := db.GetDashboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := slices.IndexFunc(dashboard.Cards, func(c CardData) bool { return c.Metric == "sleep_total" }); at < 0 || dashboard.Cards[at].Value != 8 || dashboard.Cards[at].Prev != 8 {
+		t.Fatalf("dashboard: %+v", dashboard.Cards)
+	}
+	days, err := db.sleepDays(ctx, today, today)
+	if briefing := nightsOfSleepDays([]health.DatedSample{{Date: today, Val: 9}}, days); err != nil || len(briefing) != 1 || briefing[0].Val != 6 {
+		t.Fatalf("briefing night: %+v %v", briefing, err)
+	}
+	receipt, err := db.CollectInsightDayInputs(ctx, &health.BriefingResponse{Date: today, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}})
+	if err != nil || receipt == nil || receipt.SleepUsual == nil || receipt.SleepUsual.Hours == nil || *receipt.SleepUsual.Hours != 7 || receipt.SleepUsual.Nights != 12 {
+		t.Fatalf("insight receipt: %+v %v", receipt, err)
+	}
+	// A late correction of a settled night whose period the phone never closed reaches its balance.
+	if _, err := db.ReconcileSleepDurationBalance(ctx, gridDay(today, 11), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.runCacheTransaction(ctx, func(unit *DB) error {
+		_, err := unit.settleGridDirty(ctx, []string{first}, today)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if dirty, err := db.captureSleepBalanceDirty(ctx); err != nil || dirty[first] == 0 || dirty[gridDay(today, 11)] == 0 {
+		t.Fatalf("balance to recompute: %v %v", dirty, err)
+	}
+	// Personal patterns compare the same night.
+	patterns, err := db.ReadPatterns(ctx, PatternSeed{Date: today, Zone: "UTC", Hour: time.Now().Unix(), Scores: "{}", SleepMinutes: 360, Energy: -1})
+	if i := slices.IndexFunc(patterns, func(p Pattern) bool { return p.Kind == "sleep" }); err != nil || i < 0 || patterns[i].Current != 360 || patterns[i].Median != 420 {
+		t.Fatalf("patterns: %+v %v", patterns, err)
+	}
 	// The phases of the night are found under the identity the readers share.
 	gridExec(t, db, `delete from metric_points where source='Watch'`)
 	gridExec(t, db, `insert into health_records(payload) values('{}')`)
@@ -215,14 +283,37 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	if phase, err := db.computeSleepPhase(ctx, sleep, time.UTC); err != nil || phase == nil || phase.ID == "" {
 		t.Fatalf("sleep phases of the night: %+v %v", phase, err)
 	}
-	// Under a minute apart on the same device: the screen's hours, the sent identity.
-	gridExec(t, db, `update grid_sleep_days set source='Ring', night_hours=9.002 where date=$1`, today)
-	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.InputHash != "sent" || night.DurationHours != 9.002 {
+	// Seconds of difference and a repeated upload keep the identity, a minute changes it.
+	identity := night.InputHash
+	gridExec(t, db, `update grid_sleep_days set night_hours=6.002, computed_at=computed_at+interval '1 hour' where date=$1`, today)
+	gridExec(t, db, `update completed_night_sleep set input_hash='again' where wake_date=$1`, today)
+	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.InputHash != identity || night.DurationHours != 6.002 {
 		t.Fatalf("same night: %+v %v", night, err)
 	}
+	gridExec(t, db, `update grid_sleep_days set night_hours=6.1 where date=$1`, today)
+	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.InputHash == identity {
+		t.Fatalf("a longer night kept its identity: %+v %v", night, err)
+	}
 	// A night that arrived after its row was computed is newer than the row.
-	gridExec(t, db, `update completed_night_sleep set observed_at=observed_at+interval '2 hours', duration_hours=9.5 where wake_date=$1`, today)
+	gridExec(t, db, `update completed_night_sleep set observed_at=observed_at+interval '3 hours', duration_hours=9.5 where wake_date=$1`, today)
 	if _, night, err = db.morningReportNight(ctx, first, today); err != nil || night.DurationHours != 9.5 || night.Source != "Ring" {
 		t.Fatalf("newer night: %+v %v", night, err)
+	}
+}
+
+// A nap does not make the latest night of the briefing longer than the night.
+func TestLatestNightLeavesNapsOut(t *testing.T) {
+	withNap := 8.0
+	data := &health.RawMetrics{NightSleepByDate: []health.DatedSample{{Date: "2026-05-13", Val: 6}, {Date: "2026-05-12", Val: 7}},
+		ReadinessEvidence: &health.ReadinessEvidenceInput{SleepDuration: health.ReadinessComponentEvidence{Present: true, Value: &withNap, SourceDate: "2026-05-13"}}}
+	var sleep health.SleepAnalysis
+	setLatestNight(&sleep, data, "2026-05-13")
+	if sleep.LatestTotal == nil || *sleep.LatestTotal != 6 || sleep.LatestDate != "2026-05-13" {
+		t.Fatalf("night %+v", sleep)
+	}
+	data.NightSleepByDate = nil
+	setLatestNight(&sleep, data, "2026-05-13")
+	if *sleep.LatestTotal != 8 {
+		t.Fatalf("a day whose night is unknown: %v", *sleep.LatestTotal)
 	}
 }

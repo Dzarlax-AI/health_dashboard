@@ -22,5 +22,5 @@ with target as (
 select median, n, case when {{ current_bank }} > median then 'above'
                        when {{ current_bank }} < median then 'below' else 'equal to' end
 from (select percentile_cont(0.5) within group (order by bank) as median, count(*) as n
-      from comparable having count(*) >= 7) baseline
+      from comparable having count(*) >= 10) baseline
 {% endmacro %}

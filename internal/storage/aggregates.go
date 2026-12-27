@@ -122,21 +122,6 @@ func sleepCrossValidationPickSourceExpr(table, valCol string) string {
 	)`
 }
 
-// preferredSourceSQL returns a SQL snippet that picks the best source's daily
-// total from a subquery with (source, source_total) columns.
-// Priority: Apple Watch ("Ultra") > iPhone > other (e.g. RingConn).
-// Falls back to MAX(source_total) if no Apple device is present.
-var preferredSourceSQL = `
-	SELECT COALESCE(
-		(SELECT source_total FROM source_totals
-		 WHERE ` + sourcePriorityCondition("source", sumSourcePriority[0]) + `
-		 ORDER BY source_total DESC LIMIT 1),
-		(SELECT source_total FROM source_totals
-		 WHERE ` + sourcePriorityCondition("source", sumSourcePriority[1]) + `
-		 ORDER BY source_total DESC LIMIT 1),
-		(SELECT MAX(source_total) FROM source_totals)
-	)`
-
 // preferredSleepSourceSQL picks the best source for sleep metrics from a
 // `source_totals` CTE in the calling query (columns: source, source_total).
 // Priority: Apple Watch > RingConn > other. Cross-validation: when multiple
@@ -153,13 +138,6 @@ var preferredSourceSQL = `
 // inserts this inside a `(WITH source_totals AS (...) %s)` scalar subquery,
 // so it must be a bare `SELECT … FROM source_totals` (no outer parens).
 var preferredSleepSourceSQL = `SELECT ` + sleepCrossValidationPickExpr("source_total") + ` FROM source_totals`
-
-func preferredSourceForMetric(metric string) string {
-	if strings.HasPrefix(metric, "sleep_") {
-		return preferredSleepSourceSQL
-	}
-	return preferredSourceSQL
-}
 
 // sleepDedupClause returns a SQL WHERE clause that excludes per-segment sleep
 // fragments when a midnight summary (00:00:00) exists for the same day+source.
@@ -250,18 +228,21 @@ func (s *DB) UpsertRecentCache(dates []string, recomputeReadiness bool) error {
 			return fail(fmt.Errorf("aggregate refresh %s: %w", date, err))
 		}
 
+		nightCtx, nightCancel := longCtx()
+		err = s.refreshRecentDeviceNights(nightCtx, date)
+		nightCancel()
+		if err != nil {
+			return fail(fmt.Errorf("device nights %s: %w", date, err))
+		}
+	}
+	// The next date ends the day of this one, so every night is written before the first reader.
+	for _, date := range dates {
 		// Must run after the daily write, which creates the
 		// daily_scores row that the baseline UPDATE targets. Cheap
 		// enough to run inside the same critical section (one
 		// percentile query + one UPDATE per date).
 		if err := s.upsertBaselineHROvernightForDate(date, loc); err != nil {
 			return fail(fmt.Errorf("overnight baseline %s: %w", date, err))
-		}
-		nightCtx, nightCancel := longCtx()
-		err = s.refreshRecentDeviceNights(nightCtx, date)
-		nightCancel()
-		if err != nil {
-			return fail(fmt.Errorf("device nights %s: %w", date, err))
 		}
 		// v2.2 sustained_hr_load — depends on baseline_hr_overnight
 		// being current AND on the personal HR baseline being
@@ -690,6 +671,13 @@ func (s *DB) buildBaselineHROvernightAll(force bool) {
 	rows.Close()
 	if len(dates) == 0 {
 		return
+	}
+	// The first build of a profile has no nights yet, and the windows below read them.
+	var known bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM grid_sleep_days)`).Scan(&known); err == nil && !known {
+		if err := s.refreshDeviceNights(ctx, dates[0], dates[len(dates)-1]); err != nil {
+			log.Printf("baseline_hr_overnight nights: %v", err)
+		}
 	}
 	loc := s.reportTZLocation()
 	for _, d := range dates {

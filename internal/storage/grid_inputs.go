@@ -11,12 +11,13 @@ import (
 )
 
 // gridInputsRuleVersion identifies how grid_daily_inputs rows are built: the
-// date's raw-point values (freshDayFromRaw), the per-source-max daily sums of
-// night_sleep_total and nap_total, the daily AVG of wrist_temperature and the
+// date's raw-point values (freshDayFromRaw), the day totals of
+// night_sleep_total and nap_total, the wrist temperature of the night and the
 // hourly active energy and the per-source sleep breakdown of the date
 // (intradayPartialSum, sleepSourcesOnDate), exactly as the
-// briefing read them from the raw tables (stage 6v).
-const gridInputsRuleVersion = 1
+// briefing read them from the raw tables (stage 6v). Rule 2: the day values are
+// those of the daily cache (one device a day for the averaged metrics).
+const gridInputsRuleVersion = 2
 
 // gridInputsIdentityText is the raw-input part of the grid phase identity.
 // Rules 1 to 7 had none and keep their exact text.
@@ -144,15 +145,7 @@ func (r *gridInputsRange) value(m map[string]float64, d string) *float64 {
 func (s *DB) readGridInputsRange(ctx context.Context, from, last string) (*gridInputsRange, error) {
 	r := &gridInputsRange{}
 	for _, metric := range []string{"night_sleep_total", "nap_total"} {
-		rows, err := s.pool.Query(ctx, `
-			SELECT d, MAX(source_sum)
-			FROM (
-				SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty) AS source_sum
-				FROM metric_points
-				WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-				GROUP BY d, source
-			) sub
-			GROUP BY d`, metric, from, last)
+		rows, err := s.pool.Query(ctx, dayValuesQuery(metric, "SUM"), metric, from, last)
 		if err != nil {
 			return nil, fmt.Errorf("grid inputs %s: %w", metric, err)
 		}
@@ -166,18 +159,11 @@ func (s *DB) readGridInputsRange(ctx context.Context, from, last string) (*gridI
 			r.night = m
 		}
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT SUBSTRING(date,1,10), AVG(qty)
-		FROM metric_points
-		WHERE metric_name = 'wrist_temperature' AND SUBSTRING(date,1,10) >= $1 AND SUBSTRING(date,1,10) <= $2 AND qty > 0 AND quality = 'ok'
-		GROUP BY SUBSTRING(date,1,10)`, from, last)
-	if err != nil {
+	var err error
+	if r.wrist, err = s.nightTemperatures(ctx, from, last); err != nil {
 		return nil, fmt.Errorf("grid inputs wrist: %w", err)
 	}
-	if r.wrist, err = collectDatedFloats(rows); err != nil {
-		return nil, fmt.Errorf("grid inputs wrist: %w", err)
-	}
-	rows, err = s.pool.Query(ctx, `SELECT DISTINCT SUBSTRING(hour,1,10) FROM hourly_metrics
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT SUBSTRING(hour,1,10) FROM hourly_metrics
 		WHERE SUBSTRING(hour,1,10) >= $1 AND SUBSTRING(hour,1,10) <= $2`, from, last)
 	if err != nil {
 		return nil, fmt.Errorf("grid inputs observed: %w", err)
@@ -213,19 +199,18 @@ func (s *DB) readFreshRange(ctx context.Context, from, last string) (map[string]
 		}
 		return out[d]
 	}
+	const dates = "SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3"
 	for i, sp := range freshDaySpecs(&dayRow{}) {
 		var query string
 		switch {
 		case sp.metric == "step_count":
 			query = "select day, source_total from (" + physicalStepTotalsSQL("substring(date,1,10) between $1 and $2", "hourly_metrics", "substring(hour,1,10) between $1 and $2") + ") totals"
+		case isSleepMetric(sp.metric):
+			query = freshRangeSleepSumSQL()
 		case sp.isSum:
-			query = freshRangeSumSQL(sp.metric)
+			query = "SELECT date, value FROM (" + rawDaySumsSQL(rawDayPoints(dates)) + ") days"
 		default:
-			query = `
-				SELECT SUBSTRING(date,1,10), AVG(qty), COUNT(*)
-				FROM metric_points
-				WHERE metric_name=$1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-				GROUP BY 1`
+			query = "SELECT date, value, n FROM (" + rawDayValuesSQL(rawDayPoints(dates)) + ") days"
 		}
 		args := []any{sp.metric, from, last}
 		if sp.metric == "step_count" {

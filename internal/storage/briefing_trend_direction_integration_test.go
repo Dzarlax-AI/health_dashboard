@@ -85,3 +85,25 @@ func TestBriefingCardReceiptKeepsCalendarGaps(t *testing.T) {
 		}
 	}
 }
+
+// A change inside the person's own day-to-day spread, or against too few days, is shown without a colour.
+func TestBriefingCardColoursOnlyAChangeOverTheSpread(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	noisy := []float64{45, 30, 50, 30, 50, 30, 50, 30, 50, 30, 50} // mean 40, SD about 10.5
+	for _, c := range []struct {
+		name  string
+		today float64
+		days  int
+		want  string
+	}{{"inside the spread", 45, 10, "neutral"}, {"over the spread", 60, 10, "positive"}, {"under the spread", 20, 10, "negative"}, {"six days", 60, 6, "neutral"}} {
+		hrv := append([]float64{c.today}, noisy[1:1+c.days]...)
+		trends, _, _, _, err := db.briefingMetrics(t.Context(), &health.RawMetrics{LastDate: "2026-03-31", HRV: hrv}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tr := trends["heart_rate_variability"]; tr.Status7 != c.want || tr.Status30 != c.want || tr.Pct7 == 0 {
+			t.Errorf("%s: %+v, want %s", c.name, tr, c.want)
+		}
+	}
+}

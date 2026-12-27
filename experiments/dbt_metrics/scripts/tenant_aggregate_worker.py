@@ -24,8 +24,8 @@ from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v6"
-SCHEMA_VERSION = 49
-SCHEMA_CHECKSUM = "11540165adc00784261d013aa3ae824bb154b91938682fe70335ee62362c0bd8"
+SCHEMA_VERSION = 50
+SCHEMA_CHECKSUM = "b4580aa7d7d5a707aefd9945e8f1f0879e6cedd6b3ec11e38df9027e327a189a"
 RUN_APPLICATION = "hdbt-run-"
 SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"
@@ -87,7 +87,7 @@ STAGED_SQL = " union all ".join(
 # inputs. Each failed check blocks the receipt with its own reason. `s` is the
 # staged result row and `j` the receipt (inputs); both are single rows here.
 def insight_policy_revision(raw):
-    """hex sha256 of "insight_models_v2", a newline and the canonical JSON of the
+    """hex sha256 of "insight_models_v3", a newline and the canonical JSON of the
     insight_policy block of metric_presentation.yml: the only part the insight_*
     dbt models read. Canonical JSON: sorted keys, no whitespace, shortest
     round-trip numbers, ASCII escapes only for control characters. Identical to
@@ -98,7 +98,7 @@ def insight_policy_revision(raw):
     policy = next(m for m in doc["models"] if m["name"] == "semantic_metric_presentation_v1"
                   )["config"]["meta"]["health_presentation"]["insight_policy"]
     text = json.dumps(policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(b"insight_models_v2\n" + text.encode()).hexdigest()
+    return hashlib.sha256(b"insight_models_v3\n" + text.encode()).hexdigest()
 
 
 def insight_policy_rev():

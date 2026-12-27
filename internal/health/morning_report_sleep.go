@@ -49,7 +49,11 @@ func (sleep *MorningReportSleep) HasUsableFinalNight(reportDate string) bool {
 		!math.IsNaN(*sleep.Hours) && !math.IsInf(*sleep.Hours, 0) && *sleep.Hours > 0 && *sleep.Hours <= 24
 }
 
-// SelectMorningReportSleep selects the latest observed canonical night without
+// SelectMorningReportSleep is the former Go rule with its own 30-day mean. Only the offline
+// profile graph (experiments/dbt_metrics) is compared with it; the report reads
+// morningReportNight (internal/storage), and internal/onesource forbids any other use.
+//
+// It selects the latest observed canonical night without
 // hiding an incomplete current night behind an older complete one.
 func SelectMorningReportSleep(reportDate string, nights []CompletedNightSleep) MorningReportSleep {
 	out := MorningReportSleep{ReportDate: reportDate, Capture: NightCaptureUnknown, Assessment: NightDurationUnknown}

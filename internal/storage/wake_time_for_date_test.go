@@ -6,224 +6,127 @@ import (
 	"time"
 )
 
-// seg builds a sleepSegment from a base date, start hh:mm and a duration
-// in hours. Helps keep tests readable.
-func seg(base time.Time, startHour, startMin int, hours float64) sleepSegment {
-	s := time.Date(base.Year(), base.Month(), base.Day(), startHour, startMin, 0, 0, base.Location())
-	return sleepSegment{Start: s, End: s.Add(time.Duration(hours * float64(time.Hour)))}
-}
-
-// fragmentMain breaks a single main-sleep interval into k equal-length
-// stage fragments, simulating how HAE delivers a night as many deep/rem/
-// core rows (each its own metric_points entry). The pure logic must
-// merge them back into one main sleep.
-func fragmentMain(start time.Time, hours float64, k int) []sleepSegment {
-	if k < 1 {
-		k = 1
+// storedWakeTimes stores the sleeps of one watch around day, computes the nights and
+// reads the waking of day and the onset after it. day carries the zone of the profile.
+func storedWakeTimes(t *testing.T, db *DB, sleeps []sleepSegment, day time.Time) (wake, onset float64, imputed bool) {
+	t.Helper()
+	gridExec(t, db, `truncate metric_points`)
+	gridExec(t, db, `insert into settings(key,value) values('timezone',$1) on conflict (key) do update set value=excluded.value`, day.Location().String())
+	record := insertTestRawRecord(t, db, "wake-times")
+	for _, r := range sleeps {
+		gridExec(t, db, `insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id) values('sleep_core',$1,'Watch','hr',$2,'live','ok',$3)`,
+			r.Start.Format("2006-01-02 15:04:05 -0700"), r.Duration().Hours(), record)
 	}
-	out := make([]sleepSegment, 0, k)
-	chunk := hours / float64(k)
-	cur := start
-	for i := 0; i < k; i++ {
-		end := cur.Add(time.Duration(chunk * float64(time.Hour)))
-		out = append(out, sleepSegment{Start: cur, End: end})
-		cur = end
+	if err := db.refreshDeviceNights(t.Context(), day.Format(isoDate), day.AddDate(0, 0, 1).Format(isoDate)); err != nil {
+		t.Fatal(err)
 	}
-	return out
-}
-
-func TestPickMainSleep_NormalNight(t *testing.T) {
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc) // midnight ending May 13
-	// Asleep 23:30 May 12 → 07:15 May 13.
-	main := fragmentMain(d.Add(-30*time.Minute), 7.75, 5)
-	merged := mergeSegments(main, mergeTolerance)
-	if len(merged) != 1 {
-		t.Fatalf("expected merge to 1 run, got %d", len(merged))
+	wake, onset, imputed, _, err := db.WakeTimeForDateContext(t.Context(), day.Format(isoDate), day.Location())
+	if err != nil {
+		t.Fatal(err)
 	}
-	got, ok := pickMainSleep(merged, d)
-	if !ok {
-		t.Fatal("expected to find a main sleep")
-	}
-	wantWake := time.Date(2026, 5, 13, 7, 15, 0, 0, loc)
-	if !got.End.Equal(wantWake) {
-		t.Fatalf("wake = %v, want %v", got.End, wantWake)
-	}
-}
-
-func TestPickMainSleep_LateNight(t *testing.T) {
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
-	// Asleep 02:00 → 10:00 May 13. Midpoint = 06:00, within ±6h. Wake = 10:00.
-	main := fragmentMain(time.Date(2026, 5, 13, 2, 0, 0, 0, loc), 8.0, 4)
-	got, ok := pickMainSleep(mergeSegments(main, mergeTolerance), d)
-	if !ok {
-		t.Fatal("late-night main sleep should still qualify (midpoint exactly +6h boundary)")
-	}
-	wantWake := time.Date(2026, 5, 13, 10, 0, 0, 0, loc)
-	if !got.End.Equal(wantWake) {
-		t.Fatalf("wake = %v, want %v", got.End, wantWake)
-	}
-}
-
-func TestPickMainSleep_BiphasicSiesta(t *testing.T) {
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
-	// Main 23:00 May 12 → 07:00 May 13 (8h). Siesta 14:00 → 16:00 (2h).
-	// Main midpoint = 03:00 May 13, within ±6h. Siesta midpoint = 15:00,
-	// 15h from midnight d / 9h from midnight d+1 — out of range either
-	// way. Algorithm must pick main.
-	all := append(fragmentMain(d.Add(-1*time.Hour), 8.0, 4),
-		seg(d, 14, 0, 2.0))
-	got, ok := pickMainSleep(mergeSegments(all, mergeTolerance), d)
-	if !ok {
-		t.Fatal("biphasic main sleep should qualify")
-	}
-	wantWake := time.Date(2026, 5, 13, 7, 0, 0, 0, loc)
-	if !got.End.Equal(wantWake) {
-		t.Fatalf("wake = %v, want %v (siesta polluted the pick?)", got.End, wantWake)
-	}
-}
-
-func TestPickMainSleep_JetLag(t *testing.T) {
-	// User crashed at 18:00, woke at 02:00 next day. The function call
-	// asks for night-STARTING-on-d (i.e. anchored to midnight d+1).
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
-	midnightDPlus1 := time.Date(2026, 5, 14, 0, 0, 0, 0, loc)
-	// Asleep 18:00 d → 02:00 d+1 (8h). Midpoint = 22:00 d, which is
-	// 2h before midnight d+1 — within ±6h.
-	main := fragmentMain(time.Date(2026, 5, 13, 18, 0, 0, 0, loc), 8.0, 4)
-	got, ok := pickMainSleep(mergeSegments(main, mergeTolerance), midnightDPlus1)
-	if !ok {
-		t.Fatal("jet-lag sleep should qualify for night starting on d")
-	}
-	if got.Start != time.Date(2026, 5, 13, 18, 0, 0, 0, loc) {
-		t.Fatalf("onset = %v, want 2026-05-13 18:00 UTC", got.Start)
-	}
-	// And for night-ending-on-d there should be NOTHING qualifying — no
-	// sleep within ±6h of d 00:00.
-	if _, ok := pickMainSleep(mergeSegments(main, mergeTolerance), d); ok {
-		t.Fatal("night-ending-on-d should be empty under jet-lag scenario")
-	}
-}
-
-func TestPickMainSleep_EqualSplitTieBreaker(t *testing.T) {
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
-	// Two 4h sleeps, both midpoints within ±6h of midnight d.
-	a := seg(d.Add(-3*time.Hour), 21, 0, 4.0) // 21:00 May 12 → 01:00 May 13, midpoint 23:00 May 12 (1h before d midnight)
-	b := seg(d, 2, 0, 4.0)                    // 02:00 May 13 → 06:00 May 13, midpoint 04:00 (4h after d midnight)
-	got, ok := pickMainSleep(mergeSegments([]sleepSegment{a, b}, mergeTolerance), d)
-	if !ok {
-		t.Fatal("expected a pick")
-	}
-	// Equal duration → later-ending wins. b ends 06:00, a ends 01:00.
-	wantWake := time.Date(2026, 5, 13, 6, 0, 0, 0, loc)
-	if !got.End.Equal(wantWake) {
-		t.Fatalf("wake = %v, want %v (tie-break by later end failed)", got.End, wantWake)
-	}
-}
-
-func TestPickMainSleep_NoQualifying(t *testing.T) {
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
-	if _, ok := pickMainSleep(nil, d); ok {
-		t.Fatal("nil input should not qualify")
-	}
-	// Sleep mid-day far from any midnight.
-	far := seg(d, 11, 0, 2.0) // 11:00 → 13:00, midpoint 12:00, 12h from midnight either way
-	if _, ok := pickMainSleep(mergeSegments([]sleepSegment{far}, mergeTolerance), d); ok {
-		t.Fatal("mid-day nap should not qualify as main sleep for night ending on d")
-	}
-}
-
-func TestPickMainSleep_ShiftWorkFallsThrough(t *testing.T) {
-	// A shift-worker sleep 06:00→14:00 has midpoint 10:00, 10h from any
-	// midnight: outside the window awakeAt anchors itself. The wake window
-	// takes it through pickNight (TestWakeFromSegmentsLateNight).
-	loc := time.UTC
-	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
-	main := fragmentMain(time.Date(2026, 5, 13, 6, 0, 0, 0, loc), 8.0, 4)
-	if _, ok := pickMainSleep(mergeSegments(main, mergeTolerance), d); ok {
-		t.Fatal("shift-work sleep should NOT qualify under strict ±6h rule (documented limitation)")
-	}
-	if _, ok := pickMainSleep(mergeSegments(main, mergeTolerance), d.AddDate(0, 0, 1)); ok {
-		t.Fatal("shift-work sleep should not qualify for d+1 midnight either")
-	}
+	return wake, onset, imputed
 }
 
 // The wake and onset of a date with late nights, and what must not pass for one.
-func TestWakeFromSegmentsLateNight(t *testing.T) {
+func TestWakeTimesLateNight(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
 	d := time.Date(2026, 5, 13, 0, 0, 0, 0, time.UTC)
-	run := func(fromHour, toHour float64) rawSleepSegment {
+	run := func(fromHour, toHour float64) sleepSegment {
 		at := func(h float64) time.Time { return d.Add(time.Duration(h * float64(time.Hour))) }
-		return rawSleepSegment{Start: at(fromHour), End: at(toHour), Source: "Watch"}
+		return sleepSegment{Start: at(fromHour), End: at(toHour)}
 	}
 	usual := run(24+0.5, 24+8) // the next night, onset 00:30
 	for _, c := range []struct {
 		name        string
-		runs        []rawSleepSegment
+		runs        []sleepSegment
 		wake, onset float64
 		imputed     bool
 	}{
-		{"asleep 03:00 to 09:30", []rawSleepSegment{run(3, 9.5), usual}, 9.5, 0.5, false},
-		{"the next night is late", []rawSleepSegment{run(-1, 7), run(24+3, 24+9.5)}, 7, 3, false},
-		{"both late", []rawSleepSegment{run(3, 9.5), run(24+4, 24+11)}, 9.5, 4, false},
-		{"after a night shift, midpoint 10:00", []rawSleepSegment{run(6, 14), usual}, 14, 0.5, false},
-		{"midpoint past noon", []rawSleepSegment{run(9, 16), usual}, 7, 22, true},
-		{"exactly the shortest late night", []rawSleepSegment{run(6, 9), usual}, 9, 0.5, false},
-		{"a morning nap is no night", []rawSleepSegment{run(8, 10.5), usual}, 7, 22, true},
-		{"nor is it the next night", []rawSleepSegment{run(-1, 7), run(24+8, 24+10.5)}, 7, 22, true},
-		{"a morning nap after a night", []rawSleepSegment{run(-1, 5), run(8, 10.5), usual}, 5, 0.5, false},
-		{"a short night beats a shorter nap", []rawSleepSegment{run(0, 2), run(8, 9.5), usual}, 2, 0.5, false},
-		{"an evening nap before a late night", []rawSleepSegment{run(-4, -2.5), run(3, 9.5), usual}, 9.5, 0.5, false},
-		{"a short early night still counts", []rawSleepSegment{run(1, 3), usual}, 3, 0.5, false},
-		{"awake for a day and more: a night is missing", []rawSleepSegment{run(1, 7), run(24+7.5, 24+12)}, 7, 22, true},
-		{"awake just under a day", []rawSleepSegment{run(1, 7.5), run(24+7, 24+12)}, 7.5, 7, false},
+		{"asleep 03:00 to 09:30", []sleepSegment{run(3, 9.5), usual}, 9.5, 0.5, false},
+		{"the next night is late", []sleepSegment{run(-1, 7), run(24+3, 24+9.5)}, 7, 3, false},
+		{"both late", []sleepSegment{run(3, 9.5), run(24+4, 24+11)}, 9.5, 4, false},
+		{"after a night shift, midpoint 10:00", []sleepSegment{run(6, 14), usual}, 14, 0.5, false},
+		{"midpoint past noon", []sleepSegment{run(9, 16), usual}, 7, 22, true},
+		{"exactly the shortest late night", []sleepSegment{run(6, 9), usual}, 9, 0.5, false},
+		{"a morning nap is no night", []sleepSegment{run(8, 10.5), usual}, 7, 22, true},
+		{"nor is it the next night", []sleepSegment{run(-1, 7), run(24+8, 24+10.5)}, 7, 22, true},
+		{"a morning nap after a night", []sleepSegment{run(-1, 5), run(8, 10.5), usual}, 5, 0.5, false},
+		{"a short night beats a shorter nap", []sleepSegment{run(0.01, 2), run(8, 9.5), usual}, 2, 0.5, false},
+		{"an evening nap before a late night", []sleepSegment{run(-4, -2.5), run(3, 9.5), usual}, 9.5, 0.5, false},
+		{"a short early night still counts", []sleepSegment{run(1, 3), usual}, 3, 0.5, false},
+		{"awake for a day and more: a night is missing", []sleepSegment{run(1, 7), run(24+7.5, 24+12)}, 7, 22, true},
+		{"the next night is not there yet", []sleepSegment{run(1, 9)}, 9, 22, true},
+		{"awake just under a day", []sleepSegment{run(1, 7.5), run(24+7, 24+12)}, 7.5, 7, false},
 	} {
-		wake, onset, imputed := wakeFromSegments(nil, c.runs, "", d, time.UTC)
-		if wake != c.wake || onset != c.onset || imputed != c.imputed {
+		wake, onset, imputed := storedWakeTimes(t, db, c.runs, d)
+		if math.Abs(wake-c.wake) > 0.001 || math.Abs(onset-c.onset) > 0.001 || imputed != c.imputed {
 			t.Errorf("%s: %v %v imputed=%v, want %v %v imputed=%v", c.name, wake, onset, imputed, c.wake, c.onset, c.imputed)
-		}
-		// A preferred source follows the same rule.
-		if w, o, imp := wakeFromSegments(nil, c.runs, "Watch", d, time.UTC); w != wake || o != onset || imp != imputed {
-			t.Errorf("%s: preferred source gives %v %v imputed=%v", c.name, w, o, imp)
 		}
 	}
 }
 
+// A night recorded in another offset than the profile's belongs to the local date it ends.
+func TestWakeTimesStagesStampedInUTC(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	loc, err := time.LoadLocation("Australia/Brisbane")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := time.Date(2026, 5, 13, 0, 0, 0, 0, loc)
+	night := func(day int) sleepSegment {
+		return sleepSegment{Start: d.AddDate(0, 0, day).Add(-time.Hour).UTC(), End: d.AddDate(0, 0, day).Add(7 * time.Hour).UTC()}
+	}
+	wake, onset, imputed := storedWakeTimes(t, db, []sleepSegment{night(0), night(1)}, d)
+	if math.Abs(wake-7) > 0.001 || math.Abs(onset-23) > 0.001 || imputed {
+		t.Fatalf("%v %v imputed=%v", wake, onset, imputed)
+	}
+}
+
+// Time awake moves the falling asleep, so it reaches the day before as a stage does.
+func TestAwakeStageReachesTheDayBefore(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	got := db.gridPointSpillDates([]MetricPoint{{MetricName: "sleep_awake", Date: "2026-05-13 00:30:00 +0000", Source: "Watch", Units: "hr", Qty: 0.5}})
+	if len(got) != 1 || got[0] != "2026-05-12" {
+		t.Fatalf("dates %v", got)
+	}
+}
+
 // On the days the clocks change, noon and "a day later" are read off the clock.
-func TestWakeFromSegmentsClockChange(t *testing.T) {
+func TestWakeTimesClockChange(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
 	loc, err := time.LoadLocation("Europe/Belgrade")
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(month time.Month, d1, h1, m1, d2, h2, m2 int) rawSleepSegment {
-		return rawSleepSegment{Start: time.Date(2026, month, d1, h1, m1, 0, 0, loc),
-			End: time.Date(2026, month, d2, h2, m2, 0, 0, loc), Source: "Watch"}
+	run := func(month time.Month, d1, h1, m1, d2, h2, m2 int) sleepSegment {
+		return sleepSegment{Start: time.Date(2026, month, d1, h1, m1, 0, 0, loc),
+			End: time.Date(2026, month, d2, h2, m2, 0, 0, loc)}
 	}
 	mar, oct := time.March, time.October
 	for _, c := range []struct {
 		name        string
 		day         time.Time
-		runs        []rawSleepSegment
+		runs        []sleepSegment
 		wake, onset float64
 		imputed     bool
 	}{
 		{"spring: 23 h 15 min awake pass the clock time of the wake", time.Date(2026, mar, 28, 0, 0, 0, 0, loc),
-			[]rawSleepSegment{run(mar, 27, 23, 0, 28, 7, 0), run(mar, 29, 7, 15, 29, 11, 15)}, 7, 22, true},
+			[]sleepSegment{run(mar, 27, 23, 0, 28, 7, 0), run(mar, 29, 7, 15, 29, 11, 15)}, 7, 22, true},
 		{"spring: awake just under a day by the clock", time.Date(2026, mar, 28, 0, 0, 0, 0, loc),
-			[]rawSleepSegment{run(mar, 27, 23, 0, 28, 7, 0), run(mar, 29, 6, 45, 29, 11, 0)}, 7, 6.75, false},
+			[]sleepSegment{run(mar, 27, 23, 0, 28, 7, 0), run(mar, 29, 6, 45, 29, 11, 0)}, 7, 6.75, false},
 		{"autumn: 24 h 30 min awake end before the clock time of the wake", time.Date(2026, oct, 24, 0, 0, 0, 0, loc),
-			[]rawSleepSegment{run(oct, 23, 23, 0, 24, 7, 0), run(oct, 25, 6, 30, 25, 11, 0)}, 7, 6.5, false},
+			[]sleepSegment{run(oct, 23, 23, 0, 24, 7, 0), run(oct, 25, 6, 30, 25, 11, 0)}, 7, 6.5, false},
 		{"spring: midpoint 12:30 is past noon", time.Date(2026, mar, 29, 0, 0, 0, 0, loc),
-			[]rawSleepSegment{run(mar, 29, 10, 30, 29, 14, 30), run(mar, 30, 0, 30, 30, 8, 0)}, 7, 22, true},
+			[]sleepSegment{run(mar, 29, 10, 30, 29, 14, 30), run(mar, 30, 0, 30, 30, 8, 0)}, 7, 22, true},
 		{"autumn: midpoint 11:30 is before noon", time.Date(2026, oct, 25, 0, 0, 0, 0, loc),
-			[]rawSleepSegment{run(oct, 25, 9, 30, 25, 13, 30), run(oct, 26, 0, 30, 26, 8, 0)}, 13.5, 0.5, false},
+			[]sleepSegment{run(oct, 25, 9, 30, 25, 13, 30), run(oct, 26, 0, 30, 26, 8, 0)}, 13.5, 0.5, false},
 	} {
-		wake, onset, imputed := wakeFromSegments(nil, c.runs, "", c.day, loc)
-		if wake != c.wake || onset != c.onset || imputed != c.imputed {
+		wake, onset, imputed := storedWakeTimes(t, db, c.runs, c.day)
+		if math.Abs(wake-c.wake) > 0.001 || math.Abs(onset-c.onset) > 0.001 || imputed != c.imputed {
 			t.Errorf("%s: %v %v imputed=%v, want %v %v imputed=%v", c.name, wake, onset, imputed, c.wake, c.onset, c.imputed)
 		}
 	}

@@ -236,7 +236,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	var nights []insightNightRow
 	for nightRows.Next() {
 		var n insightNightRow
-		if err := nightRows.Scan(&n.date, &n.status, &n.minutes, &n.source, &n.epoch, &n.algorithm, &n.finalization); err != nil {
+		if err := nightRows.Scan(&n.date, &n.status, &n.minutes, &n.source, &n.epoch, &n.algorithm, &n.finalization, &n.usual, &n.usualNights); err != nil {
 			nightRows.Close()
 			return nil, err
 		}
@@ -250,7 +250,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 
 	// Raw inputs of the typical wake time (insight_typical_wake_v1): the local
 	// wake minutes of the last 14 days, as stored.
-	wakes, err := derivedWakeTimes(ctx, s.pool, b.Date, 14, loc)
+	wakes, err := recordedWakeTimes(ctx, s.pool, b.Date, 14, loc)
 	if err != nil {
 		return nil, fmt.Errorf("insight wake times: %w", err)
 	}
@@ -276,14 +276,16 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 type insightNightRow struct {
 	date, status, source, epoch, algorithm, finalization string
 	minutes                                              *int
+	usual                                                *float64
+	usualNights                                          int
 }
 
 // applyInsightNights puts the sleep nights of the window D-44..D into the
 // receipt: the duration series, the nights with enough history, the anchor night
 // (the night of the day, else the latest) and the nights of D-30..D-1 as raw
 // material of the sleep need. Rows come ordered by date, a comparable night
-// first; one night per date counts. Nothing is calculated here (the median is
-// dbt's, insight_sleep_need_v1).
+// first; one night per date counts. Nothing is calculated here: the usual
+// duration is the one stored in grid_sleep_days.
 func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Time) {
 	seen := map[string]bool{}
 	var anchor *insight.SleepNight
@@ -302,6 +304,7 @@ func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Tim
 			Source: r.source, Epoch: r.epoch, Algorithm: r.algorithm}
 		if anchor == nil || r.date >= anchor.Date {
 			anchor = &night
+			in.SleepUsual = &insight.SleepUsual{Hours: r.usual, Nights: r.usualNights}
 		}
 		if r.date >= historyFrom && r.date < in.Date {
 			in.SleepHistory = append(in.SleepHistory, night)
@@ -315,27 +318,20 @@ func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Tim
 // wake date has several sources.
 var insightSleepNightsSQL = `
 	with ` + leadNightReferenceSQL("$1::text", "$2::text") + `
-	select n.wake_date, status, duration_minutes, n.source, n.source_epoch, n.algorithm_version, n.finalization_state
+	select n.wake_date, status, duration_minutes, n.source, n.source_epoch, n.algorithm_version, n.finalization_state,
+	       r.reference_hours, r.eligible_nights
 	  from lead_nights n
 	  join lead_reference r using (wake_date,source,source_epoch,algorithm_version)
 	` + dbtmetrics.SleepDurationComparisonFieldsSQL() + `
 	 where n.wake_date between $1 and $2
 	 order by n.wake_date, (status = 'available') desc, duration_minutes desc nulls last`
 
-// derivedWakeTimes lists the canonical wake times (derived metric wake_time)
-// of the days before beforeDate, at most `days` of them, as local minutes after
-// midnight. It is the receipt input of the typical wake time; dbt takes the
-// median (insight_typical_wake_v1).
-func derivedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) ([]insight.WakeTime, error) {
-	rows, err := queryer.Query(ctx, `
-		SELECT to_char(metric_date,'YYYY-MM-DD'), value_timestamp
-		  FROM derived_metrics
-		 WHERE metric_name=$1
-		   AND metric_date < $2
-		   AND metric_date >= $2::date - $3::int
-		 ORDER BY metric_date DESC
-		 LIMIT $3
-	`, DerivedMetricWakeTime, beforeDate, days)
+// recordedWakeTimes lists the wakings of the nights of grid_sleep_days on the days
+// dates before beforeDate as local minutes after midnight, the newest first. It is the
+// receipt input of the typical wake time; dbt takes the median (insight_typical_wake_v1).
+func recordedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) ([]insight.WakeTime, error) {
+	rows, err := queryer.Query(ctx, `SELECT date, wake_at FROM grid_sleep_days
+		WHERE wake_at IS NOT NULL AND date < $1 AND date >= $2 ORDER BY date DESC`, beforeDate, subtractDays(beforeDate, days))
 	if err != nil {
 		return nil, err
 	}
@@ -343,12 +339,9 @@ func derivedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate strin
 	var out []insight.WakeTime
 	for rows.Next() {
 		var date string
-		var wake *time.Time
+		var wake time.Time
 		if err := rows.Scan(&date, &wake); err != nil {
 			return nil, err
-		}
-		if wake == nil {
-			continue
 		}
 		local := wake.In(loc)
 		out = append(out, insight.WakeTime{Date: date, Minutes: local.Hour()*60 + local.Minute()})

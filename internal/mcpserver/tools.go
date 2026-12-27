@@ -101,24 +101,34 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("summarize_metric",
-		mcp.WithDescription("Statistical summary for a metric over recent days: avg, min, max, count + daily breakdown. Good for quick trend analysis."),
+		mcp.WithDescription("Statistical summary for a metric over recent days: avg, min, max, count + daily breakdown. Good for quick trend analysis. "+unfinishedDayNote),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count")),
 		mcp.WithNumber("days", mcp.Description("Number of recent days (default: 7)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		metric := req.GetString("metric", "")
 		days := req.GetInt("days", 7)
-		stats, err := ctxdb.FromContext(ctx).SummarizeMetric(metric, days)
+		db := ctxdb.FromContext(ctx)
+		stats, err := db.SummarizeMetric(metric, days)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		return jsonResult(stats)
+		out := struct {
+			*storage.MetricStats
+			UnfinishedDay string `json:"unfinished_day,omitempty"`
+		}{MetricStats: stats}
+		if day := db.UnfinishedDay(metric); day != "" {
+			if _, today := storage.SplitUnfinishedDay(stats.Daily, day); today != nil {
+				out.UnfinishedDay = day
+			}
+		}
+		return jsonResult(out)
 	})
 
 }
 
 func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	s.AddTool(newReadOnlyTool("compare_periods",
-		mcp.WithDescription("Compare daily averages between date ranges. SUM metrics retain totals but change_pct compares averages per measured day. Temperature changes use absolute units only. A period with no data returns value/min/max null with status \"no_data\" (never 0) and change_pct is null; days_with_data, days_in_period, coverage and avg_per_day_with_data show how much of the period was measured."),
+		mcp.WithDescription("Compare daily averages between date ranges. SUM metrics retain totals but change_pct compares averages per measured day. Today's unfinished total of a SUM metric (sleep aside) is left out of values, averages, min, max and the day counts; the period then names it in excluded_unfinished_day. Temperature changes use absolute units only. A period with no data returns value/min/max null with status \"no_data\" (never 0) and change_pct is null; days_with_data, days_in_period, coverage and avg_per_day_with_data show how much of the period was measured."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count")),
 		mcp.WithString("period_a_from", mcp.Required(), mcp.Description("Period A start date YYYY-MM-DD")),
 		mcp.WithString("period_a_to", mcp.Required(), mcp.Description("Period A end date YYYY-MM-DD")),
@@ -147,16 +157,21 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		day := db.UnfinishedDay(metric)
+		aPoints, _ = storage.SplitUnfinishedDay(aPoints, day)
+		bPoints, _ = storage.SplitUnfinishedDay(bPoints, day)
 		aVals, bVals, changePct, err := db.MCPPeriodCompare(ctx, storage.UsesCurrentMetricSum(metric), aPoints, bPoints)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		return jsonResult(buildPeriodCompare(metric, agg, aFromStr, aToStr, bFromStr, bToStr, aVals, bVals, changePct))
+		out := buildPeriodCompare(metric, agg, aFromStr, aToStr, bFromStr, bToStr, aVals, bVals, changePct)
+		excludeUnfinishedDay(out, day)
+		return jsonResult(out)
 	})
 
 	s.AddTool(newReadOnlyTool("get_sleep_summary",
-		mcp.WithDescription("Get sleep breakdown by phase (deep, REM, core, unspecified, awake, total) per night for a date range. `unspecified` is coarse asleep time from sources without per-stage tracking (RingConn, iPhone Sleep Schedule, older Apple Watch) and is 0 on Apple Watch nights with stage data. Values are deduplicated across devices."),
+		mcp.WithDescription("Get sleep breakdown by phase (deep, REM, core, unspecified, awake, total) per wake date for a date range. `total` is all sleep of the day; `night` is the main night alone and `nap` the daytime naps (omitted when unknown). `unspecified` is coarse asleep time from sources without per-stage tracking (RingConn, iPhone Sleep Schedule, older Apple Watch) and is 0 on Apple Watch nights with stage data. Values are deduplicated across devices."),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -170,7 +185,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("find_anomalies",
-		mcp.WithDescription("Find unusual days relative to the prior 30 calendar days (median and scaled MAD, at least 14 dates). Constant baselines are unscored. Mean and stddev describe the requested period only. This is a descriptive screen."),
+		mcp.WithDescription("Find unusual days relative to the prior 28 calendar days (median and scaled MAD, at least 14 dates). Constant baselines are unscored. Mean and stddev describe the requested period only. This is a descriptive screen."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, hrv, step_count")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD")),
@@ -228,7 +243,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("get_weekly_summary",
-		mcp.WithDescription("Weekly aggregates for one or more metrics. Good for spotting week-over-week trends."),
+		mcp.WithDescription("Weekly aggregates for one or more metrics. Good for spotting week-over-week trends. "+unfinishedDayNote),
 		mcp.WithString("metrics", mcp.Required(), mcp.Description("Comma-separated metric names, e.g. 'step_count,heart_rate,sleep_total'")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD")),
@@ -261,6 +276,8 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("%s: %v", metric, err)), nil
 			}
+			day := db.UnfinishedDay(metric)
+			points, today := storage.SplitUnfinishedDay(points, day)
 			weekRows, err := db.MCPWeeklySummary(ctx, storage.UsesCurrentMetricSum(metric), points)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("%s: %v", metric, err)), nil
@@ -269,13 +286,17 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			for _, w := range weekRows {
 				weeks = append(weeks, weekData{Week: w.Week, Value: w.Value, DataPoints: w.DataPoints})
 			}
-			result[metric] = map[string]any{"agg": agg, "weeks": weeks}
+			entry := map[string]any{"agg": agg, "weeks": weeks}
+			if today != nil {
+				entry["excluded_unfinished_day"] = day
+			}
+			result[metric] = entry
 		}
 		return jsonResult(map[string]any{"from": from, "to": to, "data": result})
 	})
 
 	s.AddTool(newReadOnlyTool("get_personal_records",
-		mcp.WithDescription("Highest (max_value) and lowest (min_value) daily values ever recorded for each metric, with the date they occurred. A high value is not better for every metric: good_direction (higher_better, lower_better, target_band, neutral) says how to read them. best_*/worst_* are kept only for higher_better metrics, where best is the maximum. SUM metrics show daily totals (with multi-device dedup); AVG metrics show daily averages."),
+		mcp.WithDescription("Highest (max_value) and lowest (min_value) daily values ever recorded for each metric, with the date they occurred. A high value is not better for every metric: good_direction (higher_better, lower_better, target_band, neutral) says how to read them. best_*/worst_* are kept only for higher_better metrics, where best is the maximum. SUM metrics show daily totals (with multi-device dedup); AVG metrics show daily averages. Today's unfinished total of a SUM metric (sleep aside) is never a minimum; it can be the maximum already, marked max_is_unfinished_day."),
 		mcp.WithString("metric", mcp.Description("Filter to a single metric. If omitted, returns records for all metrics.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		metric := storage.CanonicalMetricName(req.GetString("metric", ""))
@@ -307,14 +328,16 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 				continue
 			}
 			// dbt picks the highest and lowest day; ties go to the earliest day.
-			rec, ok, err := db.MCPPersonalRecord(ctx, points)
+			finished, today := storage.SplitUnfinishedDay(points, db.UnfinishedDay(m.Name))
+			rec, ok, err := db.MCPPersonalRecord(ctx, finished)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
 			if !ok {
 				continue
 			}
-			records = append(records, newPersonalRecord(m.Name, rec))
+			records = append(records, newPersonalRecord(m.Name, withUnfinishedMax(rec, today)))
+			records[len(records)-1].MaxIsUnfinished = today != nil && records[len(records)-1].MaxDate == today.Date
 		}
 		return jsonResult(records)
 	})
@@ -335,6 +358,40 @@ type periodStats struct {
 	DaysInPeriod      int      `json:"days_in_period"`
 	Coverage          *float64 `json:"coverage,omitempty"` // days_with_data / days_in_period
 	AvgPerDayWithData *float64 `json:"avg_per_day_with_data"`
+	// ExcludedDay is today when the period holds it and its total still grows.
+	ExcludedDay string `json:"excluded_unfinished_day,omitempty"`
+}
+
+const unfinishedDayNote = "For a SUM metric (sleep aside) today's total is still growing: it is left out of averages and minimums and named in the output; a maximum already reached today counts."
+
+// withUnfinishedMax lets today's total be the record once it is above every
+// finished day.
+func withUnfinishedMax(rec storage.MCPRecord, today *storage.DataPoint) storage.MCPRecord {
+	if today != nil && today.Qty > rec.MaxValue {
+		rec.MaxValue, rec.MaxDate = today.Qty, today.Date
+	}
+	return rec
+}
+
+// excludeUnfinishedDay counts a period that holds the unfinished day without it.
+func excludeUnfinishedDay(out map[string]any, day string) {
+	if day == "" {
+		return
+	}
+	for _, key := range []string{"period_a", "period_b"} {
+		p, ok := out[key].(periodStats)
+		if !ok || day < p.From || day > p.To || p.DaysInPeriod == 0 {
+			continue
+		}
+		p.ExcludedDay = day
+		p.DaysInPeriod--
+		p.Coverage = nil
+		if p.DaysInPeriod > 0 {
+			c := float64(p.DaysWithData) / float64(p.DaysInPeriod)
+			p.Coverage = &c
+		}
+		out[key] = p
+	}
 }
 
 func periodDays(from, to string) int {
@@ -398,16 +455,18 @@ func buildPeriodCompare(metric, agg, aFrom, aTo, bFrom, bTo string, aVals, bVals
 // for a metric whose catalog good_direction is higher_better (science audit stage 7, baselines F26): for resting
 // heart rate, breathing, weight or sleep a higher value is not better.
 type personalRecord struct {
-	Metric        string   `json:"metric"`
-	MaxValue      float64  `json:"max_value"`
-	MaxDate       string   `json:"max_date"`
-	MinValue      float64  `json:"min_value"`
-	MinDate       string   `json:"min_date"`
-	GoodDirection string   `json:"good_direction,omitempty"`
-	BestValue     *float64 `json:"best_value,omitempty"`
-	BestDate      string   `json:"best_date,omitempty"`
-	WorstValue    *float64 `json:"worst_value,omitempty"`
-	WorstDate     string   `json:"worst_date,omitempty"`
+	Metric   string  `json:"metric"`
+	MaxValue float64 `json:"max_value"`
+	MaxDate  string  `json:"max_date"`
+	// MaxIsUnfinished says that the maximum is today's total so far.
+	MaxIsUnfinished bool     `json:"max_is_unfinished_day,omitempty"`
+	MinValue        float64  `json:"min_value"`
+	MinDate         string   `json:"min_date"`
+	GoodDirection   string   `json:"good_direction,omitempty"`
+	BestValue       *float64 `json:"best_value,omitempty"`
+	BestDate        string   `json:"best_date,omitempty"`
+	WorstValue      *float64 `json:"worst_value,omitempty"`
+	WorstDate       string   `json:"worst_date,omitempty"`
 }
 
 func newPersonalRecord(metric string, rec storage.MCPRecord) personalRecord {

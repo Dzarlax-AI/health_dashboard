@@ -167,8 +167,9 @@ For each output day D, the score is computed using a **sliding 30-day window**: 
 Each section has its own point-based score that maps to **good / fair / low**.
 
 **Important**: Section cards use different window parameters than Readiness:
-- **Recovery**: 5-day recent, baseline = days 6+ (same as Readiness) — requires ≥ 7 days
-- **Sleep / Activity / Cardio**: 3-day recent, baseline = all 30 days — requires ≥ 3 days
+- **Recovery**: the night heart rate and HRV of the readiness score with its norm (nights D-29..D-7, at least 7)
+- **Activity**: 3-day recent against the median of the 28 days before, at least 10
+- **Sleep / Cardio**: 3-day recent, baseline = all 30 days — requires ≥ 3 days
 
 ### Recovery section
 
@@ -923,13 +924,13 @@ Documented rule: an alert when the HRV CV over the last 7 calendar days (≥ 4 d
 
 1. **Each readiness component requires a minimum of data** — sleep at least 9 values; in formula 5 heart rate and HRV need the night of D and at least 7 baseline nights of the same cohort. With less, the component is skipped and the remaining weights are renormalised. Formula 3 (old receipts) gives a neutral 70 when every component is skipped (`neutral_no_components`) and caps a missing same-day measurement at 65; formulas 4 and 5 have neither (fewer than two components means no score).
 
-2. **Section windows differ by design** — Recovery uses 7-day recent / days 8+ baseline (matches Readiness); Sleep / Activity / Cardio use 3-day recent / all-30-day baseline. The 3-day window makes these sections more responsive to acute changes, while the full-window baseline is acceptable because they use point-based or absolute-value scoring rather than ratio-based.
+2. **Section windows differ by design** — Recovery uses the nights and the norm of Readiness; Activity uses 3-day recent / the median of 28 days; Sleep / Cardio use 3-day recent / all-30-day baseline. The 3-day window makes these sections more responsive to acute changes, while the full-window baseline is acceptable because they use point-based or absolute-value scoring rather than ratio-based.
 
 3. **Recovery % = Readiness score** — they are literally the same number, displayed twice (score and progress bar).
 
 4. **Correlation chart is visual only** — no statistical significance is computed.
 
-5. **No absolute step threshold** — the step goal is the personal 30-day average, not a fixed 10,000. Intentional.
+5. **No absolute step threshold** — the usual number of steps is the personal median of the 28 days before, not a fixed 10,000. Intentional.
 
 6. **Exercise time** — `apple_exercise_time` counts minutes in the Apple Watch Exercise ring, not total movement time.
 

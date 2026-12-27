@@ -38,7 +38,7 @@ func TestAIInsightBackgroundPersonal(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	samples := map[string]*weekSample{}
-	for i := 1; i <= 8; i++ {
+	for i := 1; i <= 11; i++ {
 		d := subtractDays("2026-04-02", i)
 		hours := float64(i)
 		if i != 3 {
@@ -46,14 +46,14 @@ func TestAIInsightBackgroundPersonal(t *testing.T) {
 		}
 	}
 	w := db.weekFacts(ctx, "2026-04-02", samples, map[string][]string{"2026-03-30": {"prior_workout_1", "prior_workout_2"}})
-	if len(w) != 8 || w[7].ID != "history_sleep_min_median" || w[7].DisplayValues[0] != "300" || !strings.Contains(w[0].Statement, "2026-03-30 prior_workout_1 prior_workout_2") || strings.Contains(w[0].Statement, "2026-03-26") || !strings.Contains(w[1].Statement, "300") {
+	if len(w) != 8 || w[7].ID != "history_sleep_min_median" || w[7].DisplayValues[0] != "390" || !strings.Contains(w[0].Statement, "2026-03-30 prior_workout_1 prior_workout_2") || strings.Contains(w[0].Statement, "2026-03-26") || !strings.Contains(w[1].Statement, "390") {
 		t.Fatal(w)
 	}
 	delete(samples, "2026-03-26")
 	if len(db.weekFacts(ctx, "2026-04-02", samples, nil)) != 6 {
 		t.Fatal("sparse median")
 	}
-	for i := 0; i <= 7; i++ {
+	for i := 0; i <= 10; i++ {
 		d := subtractDays("2026-04-02", i)
 		score := 70 - i
 		samples[d] = &weekSample{Day: d, Recovery: &score}
@@ -222,9 +222,8 @@ func TestAIInsightBackgroundIntraday(t *testing.T) {
 func TestAIInsightHistoryLimitAppliesAfterCutoff(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
-	if _, err := db.pool.Exec(t.Context(), `insert into daily_scores(date,readiness,score_version) values('2026-01-10',60,$1),('2026-01-11',70,$1),('2026-01-12',80,$1)`, ScoreVersion); err != nil {
-		t.Fatal(err)
-	}
+	gridExec(t, db, `insert into grid_daily_readiness (date,raw_score,display_score,status,confidence,cap_reason,receipt,formula_version,rule_version,provisional,computed_at)
+		select d,s,s,'ok','high','','{}',9,1,false,now() from (values('2026-01-10',60),('2026-01-11',70),('2026-01-12',80)) v(d,s)`)
 	pts, err := db.readinessFromCacheThrough(t.Context(), 1, "2026-01-11")
 	if err != nil || len(pts) != 1 || pts[0].Score != 70 {
 		t.Fatal(err, pts)
@@ -246,10 +245,10 @@ func TestWorkoutWordingPreservesReferenceAndMissingSignals(t *testing.T) {
 	if s := workoutWording("Ходьба", 3, [4]*int{&equal, &more, nil, &more}); !strings.Contains(s, "сколько в среднем за три предыдущие прогулки") || !strings.Contains(s, "удалось пройти больше") || !strings.Contains(s, "пульс при этом был выше") {
 		t.Fatal(s)
 	}
-	if s := workoutWording("Теннис", 2, [4]*int{&more, &less, nil, nil}); !strings.Contains(s, "дольше, чем в среднем за две предыдущие игры") || !strings.Contains(s, "пульс при этом был ниже") {
+	if s := workoutWording("Теннис", 5, [4]*int{&more, &less, nil, nil}); !strings.Contains(s, "дольше, чем в среднем за пять предыдущих игр") || !strings.Contains(s, "пульс при этом был ниже") {
 		t.Fatal(s)
 	}
-	if s := workoutWording("Теннис", 1, [4]*int{&less, nil, nil, nil}); strings.Contains(s, "пульс") || !strings.Contains(s, "в прошлый раз") {
+	if s := workoutWording("Теннис", 4, [4]*int{&less, nil, nil, nil}); strings.Contains(s, "пульс") || !strings.Contains(s, "за четыре предыдущие игры") {
 		t.Fatal(s)
 	}
 	if workoutWording("Теннис", 0, [4]*int{&more}) != "" || workoutWording("Теннис", 3, [4]*int{}) != "" {

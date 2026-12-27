@@ -478,7 +478,7 @@ func runSingleTenant(ctx context.Context, addr, baseURL string, trustFwdAuth boo
 	go runAIInsightLifecycle(ctx, db, mgr, schema, notifyDefaults)
 	go runDaytimeLifecycle(ctx, db, notifyDefaults, baseURL)
 	go runDailyQualityScan(db, schema, notifyDefaults, backfillDatesFn)
-	go runCompletedNightSleepCoordinator(ctx, db, schema)
+	go reconcileCompletedNights(ctx, db, schema)
 
 	stopCatalogs := startMetricCatalogWorker(ctx, mgr, reg)
 	defer stopCatalogs()
@@ -622,7 +622,7 @@ func startTenant(ctx context.Context, mgr *tenants.Manager, reg *registry.Regist
 	go runAIInsightLifecycle(ctx, db, mgr, schema, notifyDefaults)
 	go runDaytimeLifecycle(ctx, db, notifyDefaults, baseURL)
 	go runDailyQualityScan(db, schema, notifyDefaults, backfillDatesFn)
-	go runCompletedNightSleepCoordinator(ctx, db, schema)
+	go reconcileCompletedNights(ctx, db, schema)
 }
 
 type startupBackfillTask struct {
@@ -1462,27 +1462,12 @@ func trySendContextPromptAfterMorning(db *storage.DB, signalDate string, now tim
 	log.Printf("context prompt: published inbox low_sleep prompt=%s date=%s", prompt.PromptID, signalDate)
 }
 
-// runCompletedNightSleepCoordinator runs a bounded historical reconciliation
-// once at startup. Thereafter ingestion reconciles the one changed commitment
-// inline and this timer only advances provisional rows at finalization time.
-// It is deliberately independent from requests and AI generation so the
-// factual fallback is always available during failures.
-func runCompletedNightSleepCoordinator(ctx context.Context, db *storage.DB, schema string) {
-	const interval = time.Minute
+// reconcileCompletedNights replays the recent night records once at startup; afterwards
+// ingestion reconciles the one changed night inline. It is independent from requests and AI
+// generation, so the factual fallback is available during failures.
+func reconcileCompletedNights(ctx context.Context, db *storage.DB, schema string) {
 	if err := db.ReconcileRecentCompletedNightSleep(ctx, time.Now()); err != nil {
 		log.Printf("[%s] completed-night startup reconciliation: %v", schema, err)
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := db.FinalizeCompletedNightSleep(ctx, time.Now()); err != nil {
-				log.Printf("[%s] completed-night finalization: %v", schema, err)
-			}
-		}
 	}
 }
 

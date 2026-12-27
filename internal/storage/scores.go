@@ -139,8 +139,10 @@ func (s *DB) HasStaleScores() bool {
 	return exists
 }
 
-// readinessFromCache returns the most-recent `limit` readiness scores
-// (ascending by date) that match the current ScoreVersion.
+// readinessFromCache returns the readiness of the most recent `limit` dates that have
+// a component of their own (ascending by date), as Today shows it: the displayed score
+// of grid_daily_readiness, caps included. daily_scores.readiness is the score before
+// the caps and is not for readers.
 func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
@@ -149,10 +151,10 @@ func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 
 func (s *DB) readinessFromCacheThrough(ctx context.Context, limit int, through string) ([]health.ReadinessPoint, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT date, readiness FROM daily_scores
-		WHERE score_version = $1 AND ($3::text='' OR date <= $3)
+		SELECT date, display_score::int FROM grid_daily_readiness
+		WHERE (display_score IS NOT NULL OR cardinality(components) > 0) AND ($2::text='' OR date <= $2)
         ORDER BY date DESC
-        LIMIT $2`, ScoreVersion, limit, through)
+        LIMIT $1`, limit, through)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +168,6 @@ func (s *DB) readinessFromCacheThrough(ctx context.Context, limit int, through s
 			log.Printf("readinessFromCache scan: %v", err)
 			continue
 		}
-		// A scored-version row with a NULL readiness is a date without a score.
 		if score == nil {
 			p.NoScore = true
 		} else {
@@ -222,17 +223,6 @@ func (s *DB) saveReadinessWindow(pts []health.ReadinessPoint, gaps []string) err
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
-}
-
-// isCacheRecent returns true when the cache has at least one entry and the
-// most-recent date is within the last two days (accounts for late phone syncs).
-func (s *DB) isCacheRecent(pts []health.ReadinessPoint) bool {
-	if len(pts) == 0 {
-		return false
-	}
-	thresholdTime, _ := time.Parse("2006-01-02", s.Today())
-	threshold := thresholdTime.AddDate(0, 0, -2).Format("2006-01-02")
-	return pts[len(pts)-1].Date >= threshold
 }
 
 // InvalidateRecentScores NULLs out the readiness columns for the last `days`

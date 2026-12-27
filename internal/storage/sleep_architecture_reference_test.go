@@ -123,7 +123,7 @@ func architectureNightAsleepSegments(date string, segs []architectureSegment, pr
 	if err != nil {
 		return nil, ""
 	}
-	windowStart := refMidnight.Add(-midnightWindow)
+	windowStart := refMidnight.Add(-6 * time.Hour)
 	windowEnd := refMidnight.Add(12 * time.Hour)
 	bySource := map[string][]architectureSegment{}
 	sourceHours := map[string]float64{}

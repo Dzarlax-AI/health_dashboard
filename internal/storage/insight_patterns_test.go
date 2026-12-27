@@ -100,20 +100,20 @@ func TestPatternSQL(t *testing.T) {
  select ('2026-12-14'::date-i)::text wake_date, case when i=0 then 9 else 7 end duration_hours,
  case when i=8 then 'other' else 'one' end as source,1 source_epoch,1 algorithm_version,
  case when i=9 then 'partial' else 'complete' end capture_completeness,'plausible' duration_assessment,'final' finalization_state,'eligible' claim_eligibility
- from generate_series(0,9) i;
+ from generate_series(0,12) i;
  create temporary table sport as select 'swim' as name,'2026-12-13 18:00Z'::timestamptz-i*interval '1 day' start_time,'2026-12-13 19:00Z'::timestamptz-i*interval '1 day' end_time,3600 duration_sec from generate_series(0,5)i cross join generate_series(1,2)duplicate`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scores := map[string]int{}
-	for i := 0; i <= 9; i++ {
+	for i := 0; i <= 12; i++ {
 		scores[subtractDays("2026-12-14", i)] = 60
 	}
 	scores["2026-12-14"] = 80
 	raw, _ := json.Marshal(scores)
 	build := dbtmetrics.InsightPatternsSQL
 	run := func() map[string]int {
-		rows, err := tx.Query(ctx, build("sport", "energy_snapshots", "hourly_metrics"), "2026-12-14", string(raw), "Europe/Belgrade", 540, time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC), time.Date(2026, 12, 14, 19, 30, 0, 0, time.UTC), -1)
+		rows, err := tx.Query(ctx, build("sport", "energy_snapshots", "hourly_metrics", "completed_night_sleep"), "2026-12-14", string(raw), "Europe/Belgrade", 540, time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC), time.Date(2026, 12, 14, 19, 30, 0, 0, time.UTC), -1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestPatternSQL(t *testing.T) {
 		}
 		return got
 	}
-	if g := run(); g["after_sport"] != 5 || g["sleep"] != 7 || g["recovery"] != 7 {
+	if g := run(); g["after_sport"] != 5 || g["sleep"] != 10 || g["recovery"] != 10 {
 		t.Fatal(g)
 	}
 	if _, err := tx.Exec(ctx, `insert into completed_night_sleep
@@ -144,7 +144,7 @@ func TestPatternSQL(t *testing.T) {
 	}
 	raw, _ = json.Marshal(scores)
 	build = dbtmetrics.DiaryPatternsSQL
-	if g := run(); g["after_sport"] != 8 || g["recovery"] != 8 || g["sleep"] != 8 {
+	if g := run(); g["after_sport"] != 8 || g["recovery"] != 11 || g["sleep"] != 11 {
 		t.Fatal(g)
 	}
 	build = dbtmetrics.InsightPatternsSQL
@@ -223,7 +223,7 @@ func TestPatternHistory(t *testing.T) {
  from generate_series(0,49)i;
  create temporary table movement as select 'active_energy' metric_name,('2026-12-14'::date-i)::text||' '||lpad(h::text,2,'0')||':00' as hour,
  'phone' as source,case when h=case when i=0 then 8 else 13 end then 10 else 1 end avg_val
- from generate_series(0,7)i cross join generate_series(8,13)h`)
+ from generate_series(0,10)i cross join generate_series(8,13)h`)
 	scores := map[string]int{}
 	for n := 0; n <= 12; n++ {
 		v := 60
@@ -236,7 +236,7 @@ func TestPatternHistory(t *testing.T) {
 		t.Helper()
 		raw, _ := json.Marshal(scores)
 		start := time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC)
-		rows, err := tx.Query(ctx, dbtmetrics.InsightPatternsSQL("sport", "banks", "movement"), "2026-12-14", string(raw), "Europe/Belgrade", 600, start, start.Add(30*time.Minute), 90)
+		rows, err := tx.Query(ctx, dbtmetrics.InsightPatternsSQL("sport", "banks", "movement", "completed_night_sleep"), "2026-12-14", string(raw), "Europe/Belgrade", 600, start, start.Add(30*time.Minute), 90)
 		if err != nil {
 			t.Fatal(err)
 		}

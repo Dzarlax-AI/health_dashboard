@@ -29,7 +29,7 @@ func TestLatestDateFollowsTheDayOfIndexZero(t *testing.T) {
 func TestRecoverySectionShowsLatestValueNotAverage(t *testing.T) {
 	var hrv, rhr []float64
 	var rows []DailyHealthMetrics
-	for i := 0; i < 12; i++ {
+	for i := 0; i < 16; i++ {
 		day := daysBefore("2026-12-07", i)
 		v, r := 40.0, 60.0
 		if i == 0 {
@@ -53,4 +53,38 @@ func TestRecoverySectionShowsLatestValueNotAverage(t *testing.T) {
 	if sec.Details[0].Value != "40 ms" {
 		t.Errorf("HRV value = %q, want the latest day's 40 ms", sec.Details[0].Value)
 	}
+}
+
+// The section is judged by the night values the readiness score is counted from, by calendar
+// distance, never by the day averages next to them.
+func TestRecoverySectionReadsTheNights(t *testing.T) {
+	d := RawMetrics{LastDate: "2026-12-07", NightWindow: true, HRV: repeated(20, 30), RHR: repeated(20, 70)}
+	for i := 1; i < 20; i++ { // no night of the last date
+		hrv, hr := 50.0, 55.0
+		if i < 7 {
+			hrv, hr = 70, 50
+		}
+		d.NightHRV = append(d.NightHRV, NightValue{Date: daysBefore("2026-12-07", i), Value: hrv})
+		d.NightHR = append(d.NightHR, NightValue{Date: daysBefore("2026-12-07", i), Value: hr})
+	}
+	sec := scoreRecovery(d, GetStrings("en"))
+	if sec == nil || sec.Status != "good" || len(sec.Details) != 2 {
+		t.Fatalf("section = %+v", sec)
+	}
+	if got := sec.Details[1]; got.Label != "Heart rate in sleep" || got.Value != "50 bpm" || got.AsOf != "2026-12-06" {
+		t.Fatalf("night heart rate = %+v", got)
+	}
+	// Six baseline nights are not a norm: the readiness score has no such component either.
+	d.NightHRV, d.NightHR = d.NightHRV[:12], d.NightHR[:12]
+	if sec := scoreRecovery(d, GetStrings("en")); sec == nil || sec.Status != "" {
+		t.Fatalf("judged without a norm: %+v", sec)
+	}
+}
+
+func repeated(n int, v float64) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = v
+	}
+	return out
 }

@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"context"
 	"fmt"
 	"testing"
 )
@@ -24,7 +23,7 @@ func TestNightWindowMetricPointsUsesTheMainSleepEpisode(t *testing.T) {
 		insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
 			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
 		values ('2031-03-01',7,'watch','e','h1','complete','plausible','final','eligible',now(),'v1','2031-02-28 12:00:00+00','2031-03-01 12:00:00+00'),
-		       ('2031-03-02',7,'watch','e','h2','complete','plausible','final','ineligible',now(),'v1','2031-03-01 12:00:00+00','2031-03-02 12:00:00+00'),
+		       ('2031-03-02',1,'watch','e','h2','complete','outlier','final','ineligible',now(),'v1','2031-03-01 12:00:00+00','2031-03-02 12:00:00+00'),
 		       ('2031-03-03',7,'watch','e','h3','complete','plausible','final','eligible',now(),'v1','2031-03-02 12:00:00+00','2031-03-03 12:00:00+00'),
 		       ('2031-07-01',8,'watch','e','h4','complete','plausible','final','eligible',now(),'v1','2031-06-30 19:00:00+00','2031-07-01 19:00:00+00'),
 		       ('2031-08-01',8,'watch','e','h5','complete','plausible','final','eligible',now(),'v1','2031-07-31 19:00:00+00','2031-08-01 19:00:00+00');
@@ -57,12 +56,12 @@ func TestNightWindowMetricPointsUsesTheMainSleepEpisode(t *testing.T) {
 		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
 		t.Fatal(err)
 	}
-	got, err := unit.NightWindowMetricPoints(ctx, "2031-03-01", "2031-08-01", InsightNightRespiratoryRate, InsightNightSpO2)
+	got, err := unit.NightWindowObservedMetricPoints(ctx, "2031-03-01", "2031-08-01", InsightNightRespiratoryRate, InsightNightSpO2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Daytime readings inside the noon-to-noon coverage (16:00, the nap), the
-	// episode end (06:00), suspect points, ineligible nights and nights without
+	// episode end (06:00), suspect points, implausible nights and nights without
 	// an episode are excluded, as are NULL quantities; the episode start is
 	// included. The +0000 and +0100 renderings of one watch observation count once
 	// (the 16 br/min of the phone at the same instant is a distinct source). The +1400 and
@@ -117,10 +116,6 @@ func TestNightWindowObservedAcceptsProvisionalCompletePlausibleNights(t *testing
 			('respiratory_rate','2032-03-03 02:00:00 +0000','watch','br',17,'live','ok')
 		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
 		t.Fatal(err)
-	}
-	strict, err := unit.NightWindowMetricPoints(ctx, "2032-03-01", "2032-03-03", InsightNightRespiratoryRate)
-	if err != nil || len(strict) != 0 {
-		t.Fatalf("strict (claim-eligible) reader must not see provisional nights: %+v %v", strict, err)
 	}
 	observed, err := unit.NightWindowObservedMetricPoints(ctx, "2032-03-01", "2032-03-03", InsightNightRespiratoryRate)
 	if err != nil || len(observed) != 2 || observed[0].WakeDate != "2032-03-01" || observed[0].Value != 15 || observed[1].WakeDate != "2032-03-02" || observed[1].Value != 16 {
@@ -203,11 +198,6 @@ func TestNightWindowObservedBuildsProvisionalEpisodeFromStagePoints(t *testing.T
 			t.Fatalf("%s = %v, want %v (all %+v)", k, got[k], w, got)
 		}
 	}
-	strict, err := unit.NightWindowMetricPoints(ctx, "2032-04-02", "2032-04-04",
-		InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric)
-	if err != nil || len(strict) != 0 {
-		t.Fatalf("claim-eligible path must still reject partial nights: %+v %v", strict, err)
-	}
 }
 
 // The watch owns a complete night, but the app sent the ring's episode: the night
@@ -251,9 +241,6 @@ func TestNightWindowReadsTheOwnerWhenEpisodesAreAnotherSources(t *testing.T) {
 	want := []NightMetricPoint{{"2032-06-02", InsightNightSpO2, 95}, {"2032-06-02", InsightNightRespiratoryRate, 14}}
 	if fmt.Sprint(pts) != fmt.Sprint(want) {
 		t.Fatalf("points = %+v, want %+v", pts, want)
-	}
-	if pts, err = unit.NightWindowMetricPoints(ctx, "2032-06-02", "2032-06-02", InsightNightRespiratoryRate, InsightNightSpO2); err != nil || fmt.Sprint(pts) != fmt.Sprint(want) {
-		t.Fatalf("finalized points = %+v, %v", pts, err)
 	}
 	// An unfinished episode of the other source is no reason to read the stages.
 	if _, err := tx.Exec(ctx, `update completed_sleep_episode set capture_state='partial' where wake_date='2032-06-02'`); err != nil {
@@ -316,15 +303,11 @@ func TestNightWindowJoinsThePartsOfTheNight(t *testing.T) {
 		{"2032-05-02", InsightNightSpO2, 97}, {"2032-05-02", InsightNightSpO2, 98},
 		{"2032-05-03", InsightNightSpO2, 96}, {"2032-05-03", InsightNightSpO2, 97},
 	}
-	for name, read := range map[string]func(context.Context, string, string, ...string) ([]NightMetricPoint, error){
-		"finalized": unit.NightWindowMetricPoints, "observed": unit.NightWindowObservedMetricPoints,
-	} {
-		got, err := read(ctx, "2032-05-02", "2032-05-03", InsightNightSpO2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("%s: got %v, want %v", name, got, want)
-		}
+	got, err := unit.NightWindowObservedMetricPoints(ctx, "2032-05-02", "2032-05-03", InsightNightSpO2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

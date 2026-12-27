@@ -6,7 +6,8 @@
 --    itself. Metrics that grow or fall through the day (steps, load, energy) hold
 --    the value at the asked hour on every date, so an unfinished day is compared
 --    with the same hours of other days.
--- usual is the median of the 28 days before (at least 14 values), spread the
+-- usual is the median of the 28 days before (at least 14 values), of the nights
+-- D-29..D-7 for night heart rate and HRV (the readiness norm), spread the
 -- robust deviation around it with a floor per metric. days_highest / days_lowest
 -- say "the highest (lowest) in N days", today included, and only when most of
 -- those days have a value. week and week_before are the means of the last seven
@@ -32,14 +33,16 @@ with params as (
     select a.date::date as d, a.hour::int as hour, coalesce(a.night_partial, false) as night_partial from {{ asked }} a
 ), vals as materialized (
     select s.metric, s.date::date as d, s.value::float8 as value from {{ series }} s where s.value is not null
+), base as materialized (
+    select v.metric, v.d, v.value from vals v cross join ask a cross join params p
+    where case when v.metric in ('night_hr','night_hrv') then v.d between a.d - 29 and a.d - 7
+               else v.d between a.d - p.norm_days and a.d - 1 end
 ), norm as (
     select v.metric, percentile_cont(0.5) within group (order by v.value) as usual, count(*) as norm_n
-    from vals v cross join ask a cross join params p
-    where v.d between a.d - p.norm_days and a.d - 1 group by v.metric, p.min_days having count(*) >= p.min_days
+    from base v cross join params p group by v.metric, p.min_days having count(*) >= p.min_days
 ), spread as (
     select v.metric, 1.4826 * percentile_cont(0.5) within group (order by abs(v.value - n.usual)) as mad
-    from vals v join norm n using (metric) cross join ask a cross join params p
-    where v.d between a.d - p.norm_days and a.d - 1 group by v.metric
+    from base v join norm n using (metric) group by v.metric
 ), measured as (
     select a.d, a.hour, a.night_partial, c.*, t.value, n.usual, n.norm_n, greatest(s.mad, c.min_delta / 1.5) as spread,
            a.d - coalesce(h.higher, h.first) as run_high, a.d - coalesce(h.lower, h.first) as run_low,

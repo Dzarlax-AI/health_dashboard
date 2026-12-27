@@ -398,19 +398,18 @@ func ahead(this PastSession, past []PastSession, of func(PastSession) *float64, 
 	return len(past)
 }
 
-// meanOf needs the value in every session and at least three of them.
+// meanOf is the usual value by the rule of workout_usual_v1: at least three
+// sessions of the list have their own.
 func meanOf(list []PastSession, of func(PastSession) *float64) *float64 {
-	if len(list) < 3 {
+	sum, n := 0.0, 0
+	for _, p := range list {
+		if v := of(p); v != nil {
+			sum, n = sum+*v, n+1
+		}
+	}
+	if n < 3 {
 		return nil
 	}
-	sum := 0.0
-	for _, p := range list {
-		v := of(p)
-		if v == nil {
-			return nil
-		}
-		sum += *v
-	}
-	sum /= float64(len(list))
+	sum /= float64(n)
 	return &sum
 }

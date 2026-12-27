@@ -19,9 +19,10 @@ import (
 // SleepDurationBalanceAlgorithmVersion identifies the transparent accounting
 // implementation. v2 (sleep #32, D-3, plan 5a p.3): default 7 h goal with a
 // goal_source, balance over measured periods only (from 6 of 14), state
-// "partial" for 6-13. It is deliberately separate from any future model of sleep
+// "partial" for 6-13. v3: a night that is over counts before the phone closes its
+// period (withFinishedNights). It is deliberately separate from any future model of sleep
 // need, readiness, or recommendation.
-const SleepDurationBalanceAlgorithmVersion = "sleep-duration-balance-v2"
+const SleepDurationBalanceAlgorithmVersion = "sleep-duration-balance-v3"
 
 // SleepPeriodCoverageCommitment attests that the controlled adapter read one
 // complete tenant-local noon-to-noon window. A complete window may contain no
@@ -195,9 +196,12 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 		  -- live correction.
 		  NOT (COALESCE((SELECT processing_kind FROM health_records WHERE id=$9),'') = 'history'
 		       AND COALESCE((SELECT processing_kind FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),'') <> 'history')
-		  AND (COALESCE((SELECT received_at FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),
+		  -- An ordinary period replaces a history one even when it is processed later.
+		  AND ((COALESCE((SELECT processing_kind FROM health_records WHERE id=$9),'') <> 'history'
+		        AND COALESCE((SELECT processing_kind FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),'') = 'history')
+		   OR (COALESCE((SELECT received_at FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),
 		            sleep_period_coverage.observed_at), COALESCE(sleep_period_coverage.ingest_record_id,0))
-		  <= (COALESCE((SELECT received_at FROM health_records WHERE id=$9),excluded.observed_at),$9))`,
+		  <= (COALESCE((SELECT received_at FROM health_records WHERE id=$9),excluded.observed_at),$9)))`,
 		coverage.WakeDate, coverage.SourceEpoch, coverage.CaptureCompleteness, coverage.CoverageGeneration,
 		coverage.CoveredIntervalStart, coverage.CoveredIntervalEnd, coverage.ObservedAt, coverage.InputHash, recordID,
 	)
@@ -508,6 +512,9 @@ func (s *DB) computeSleepDurationBalanceInUnit(ctx context.Context, wakeDate str
 	}
 	coverage, err := s.listSleepPeriodCoverage(ctx, windowStart, wakeDate)
 	if err != nil {
+		return sleepBalanceComputation{}, err
+	}
+	if coverage, err = s.withFinishedNights(ctx, windowStart, wakeDate, coverage); err != nil {
 		return sleepBalanceComputation{}, err
 	}
 	episodes, err := s.listCompletedSleepEpisodes(ctx, windowStart, wakeDate, loc)

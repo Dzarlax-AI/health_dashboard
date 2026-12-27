@@ -493,36 +493,24 @@ func TestRecordWakeCheckinEvidenceAnnotatesCanonicalMetric(t *testing.T) {
 	}
 }
 
-func TestTypicalDerivedWakeMinutesIgnoresRowsOutsideCalendarWindow(t *testing.T) {
+func TestTypicalWakeMinutesIgnoresRowsOutsideCalendarWindow(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	loc := testWakeLocation(t)
 
 	for day := 1; day <= 7; day++ {
-		metric := validWakeMetric()
-		date := time.Date(2026, 6, day, 0, 0, 0, 0, loc)
 		wake := time.Date(2026, 6, day, 5, day, 0, 0, loc)
-		metric.MetricDate = date.Format("2006-01-02")
-		metric.ValueTimestamp = &wake
-		if err := db.SaveDerivedMetric(metric); err != nil {
-			t.Fatal(err)
-		}
+		saveWakeDay(t, db, wake.Format(time.DateOnly), wake)
 	}
-	if _, ok, err := db.typicalDerivedWakeMinutes("2026-08-05", 14, loc); err != nil || ok {
+	if _, ok, err := db.typicalWakeMinutes("2026-08-05", 14, loc); err != nil || ok {
 		t.Fatalf("stale-only baseline ok=%v err=%v, want unavailable", ok, err)
 	}
 
 	for day := 22; day <= 28; day++ {
-		metric := validWakeMetric()
-		date := time.Date(2026, 7, day, 0, 0, 0, 0, loc)
 		wake := time.Date(2026, 7, day, 7, day-22, 0, 0, loc)
-		metric.MetricDate = date.Format("2006-01-02")
-		metric.ValueTimestamp = &wake
-		if err := db.SaveDerivedMetric(metric); err != nil {
-			t.Fatal(err)
-		}
+		saveWakeDay(t, db, wake.Format(time.DateOnly), wake)
 	}
-	minutes, ok, err := db.typicalDerivedWakeMinutes("2026-08-05", 14, loc)
+	minutes, ok, err := db.typicalWakeMinutes("2026-08-05", 14, loc)
 	if err != nil || !ok || minutes != 7*60+3 {
 		t.Fatalf("recent baseline minutes=%d ok=%v err=%v", minutes, ok, err)
 	}

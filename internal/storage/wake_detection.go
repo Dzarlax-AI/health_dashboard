@@ -163,7 +163,7 @@ func (s *DB) ComputeMorningWakeStatus(localDate string, loc *time.Location, now 
 	if err != nil {
 		return MorningWakeStatus{Confidence: WakeConfidenceLow, Reason: "steps_query_error"}, err
 	}
-	typicalMin, typicalOK, err := typicalDerivedWakeMinutes(ctx, tx, localDate, 14, loc)
+	typicalMin, typicalOK, err := typicalWakeMinutes(ctx, tx, localDate, 14, loc)
 	if err != nil {
 		return MorningWakeStatus{Confidence: WakeConfidenceLow, Reason: "typical_query_error"}, err
 	}
@@ -309,7 +309,23 @@ func queryWakeCandidateSQL(ctx context.Context, queryer wakeQueryer, localDate s
 	if latest != nil {
 		candidate.LatestIngest = *latest
 	}
-	return candidate, true, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return wakeCandidate{}, false, err
+	}
+	// The time of waking is the one of the stored night; the candidate tells which
+	// data came last and stands in until the night is computed or without stages.
+	stored, err := queryer.Query(ctx, `select wake_at from grid_sleep_days where date = $1 and wake_at is not null`, localDate)
+	if err != nil {
+		return wakeCandidate{}, false, err
+	}
+	defer stored.Close()
+	if stored.Next() {
+		if err := stored.Scan(&candidate.Wake); err != nil {
+			return wakeCandidate{}, false, err
+		}
+	}
+	return candidate, true, stored.Err()
 }
 
 func derefWakeString(value *string) string {
@@ -553,46 +569,28 @@ func postWakeSteps(ctx context.Context, queryer interface {
 	return steps.Float64, nil
 }
 
-func typicalDerivedWakeMinutes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) (int, bool, error) {
+// typicalWakeMinutes is the median waking of the nights of grid_sleep_days on the
+// days dates before beforeDate, at least seven of them.
+func typicalWakeMinutes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) (int, bool, error) {
 	if days <= 0 {
 		days = 14
 	}
-	rows, err := queryer.Query(ctx, `
-		SELECT value_timestamp
-		  FROM derived_metrics
-		 WHERE metric_name=$1
-		   AND metric_date < $2
-		   AND metric_date >= $2::date - $3::int
-		 ORDER BY metric_date DESC
-		 LIMIT $3
-	`, DerivedMetricWakeTime, beforeDate, days)
-	if err != nil {
+	times, err := recordedWakeTimes(ctx, queryer, beforeDate, days, loc)
+	if err != nil || len(times) < 7 {
 		return 0, false, err
 	}
-	defer rows.Close()
-	var minutes []int
-	for rows.Next() {
-		var wake time.Time
-		if err := rows.Scan(&wake); err != nil {
-			return 0, false, err
-		}
-		local := wake.In(loc)
-		minutes = append(minutes, local.Hour()*60+local.Minute())
-	}
-	if err := rows.Err(); err != nil {
-		return 0, false, err
-	}
-	if len(minutes) < 7 {
-		return 0, false, nil
+	minutes := make([]int, len(times))
+	for i, t := range times {
+		minutes[i] = t.Minutes
 	}
 	sort.Ints(minutes)
 	return minutes[len(minutes)/2], true, nil
 }
 
-func (s *DB) typicalDerivedWakeMinutes(beforeDate string, days int, loc *time.Location) (int, bool, error) {
+func (s *DB) typicalWakeMinutes(beforeDate string, days int, loc *time.Location) (int, bool, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	return typicalDerivedWakeMinutes(ctx, s.pool, beforeDate, days, loc)
+	return typicalWakeMinutes(ctx, s.pool, beforeDate, days, loc)
 }
 
 func (s *DB) saveWakeStatus(localDate string, status MorningWakeStatus, now time.Time) error {

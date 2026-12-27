@@ -78,17 +78,17 @@ func TestNormalizeMorningInsightEvidenceKeepsOnlyCurrentComparableFinalBaseline(
 		return MorningInsightEvidence{
 			Date: "2026-09-30",
 			NightSleep: &MorningReportSleep{ReportDate: "2026-09-30", Date: "2026-09-30", Hours: &hours,
-				BaselineHours: &baseline, BaselineNights: 7, Capture: NightCaptureComplete,
+				BaselineHours: &baseline, BaselineNights: 10, Capture: NightCaptureComplete,
 				Assessment: NightDurationPlausible, Finalization: NightFinalFinal},
 			PreliminaryOptions: &PreliminaryMorningInsightOptions{Activity: []MorningInsightOption{{ID: "forged", Text: "untrusted"}}},
 		}
 	}
 	evidence := base()
-	if NormalizeMorningInsightEvidence(&evidence, "en") || evidence.PreliminaryOptions != nil || evidence.NightSleep.BaselineHours == nil || evidence.NightSleep.BaselineNights != 7 {
+	if NormalizeMorningInsightEvidence(&evidence, "en") || evidence.PreliminaryOptions != nil || evidence.NightSleep.BaselineHours == nil || evidence.NightSleep.BaselineNights != 10 {
 		t.Fatalf("current final baseline should survive and supplied options should be cleared: %#v", evidence)
 	}
 	insufficient := base()
-	insufficient.NightSleep.BaselineNights = 6
+	insufficient.NightSleep.BaselineNights = 9
 	if NormalizeMorningInsightEvidence(&insufficient, "en") || insufficient.NightSleep.BaselineHours != nil || insufficient.NightSleep.BaselineNights != 0 {
 		t.Fatalf("insufficient baseline survived normalization: %#v", insufficient.NightSleep)
 	}

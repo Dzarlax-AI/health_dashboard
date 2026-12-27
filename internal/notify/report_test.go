@@ -165,12 +165,12 @@ func TestMorningSleepContextIsCurrentDatedAndVisibleInPlainAndRich(t *testing.T)
 	briefing.Date = "2026-06-15"
 	sleep := health.MorningReportSleep{
 		ReportDate: "2026-06-15", Date: "2026-06-15", Hours: &hours,
-		BaselineHours: &baseline, BaselineNights: 8, Capture: health.NightCaptureComplete,
+		BaselineHours: &baseline, BaselineNights: 12, Capture: health.NightCaptureComplete,
 		Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal,
 	}
 	blocks := map[string]string{ai.BlockSleep: "The duration is close to your usual range."}
 	plain := formatMorning(briefing, blocks, "en", loc, freshness{}, false, sleep)
-	for _, want := range []string{sleep.ReportDate, "7 h 24 min", "Usual level: 7 h 6 min across 8 nights", "The duration is close to your usual range."} {
+	for _, want := range []string{sleep.ReportDate, "7 h 24 min", "Usual level: 7 h 6 min across 12 nights", "The duration is close to your usual range."} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("plain should include %q\nplain:\n%s", want, plain)
 		}
@@ -289,9 +289,9 @@ func TestMorningFormattersLocalizedSleepScenarios(t *testing.T) {
 		code, current, partial, unknown, duration, baseline, verdict, reason, action, aiSleep string
 	}
 	locales := []locale{
-		{"en", "Sleep for the night", "Sleep data are incomplete", "No sleep data for last night yet.", "7 h 30 min", "Usual level: 7 h across 8 nights", "Moderate", "Useful capacity, not a peak day.", "Keep the day controlled.", "Sleep duration is one useful data point."},
-		{"ru", "Сон за ночь", "Данные о сне неполные", "Данных о прошедшей ночи пока нет.", "7 ч 30 мин", "Обычный уровень: 7 ч за 8 ночей", "Умеренный день", "Ресурса достаточно, но это не день для максимальной нагрузки.", "Сохраняйте умеренный темп.", "Длительность сна — лишь один показатель."},
-		{"sr", "San za noć", "Podaci o snu su nepotpuni", "Podaci o protekloj noći još nisu dostupni.", "7 h 30 min", "Uobičajen nivo: 7 h tokom 8 noći", "Umeren dan", "Ima dovoljno kapaciteta, ali nije dan za maksimum.", "Držite umeren tempo.", "Trajanje sna je jedan koristan podatak."},
+		{"en", "Sleep for the night", "Sleep data are incomplete", "No sleep data for last night yet.", "7 h 30 min", "Usual level: 7 h across 12 nights", "Moderate", "Useful capacity, not a peak day.", "Keep the day controlled.", "Sleep duration is one useful data point."},
+		{"ru", "Сон за ночь", "Данные о сне неполные", "Данных о прошедшей ночи пока нет.", "7 ч 30 мин", "Обычный уровень: 7 ч за 12 ночей", "Умеренный день", "Ресурса достаточно, но это не день для максимальной нагрузки.", "Сохраняйте умеренный темп.", "Длительность сна — лишь один показатель."},
+		{"sr", "San za noć", "Podaci o snu su nepotpuni", "Podaci o protekloj noći još nisu dostupni.", "7 h 30 min", "Uobičajen nivo: 7 h tokom 12 noći", "Umeren dan", "Ima dovoljno kapaciteta, ali nije dan za maksimum.", "Držite umeren tempo.", "Trajanje sna je jedan koristan podatak."},
 	}
 	for _, loc := range locales {
 		for _, state := range []string{"complete", "partial", "stale", "missing"} {
@@ -302,7 +302,7 @@ func TestMorningFormattersLocalizedSleepScenarios(t *testing.T) {
 				briefing.ReadinessTip = loc.action
 				hours := 7.5
 				baseline := 7.0
-				sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: briefing.Date, Hours: &hours, BaselineHours: &baseline, BaselineNights: 8, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal}
+				sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: briefing.Date, Hours: &hours, BaselineHours: &baseline, BaselineNights: 12, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal}
 				want := loc.current
 				switch state {
 				case "partial":
@@ -711,9 +711,9 @@ func TestMorningReportFourDomainsUseDatedActivityAndDecisionFirst(t *testing.T) 
 func TestMorningFinalCanonicalNightTakesPrecedenceOverObservedEpisode(t *testing.T) {
 	b := sampleBriefing()
 	hours, baseline := 7.5, 7.25
-	sleep := health.MorningReportSleep{ReportDate: b.Date, Date: b.Date, Hours: &hours, BaselineHours: &baseline, BaselineNights: 8, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal, Observed: &health.MorningSleepReadiness{State: "observed_stable", Hours: 6, Wake: time.Date(2026, 6, 14, 7, 0, 0, 0, time.UTC)}}
+	sleep := health.MorningReportSleep{ReportDate: b.Date, Date: b.Date, Hours: &hours, BaselineHours: &baseline, BaselineNights: 12, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal, Observed: &health.MorningSleepReadiness{State: "observed_stable", Hours: 6, Wake: time.Date(2026, 6, 14, 7, 0, 0, 0, time.UTC)}}
 	for _, out := range []string{formatMorning(b, map[string]string{ai.BlockSleep: "Final night explanation."}, "en", time.UTC, freshness{}, false, sleep)} {
-		for _, want := range []string{"7 h 30 min", "Usual level: 7 h 15 min across 8 nights", "Final night explanation."} {
+		for _, want := range []string{"7 h 30 min", "Usual level: 7 h 15 min across 12 nights", "Final night explanation."} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("missing %q: %s", want, out)
 			}

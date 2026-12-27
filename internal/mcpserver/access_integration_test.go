@@ -129,7 +129,7 @@ func TestAccessMCPIsolatedTenantRoutingIntegration(t *testing.T) {
 		if err := db.SaveSettings(map[string]string{"mcp_fixture_marker": suffix, "sleep_duration_comparison_enabled": "true"}); err != nil {
 			t.Fatal(err)
 		}
-		for offset := 0; offset <= 7; offset++ {
+		for offset := 0; offset <= 10; offset++ {
 			day := wakeDate.AddDate(0, 0, -offset)
 			night := health.CompletedNightSleep{
 				WakeDate: day.Format(time.DateOnly), DurationHours: 7.5 + float64(index), Source: "synthetic-" + suffix,
@@ -144,6 +144,12 @@ func TestAccessMCPIsolatedTenantRoutingIntegration(t *testing.T) {
 			if err := db.SaveCompletedNightSleep(ctx, night, nil); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// The usual duration is stored by the calculation of grid_sleep_days.
+		schema := pgx.Identifier{user.SchemaName}.Sanitize()
+		if _, err := root.Exec(ctx, `INSERT INTO `+schema+`.grid_sleep_days (date, source, night_hours, usual_hours, nap_hours, total_hours, provisional, rule_version, computed_at)
+			SELECT wake_date, source, duration_hours, $1, 0, duration_hours, false, 1, '2000-01-01' FROM `+schema+`.completed_night_sleep`, 7.5+float64(index)); err != nil {
+			t.Fatal(err)
 		}
 	}
 	cfg := &AccessConfig{Enabled: true, Issuer: "https://fixture.cloudflareaccess.com", Audience: "mcp-fixture", UserMap: map[string]string{"alice@example.test": users[0].Username, "bob@example.test": users[1].Username}}
@@ -228,7 +234,7 @@ func TestAccessMCPIsolatedTenantRoutingIntegration(t *testing.T) {
 		}
 		fact := rawHTTP.Comparison
 		if !reflect.DeepEqual(fact, rawMCP.Result.Structured.Comparison) || fact.Source != "synthetic-"+want ||
-			fact.Status != health.SleepComparisonAvailable || *fact.DeltaMinutes != -42-60*index || *fact.EligibleNights != 7 {
+			fact.Status != health.SleepComparisonAvailable || *fact.DeltaMinutes != -42-60*index || *fact.EligibleNights != 10 {
 			t.Fatalf("HTTP/MCP fact mismatch for tenant %d: %+v / %+v", index, fact, rawMCP.Result.Structured.Comparison)
 		}
 		db, _, _, ok := manager.DBForUsername(ctx, users[index].Username)

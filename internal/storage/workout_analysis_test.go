@@ -122,8 +122,15 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	exec("ALTER TABLE ai_insight_attempts RENAME TO unavailable_attempts")
 	defer exec("ALTER TABLE unavailable_attempts RENAME TO ai_insight_attempts")
 	before := journalWriteFailures.Load()
-	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 5 {
-		t.Fatal("late import", err, calls)
+	// The imported week also joins the usual of the newer session, so its note is
+	// written again; one note per pass.
+	for range 2 {
+		if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil {
+			t.Fatal("late import", err, calls)
+		}
+	}
+	if calls != 6 {
+		t.Fatal("late import", calls)
 	}
 	var stored int
 	if err := db.pool.QueryRow(ctx, "SELECT count(*) FROM ai_briefing_blocks WHERE block LIKE 'WORKOUT:%' AND text<>''").Scan(&stored); err != nil || stored != 2 || journalWriteFailures.Load() == before {

@@ -2,11 +2,13 @@
 -- The one conclusion of a day at every local hour 4..23, rule 1. The first
 -- matching rule wins: pause, unwell, enough/recover (recover_sleep when sleep is short too), bed, easy, low,
 -- catch_up, room, then the calm ones, or learning while nothing is comparable. "Usual" is the median of the 28 days before (at least 10 values), for
--- load and energy at the same hour.
+-- load and energy at the same hour. The usual sleep is not counted here: every night
+-- brings its own (night_state_v1), by the nights of the same device, so a change of
+-- device is neither a short night nor a sleep debt.
 --  * dates: date, now_hour, now_part. now_part is the elapsed share of now_hour
 --    (1 for a past day); the usual of a running hour is read at that share.
 --    Hours after now_hour say what holds if nothing new arrives.
---  * days: date, score, sleep, night_partial, illness, sick and meh (the
+--  * days: date, score, sleep, sleep_usual, night_partial, illness, sick and meh (the
 --    person's own answer). A
 --    night is a sleep claim only when it is complete and lasts 3 hours or more. A
 --    low score of a partial night makes no claim: the rest may still arrive.
@@ -29,14 +31,13 @@ with recursive params as (
     select date, date::date as d, now_hour, now_part from {{ dates }} a
 ), day_rows as materialized (
     select date::date as d, score::float8 as score, coalesce(night_partial,false) as night_partial, illness, coalesce(sick,false) as sick, coalesce(meh,false) as meh,
-           case when not coalesce(night_partial,false) and sleep >= p.min_night then sleep::float8 end as sleep
+           case when not coalesce(night_partial,false) and sleep >= p.min_night then sleep::float8 end as sleep, sleep_usual::float8 as sleep_usual
     from {{ days }} s cross join params p
 ), hour_rows as materialized (
     select date::date as d, local_hour::int as h, load::float8 as load, bank::float8 as bank from {{ hours }} s
 ), usual_day as materialized (
     select a.d,
-           case when count(w.score) >= p.min_days then percentile_cont(0.5) within group (order by w.score) end as score,
-           case when count(w.sleep) >= p.min_days then percentile_cont(0.5) within group (order by w.sleep) end as sleep
+           case when count(w.score) >= p.min_days then percentile_cont(0.5) within group (order by w.score) end as score
     from asked a cross join params p left join day_rows w on w.d between a.d - 28 and a.d - 1
     group by a.d, p.min_days
 ), usual_hour as materialized (
@@ -53,24 +54,26 @@ with recursive params as (
            coalesce(t.illness = 'moderate' or t.sick, false) as unwell,
            exists (select 1 from day_rows i where i.illness = 'high' and i.d between a.d - p.illness_rest_days and a.d - 1) as after_illness,
            coalesce(t.night_partial,false) as night_partial,
-           t.sleep, ud.sleep as sleep_usual, s3.mean3 as sleep_3,
-           coalesce(t.sleep < p.short_night and t.sleep < coalesce(ud.sleep - p.short_gap, p.short_night), false) as short_night,
-           coalesce(s3.mean3 < ud.sleep - p.debt_gap, false) as sleep_debt,
+           t.sleep, coalesce(t.sleep_usual, s3.usual) as sleep_usual, s3.mean3 as sleep_3,
+           coalesce(t.sleep < p.short_night and t.sleep < coalesce(t.sleep_usual - p.short_gap, p.short_night), false) as short_night,
+           coalesce(s3.short3 > p.debt_gap, false) as sleep_debt,
            greatest(x.h, b.h) as data_hour, x.load, b.bank,
            case when x.h = a.now_hour then coalesce(u0.load + (u1.load - u0.load) * a.now_part, u1.load) else u1.load end as load_usual,
            case when b.h = a.now_hour then coalesce(v0.bank + (v1.bank - v0.bank) * a.now_part, v1.bank) else v1.bank end as bank_usual,
            exists (select 1 from {{ workouts }} w where w.date = a.date and w.end_hour <= g.h) as workout_done,
-           ud.score is not null or ud.sleep is not null
+           ud.score is not null or coalesce(t.sleep_usual, s3.usual) is not null
                or exists (select 1 from usual_hour u where u.d = a.d and coalesce(u.load, u.bank) is not null) as known
     from asked a cross join params p
     cross join lateral generate_series(p.first_hour, 23) as g(h)
     left join day_rows t on t.d = a.d
     left join usual_day ud on ud.d = a.d
-    -- Sleep debt: the last three nights on average; before tonight's
+    -- Sleep debt: how much shorter than usual the last three nights were on average; before tonight's
     -- night arrives, the three before it.
     cross join lateral (select case when t.sleep is null then 1 else 0 end as back) m
     left join lateral (
-        select avg(n.sleep) as mean3 from day_rows n where n.d between a.d - 2 - m.back and a.d - m.back having count(n.sleep) = 3
+        select avg(n.sleep) as mean3, case when count(n.sleep_usual) = 3 then avg(n.sleep_usual - n.sleep) end as short3,
+               (array_agg(n.sleep_usual order by n.d desc))[1] as usual
+        from day_rows n where n.d between a.d - 2 - m.back and a.d - m.back having count(n.sleep) = 3
     ) s3 on true
     left join lateral (
         select r.h, r.load from hour_rows r

@@ -395,6 +395,9 @@ func (s *DB) settleGridDirty(ctx context.Context, dates []string, today string) 
 		if validateGridDate(d) != nil || IsBeforeEarliestPlausibleHealthDate(d) || d > today {
 			continue
 		}
+		if err := s.markOwnNightBalanceDirty(ctx, d); err != nil {
+			return "", err
+		}
 		// A dirty today also rebuilds yesterday: yesterday's awake window can
 		// run past midnight (its day stress takes those hours) and its day
 		// value is final only once that window has ended, which happens today.

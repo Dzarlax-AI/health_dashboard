@@ -242,14 +242,17 @@ func TestWakeTimesBatchEqualsPerDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Nights on most days, a gap (imputed) on every 5th.
-	if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points(health_record_id,metric_name,date,source,qty,quality)
-		SELECT $1::bigint, m.metric, ($2::date + n)::text || m.clock || ' +0000', 'W', m.qty, 'ok'
+	if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points(health_record_id,units,metric_name,date,source,qty,quality)
+		SELECT $1::bigint, 'hr', m.metric, ($2::date + n)::text || m.clock || ' +0000', 'W', m.qty, 'ok'
 		FROM generate_series(0,34) n
 		CROSS JOIN (VALUES ('sleep_core',' 23:30:00',3.0),('sleep_deep',' 02:30:00',1.5),('sleep_rem',' 04:00:00',2.0)) m(metric,clock,qty)
 		WHERE n % 7 NOT IN (3,4)
 		UNION ALL -- a late night, 03:15 to 09:45, on one of the empty days
-		SELECT $1::bigint, 'sleep_core', ($2::date + n)::text || ' 03:15:00 +0000', 'W', 6.5, 'ok'
+		SELECT $1::bigint, 'hr', 'sleep_core', ($2::date + n)::text || ' 03:15:00 +0000', 'W', 6.5, 'ok'
 		FROM generate_series(0,34) n WHERE n % 7 = 4`, recordID, "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.refreshDeviceNights(ctx, "2026-01-01", "2026-02-06"); err != nil {
 		t.Fatal(err)
 	}
 	var dates []time.Time

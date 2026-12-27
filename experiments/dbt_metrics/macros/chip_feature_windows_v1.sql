@@ -17,6 +17,7 @@ with selected as (
            sum(value order by age) filter (where included and age<45) as sum45,
            sum(value*value order by age) filter (where included and age<45) as sqsum45,
            -- Prior-only baseline for z45: ages 1..45, so today never scores itself.
+           -- z45 needs 14 of them: two points give no usable SD (audit baselines F17).
            count(value) filter (where included and age between 1 and 45) as np45,
            sum(value order by age) filter (where included and age between 1 and 45) as psum45,
            sum(value*value order by age) filter (where included and age between 1 and 45) as psqsum45
@@ -25,8 +26,8 @@ with selected as (
 ), stats as (
     select *,case when n45>=2 then sum45/n45 end as mean45,
         case when n45>=2 then sqrt(greatest(0,(sqsum45-(n45*(sum45/n45))*(sum45/n45))/(n45-1))) end as sd45,
-        case when np45>=2 then psum45/np45 end as pmean45,
-        case when np45>=2 then sqrt(greatest(0,(psqsum45-(np45*(psum45/np45))*(psum45/np45))/(np45-1))) end as psd45
+        case when np45>=14 then psum45/np45 end as pmean45,
+        case when np45>=14 then sqrt(greatest(0,(psqsum45-(np45*(psum45/np45))*(psum45/np45))/(np45-1))) end as psd45
     from windows
 )
 select w.case_id,today,mean7,mean30,mean45,sd45,case when psd45>0 then (today-pmean45)/psd45 end as z45,

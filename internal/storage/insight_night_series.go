@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
 )
 
 // NightMetricPoint is one raw ok-quality reading inside the main-sleep window
@@ -28,8 +30,8 @@ const (
 	InsightNightSpO2            = "blood_oxygen_saturation"
 )
 
-// nightWindowPointsSQL selects the ok-quality points inside the main sleep
-// session of each eligible completed night. completed_sleep_episode holds the
+// nightWindowPointsSQLWith selects the ok-quality points inside the main sleep
+// session of each completed night that passes the filter. completed_sleep_episode holds the
 // night in parts split by awakenings of seconds to minutes, so the complete
 // episodes of the night's source and source epoch (an episode left from
 // another epoch is stale) are joined across gaps of at most 30 minutes and the
@@ -47,8 +49,6 @@ const (
 // rendering, then the bytewise-first date, is the one counted. A distinct
 // quantity, unit or source at the same instant stays distinct. NULL quantities
 // are skipped.
-var nightWindowPointsSQL = nightWindowPointsSQLWith(`n.claim_eligibility = 'eligible'`, false)
-
 // nightObservedPredicate is the morning (observed) night filter: a plausible
 // night counts while the app still marks it partial (the noon-to-noon coverage
 // window has not closed), as in readiness formula 5
@@ -56,8 +56,8 @@ var nightWindowPointsSQL = nightWindowPointsSQLWith(`n.claim_eligibility = 'elig
 const nightObservedPredicate = `n.capture_completeness IN ('complete','partial') AND n.duration_assessment = 'plausible'`
 
 // nightWindowObservedPointsSQL is the same window for a morning snapshot taken
-// before the night is finalized (claim eligibility stays 'ineligible' until
-// 18:00): plausible complete or partial nights are accepted whatever their
+// before the phone confirmed the night (claim eligibility is 'ineligible' until
+// then): plausible complete or partial nights are accepted whatever their
 // finalization state. A partial night without stored episodes takes the parts
 // from the night source's stage points like readiness_night_vitals_v1 (stage
 // intervals inside the covered interval) and joins them by the same 30 minute
@@ -194,19 +194,12 @@ func nightCoverPointsSQLWith(nightPredicate string) string {
 }
 
 var (
-	nightCoverPointsSQL         = nightCoverPointsSQLWith(`n.claim_eligibility = 'eligible'`)
 	nightCoverObservedPointsSQL = nightCoverPointsSQLWith(nightObservedPredicate)
 )
 
-// NightWindowMetricPoints returns the raw points of the requested metrics for
-// eligible nights with wake dates in [fromWake, toWake], in time order within a
-// night.
-func (s *DB) NightWindowMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
-	return s.nightWindowMetricPoints(ctx, nightWindowPointsSQL, nightCoverPointsSQL, fromWake, toWake, metrics)
-}
-
-// NightWindowObservedMetricPoints is NightWindowMetricPoints for a snapshot of
-// a night that may not be finalized yet (see nightWindowObservedPointsSQL).
+// NightWindowObservedMetricPoints returns the raw points of the requested metrics for the
+// nights with wake dates in [fromWake, toWake], in time order within a night. The last
+// night may still go on (see nightWindowObservedPointsSQL).
 func (s *DB) NightWindowObservedMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
 	return s.nightWindowMetricPoints(ctx, nightWindowObservedPointsSQL, nightCoverObservedPointsSQL, fromWake, toWake, metrics)
 }
@@ -280,7 +273,7 @@ func IsMonitorSeriesKey(key string) bool { return monitorSeriesKeys[key] }
 
 // MonitorSeries returns the per-day values of one monitor tile over
 // [from, to], read from the same sources as the insight_day monitor:
-// resting heart rate and HRV are the daily means of daily_scores; breathing
+// heart rate and HRV are those of the night (wake date); breathing
 // and SpO2 are the means of the main-sleep window readings per wake date; the
 // wrist temperature is the last sleeping sample of the night. A day without a
 // value has no point (never zero).
@@ -314,15 +307,30 @@ func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]Monitor
 	}
 	switch key {
 	case "resting_hr", "hrv":
-		col := "rhr_avg"
+		// The night series the tile reads, not the day's resting heart rate and HRV.
+		channel := health.NightChannelHR
 		if key == "hrv" {
-			col = "hrv_avg"
+			channel = health.NightChannelHRV
 		}
-		rows, err := s.pool.Query(ctx, `SELECT date, `+col+` FROM daily_scores WHERE date >= $1 AND date <= $2 AND `+col+` > 0 ORDER BY date`, from, to)
+		nights, err := s.StoredNightSeriesContext(ctx, from, to)
 		if err != nil {
 			return nil, err
 		}
-		return scanMonitorSeries(rows)
+		day, err := time.Parse(time.DateOnly, from)
+		if err != nil {
+			return nil, err
+		}
+		var out []MonitorSeriesPoint
+		for date := from; date <= to; date = day.Format(time.DateOnly) {
+			if o := nights.Observation(date, channel); o != nil && o.Value > 0 {
+				out = append(out, MonitorSeriesPoint{Date: date, Value: o.Value})
+			}
+			day = day.AddDate(0, 0, 1)
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+		return s.dayValuesWithoutNights(ctx, key, channel, from, to)
 	case "respiratory_rate", "spo2":
 		metric := InsightNightRespiratoryRate
 		if key == "spo2" {
@@ -351,6 +359,22 @@ func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]Monitor
 		return out, nil
 	}
 	return nil, fmt.Errorf("unknown monitor series %q", key)
+}
+
+// dayValuesWithoutNights is the day's own series for a person who never had a night value of
+// the channel: the tile has no number to disagree with, and what is measured is shown. With
+// any night value it is empty: a chart never mixes the two metrics.
+func (s *DB) dayValuesWithoutNights(ctx context.Context, key, channel, from, to string) ([]MonitorSeriesPoint, error) {
+	col := "rhr_avg"
+	if key == "hrv" {
+		col = "hrv_avg"
+	}
+	rows, err := s.pool.Query(ctx, `select date, `+col+` from daily_scores where date between $1 and $2 and `+col+` > 0
+		and not exists (select 1 from grid_device_nights where channel = $3 and value > 0) order by date`, from, to, channel)
+	if err != nil {
+		return nil, err
+	}
+	return scanMonitorSeries(rows)
 }
 
 // storedMonitorSeries is MonitorSeries of a night metric over the rows of the

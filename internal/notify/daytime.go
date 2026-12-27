@@ -69,7 +69,7 @@ func evaluateDaytimeGuidance(ctx context.Context, db *storage.DB, cfg Config, no
 		return nil, nil
 	}
 	night := nights[0]
-	if !night.IsDefinitiveClaimEligible() || night.InputHash == "" || night.FinalizedAt == nil || !night.FinalizedAt.After(morning.PreparedAt) || night.FinalizedAt.After(now) || night.InputHash == archived.Sleep.InputHash {
+	if !night.IsDefinitiveClaimEligible() || night.InputHash == "" || !night.ObservedAt.After(morning.PreparedAt) || night.InputHash == archived.Sleep.InputHash {
 		return nil, nil
 	}
 	if changed, e := sleepChangedGuidance(ctx, db, archived, briefing, cfg.Lang); e != nil {

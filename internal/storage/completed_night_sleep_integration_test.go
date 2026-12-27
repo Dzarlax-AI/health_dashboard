@@ -5,14 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/health"
 )
 
 // This is deliberately DB-backed: the safety boundary is the exact join
 // between an adapter commitment and its raw night_sleep_total point, not the
 // pure B0 calculation alone.
-func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) {
+func TestCompletedNightSleepRequiresCommittedRawPoint(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
@@ -47,79 +46,13 @@ func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) 
 	if err := db.ReconcileCompletedNightSleep(ctx, wakeDate, morning); err != nil {
 		t.Fatalf("reconcile morning: %v", err)
 	}
-	nights, err := db.ListCompletedNightSleep(ctx, wakeDate, wakeDate)
+	nights, err := storedNights(t, db, wakeDate, wakeDate)
 	if err != nil || len(nights) != 1 {
 		t.Fatalf("read canonical night: nights=%#v err=%v", nights, err)
 	}
-	if got := nights[0]; got.DurationHours != 7.25 || got.FinalizationState != health.NightFinalProvisional || got.ClaimEligibility != health.NightClaimIneligible {
+	// A complete record is final at once: nothing waits for the evening.
+	if got := nights[0]; got.DurationHours != 7.25 || got.FinalizationState != health.NightFinalFinal || got.ClaimEligibility != health.NightClaimEligible || got.FinalizedAt == nil {
 		t.Fatalf("morning canonical night = %#v", got)
-	}
-
-	// The periodic finalizer must reuse the canonical writer's assessment and
-	// eligibility rules for outliers and partial captures as well as the normal night.
-	// The canonical rows (outlier, partial capture, legacy) were produced once by
-	// the former Go CanonicalizeCompletedNight and are pinned as a golden fixture;
-	// the completed_night_sleep_v1 macro is the only formula source now.
-	var canonicalRows []health.CompletedNightSleep
-	goldenfix.Read(t, "completed_night_inputs.json", &canonicalRows)
-	if len(canonicalRows) != 3 {
-		t.Fatalf("fixture has %d rows", len(canonicalRows))
-	}
-	for _, canonical := range canonicalRows[:2] {
-		if err := db.SaveCompletedNightSleep(ctx, canonical, nil); err != nil {
-			t.Fatalf("save %s: %v", canonical.WakeDate, err)
-		}
-	}
-	// Legacy rows may claim complete/plausible without coverage metadata. The
-	// historical finalizer trusted those persisted fields, kept the assessment,
-	// and preserved an existing finalized_at value.
-	legacyDate := "2026-09-07"
-	legacy := canonicalRows[2]
-	if err := db.SaveCompletedNightSleep(ctx, legacy, nil); err != nil {
-		t.Fatalf("save legacy row: %v", err)
-	}
-	legacyFinalizedAt := time.Date(2026, 9, 7, 18, 5, 0, 0, loc)
-	if _, err := db.pool.Exec(ctx, `update completed_night_sleep set duration_hours=15,coverage_generation=null,covered_interval_start=null,covered_interval_end=null,finalized_at=$2 where wake_date=$1`, legacyDate, legacyFinalizedAt); err != nil {
-		t.Fatalf("prepare legacy row: %v", err)
-	}
-
-	evening := time.Date(2026, 9, 10, 19, 0, 0, 0, loc)
-	if err := db.FinalizeCompletedNightSleep(ctx, evening); err != nil {
-		t.Fatalf("finalize evening: %v", err)
-	}
-	nights, err = db.ListCompletedNightSleep(ctx, wakeDate, wakeDate)
-	if err != nil || len(nights) != 1 {
-		t.Fatalf("read finalized night: nights=%#v err=%v", nights, err)
-	}
-	if got := nights[0]; got.FinalizationState != health.NightFinalFinal || got.ClaimEligibility != health.NightClaimEligible || got.FinalizedAt == nil || !got.FinalizedAt.Equal(evening) {
-		t.Fatalf("finalized canonical night = %#v", got)
-	}
-	// Re-running the periodic writer must preserve the first finalization instant.
-	if err := db.FinalizeCompletedNightSleep(ctx, evening.Add(time.Hour)); err != nil {
-		t.Fatalf("repeat finalization: %v", err)
-	}
-	nights, err = db.ListCompletedNightSleep(ctx, wakeDate, wakeDate)
-	if err != nil || len(nights) != 1 || nights[0].FinalizedAt == nil || !nights[0].FinalizedAt.Equal(evening) {
-		t.Fatalf("repeat finalization changed timestamp: %#v err=%v", nights, err)
-	}
-	earlier, err := db.ListCompletedNightSleep(ctx, "2026-09-08", "2026-09-09")
-	if err != nil || len(earlier) != 2 {
-		t.Fatalf("read finalized outlier/partial nights: %#v %v", earlier, err)
-	}
-	for _, night := range earlier {
-		if night.FinalizationState != health.NightFinalFinal || night.ClaimEligibility != health.NightClaimIneligible || night.FinalizedAt == nil {
-			t.Fatalf("invalid finalized non-claim state: %#v", night)
-		}
-	}
-	if earlier[0].DurationAssessment != health.NightDurationOutlier || earlier[1].DurationAssessment != health.NightDurationPlausible {
-		t.Fatalf("finalizer changed assessments: %#v", earlier)
-	}
-	legacyRows, err := db.ListCompletedNightSleep(ctx, legacyDate, legacyDate)
-	if err != nil || len(legacyRows) != 1 {
-		t.Fatalf("read finalized legacy row: %#v %v", legacyRows, err)
-	}
-	if got := legacyRows[0]; got.FinalizationState != health.NightFinalFinal || got.ClaimEligibility != health.NightClaimEligible || got.DurationAssessment != health.NightDurationPlausible || got.CaptureCompleteness != health.NightCaptureComplete || got.FinalizedAt == nil || !got.FinalizedAt.Equal(legacyFinalizedAt) {
-		t.Fatalf("legacy row behavior changed: %#v", got)
 	}
 }
 
@@ -148,4 +81,23 @@ func TestNightCoverageIdenticalReplayPreservesOriginalObservation(t *testing.T) 
 	}
 	// Receipt time and opaque generation do not order different inputs: a
 	// delayed replay and a legitimate correction remain indistinguishable.
+}
+
+// storedNights reads completed_night_sleep itself: the writer's own rows.
+func storedNights(t *testing.T, db *DB, from, to string) (nights []health.CompletedNightSleep, err error) {
+	t.Helper()
+	rows, err := db.pool.Query(t.Context(), `SELECT wake_date,duration_hours,source,capture_completeness,duration_assessment,finalization_state,claim_eligibility,finalized_at
+		FROM completed_night_sleep WHERE wake_date BETWEEN $1 AND $2 ORDER BY wake_date`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n health.CompletedNightSleep
+		if err := rows.Scan(&n.WakeDate, &n.DurationHours, &n.Source, &n.CaptureCompleteness, &n.DurationAssessment, &n.FinalizationState, &n.ClaimEligibility, &n.FinalizedAt); err != nil {
+			return nil, err
+		}
+		nights = append(nights, n)
+	}
+	return nights, rows.Err()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,6 +41,18 @@ func (p *controlledMorningProvider) Generate(ctx context.Context, _ ai.ProviderC
 }
 
 var morningDeliveryTestSequence atomic.Int32
+
+// storeUsualSleep stores the usual duration of every saved night, as the calculation of
+// grid_sleep_days does. The rows are older than the nights, so readers keep their state.
+func storeUsualSleep(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), `insert into grid_sleep_days (date, source, night_hours, usual_hours, nap_hours, total_hours, provisional, rule_version, computed_at)
+		select n.wake_date, n.source, n.duration_hours, (select percentile_cont(0.5) within group (order by p.duration_hours) from completed_night_sleep p
+			where p.source = n.source and p.wake_date < n.wake_date and p.wake_date::date >= n.wake_date::date - 28 having count(*) >= 10), 0, n.duration_hours, false, 1, '2000-01-01'
+		from completed_night_sleep n on conflict (date) do update set night_hours = excluded.night_hours, usual_hours = excluded.usual_hours`); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) {
 	dsn := testdb.DSN(t)
@@ -165,6 +178,7 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil { // the night macro needs planner statistics on fresh tables
 		t.Fatal(err)
 	}
+	storeUsualSleep(t, pool)
 	briefing, err := db.GetHealthBriefing("en")
 	if err != nil {
 		t.Fatal(err)
@@ -176,8 +190,8 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		t.Fatalf("fallback comparison: %+v, blocks=%d, err=%v", fallback.Comparison, len(blocks), err)
 	}
 	plain := formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, fallback)
-	if !strings.Contains(plain, "-42 min") || !strings.Contains(plain, "Preliminary record") {
-		t.Fatal("preparing without AI did not preserve the comparison")
+	if !strings.Contains(plain, "-42 min") || strings.Contains(plain, "Preliminary record") {
+		t.Fatal("the report lost the comparison or calls a finished night preliminary: " + plain)
 	}
 	provider := &controlledMorningProvider{id: fmt.Sprintf("notify-morning-test-%d", morningDeliveryTestSequence.Add(1)), entered: make(chan struct{}), release: make(chan struct{})}
 	ai.RegisterProvider(provider)
@@ -208,11 +222,13 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		t.Fatal(err)
 	}
 	assertPending()
-	priorDate := now.AddDate(0, 0, -7).Format(time.DateOnly)
-	// Median of 7.0 ×3, 8.0 ×3 and the corrected 8.5 is 8.0, so the 6.8 h night is 72 minutes below it.
-	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=8.5 WHERE wake_date=$1", priorDate); err != nil {
+	// Every finished night of the month counts in the reference. Corrected to 8.0, the nights from a week ago
+	// on move the median from 7.5 to 8.0, so the 6.8 h night is 72 minutes below it.
+	weekAgo := now.AddDate(0, 0, -7).Format(time.DateOnly)
+	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=8 WHERE wake_date<=$1", weekAgo); err != nil {
 		t.Fatal(err)
 	}
+	storeUsualSleep(t, pool)
 	close(provider.release)
 	waitDone := func() {
 		t.Helper()
@@ -252,13 +268,14 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	fact := archived.Sleep.Comparison
 	current := db.GetSleepDurationComparison(ctx, today)
 	if fact == nil || current == nil || fact.FactVersion != current.FactVersion || fact.DeltaMinutes == nil || *fact.DeltaMinutes != -72 ||
-		*fact.EligibleNights != 7 || fact.Finalization != health.NightFinalProvisional ||
+		*fact.EligibleNights != 28 || fact.Finalization != health.NightFinalFinal ||
 		!strings.Contains(detail.PlainBody, "-72 min") {
 		t.Fatalf("prepared variants disagreed with shared comparison: %+v", fact)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=7.5 WHERE wake_date=$1", priorDate); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=7.5 WHERE wake_date<=$1", weekAgo); err != nil {
 		t.Fatal(err)
 	}
+	storeUsualSleep(t, pool)
 	current = db.GetSleepDurationComparison(ctx, today)
 	if current.FactVersion == fact.FactVersion || *current.DeltaMinutes != -42 {
 		t.Fatalf("correction did not create a new comparison: %+v", current)

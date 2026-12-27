@@ -97,6 +97,30 @@ func markSleepBalanceDirtyTx(ctx context.Context, tx pgx.Tx, wakeDate string) er
 	return saveSleepBalanceDirty(ctx, tx, state)
 }
 
+// markOwnNightBalanceDirty records the balance periods a corrected date reaches
+// where the period is the night itself (withFinishedNights): the date, and the one after
+// it, whose night began that evening. A period the phone closed marks its own change, and
+// without a saved balance in reach there is nothing to repair.
+func (s *DB) markOwnNightBalanceDirty(ctx context.Context, date string) error {
+	tx, ok := s.pool.(*cacheTransaction)
+	if !ok {
+		return nil
+	}
+	for _, day := range []string{date, addDaysText(date, 1)} {
+		var own bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sleep_duration_balance_snapshot WHERE wake_date BETWEEN $1 AND $2)
+			AND NOT EXISTS (SELECT FROM sleep_period_coverage WHERE wake_date = $1)`, day, addDaysText(day, 13)).Scan(&own); err != nil {
+			return err
+		}
+		if own {
+			if err := markSleepBalanceDirtyTx(ctx, tx.Tx, day); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // markSleepBalanceDirtyFromTx records that every balance output window from
 // from through through must be recomputed: a sleep goal change reaches every
 // snapshot from its effective date on. One entry per window length covers

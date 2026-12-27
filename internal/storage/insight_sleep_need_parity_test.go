@@ -20,7 +20,7 @@ import (
 // and insight_typical_wake_v1, executed here exactly as the dbt model embeds
 // them) against the Go implementation they replace. The Go code below is the
 // oracle: the verbatim /1 collection logic of CollectInsightDayInputs and
-// typicalDerivedWakeMinutes (still live for the wake status). The full /2
+// typicalWakeMinutes (still live for the wake status). The full /2
 // model is built by dbt in CI; here the typed result is assembled from the
 // macro output the model publishes.
 
@@ -85,6 +85,34 @@ type needOut struct {
 }
 
 // runSleepNeed executes the macro on one receipt.
+// A receipt carries the usual duration of grid_sleep_days: dbt publishes it as it is, a
+// goal goes first, and with fewer than ten nights there is no usual duration whatever the
+// history of the receipt says.
+func TestInsightSleepNeedPublishesTheStoredUsual(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	day, _ := time.Parse(time.DateOnly, "2026-10-26")
+	usual, goal := 7.25, 8.0
+	for _, c := range []struct {
+		name        string
+		stored      insight.SleepUsual
+		goal, want  *float64
+		basis, from string
+	}{
+		{"stored", insight.SleepUsual{Hours: &usual, Nights: 12}, nil, &usual, "usual", "2026-09-28"},
+		{"goal", insight.SleepUsual{Hours: &usual, Nights: 12}, &goal, &goal, "goal", "2026-09-28"},
+		{"few nights", insight.SleepUsual{Nights: 9}, nil, nil, "none", "2026-09-28"},
+	} {
+		in := newReceipt(day.Format(time.DateOnly))
+		applyInsightNights(in, nights(in.Date, "w", "1", "available", "final", series(9, 400)), day)
+		in.SleepUsual, in.SleepGoalH = &c.stored, c.goal
+		got := runSleepNeed(t, db, in)
+		if got.basis != c.basis || got.n != c.stored.Nights || got.from != c.from || (got.need == nil) != (c.want == nil) || got.need != nil && *got.need != *c.want {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}
+
 func runSleepNeed(t *testing.T, db *DB, in *insight.Inputs) needOut {
 	t.Helper()
 	raw, err := in.Canonical()
@@ -245,6 +273,7 @@ func compareSleepNeed(t *testing.T, db *DB, c nightFixture) {
 	day, _ := time.Parse(time.DateOnly, c.today)
 	in := newReceipt(c.today)
 	applyInsightNights(in, c.rows, day)
+	in.SleepUsual = nil // an older receipt: its usual duration comes from its history
 	in.SleepGoalH = c.goal
 	got := runSleepNeed(t, db, in)
 	wantB := wantBasis
@@ -279,27 +308,21 @@ func TestInsightTypicalWakeParityWithGoOracle(t *testing.T) {
 	day, _ := time.Parse(time.DateOnly, today)
 	save := func(date time.Time, hour, min int) {
 		t.Helper()
-		metric := validWakeMetric()
-		wake := time.Date(date.Year(), date.Month(), date.Day(), hour, min, 0, 0, loc)
-		metric.MetricDate = date.Format(time.DateOnly)
-		metric.ValueTimestamp = &wake
-		if err := db.SaveDerivedMetric(metric); err != nil {
-			t.Fatal(err)
-		}
+		saveWakeDay(t, db, date.Format(time.DateOnly), time.Date(date.Year(), date.Month(), date.Day(), hour, min, 0, 0, loc))
 	}
 	reset := func() {
-		if _, err := db.pool.Exec(t.Context(), `delete from derived_metrics where metric_name=$1`, DerivedMetricWakeTime); err != nil {
+		if _, err := db.pool.Exec(t.Context(), `delete from grid_sleep_days`); err != nil {
 			t.Fatal(err)
 		}
 	}
 	check := func(name string) {
 		t.Helper()
-		wantMin, wantOK, err := typicalDerivedWakeMinutes(t.Context(), db.pool, today, 14, loc)
+		wantMin, wantOK, err := typicalWakeMinutes(t.Context(), db.pool, today, 14, loc)
 		if err != nil {
 			t.Fatal(err)
 		}
 		in := newReceipt(today)
-		in.WakeTimes, err = derivedWakeTimes(t.Context(), db.pool, today, 14, loc)
+		in.WakeTimes, err = recordedWakeTimes(t.Context(), db.pool, today, 14, loc)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -327,7 +350,7 @@ func TestInsightTypicalWakeParityWithGoOracle(t *testing.T) {
 	check("upper middle")
 	var got *int
 	in := newReceipt(today)
-	in.WakeTimes, _ = derivedWakeTimes(t.Context(), db.pool, today, 14, loc)
+	in.WakeTimes, _ = recordedWakeTimes(t.Context(), db.pool, today, 14, loc)
 	if got, _ = runTypicalWake(t, db, in); got == nil || *got != 340 {
 		t.Fatalf("upper middle of 300..370 is 340 (5:40 = index 4 of 8), got %v", got)
 	}
@@ -371,6 +394,7 @@ func TestInsightDayV2PublishedFieldsAndBedtimeText(t *testing.T) {
 
 	in := newReceipt(today)
 	applyInsightNights(in, rows, day)
+	in.SleepUsual = &insight.SleepUsual{Hours: oracleNeed, Nights: 12}
 	in.WakeTimes = nil
 	for i := 1; i <= 8; i++ {
 		in.WakeTimes = append(in.WakeTimes, insight.WakeTime{Date: day.AddDate(0, 0, -i).Format(time.DateOnly), Minutes: wake})
@@ -434,4 +458,12 @@ func TestInsightDayV2PublishedFieldsAndBedtimeText(t *testing.T) {
 	if old.Inputs.TypicalWakeMin == nil || *old.Inputs.TypicalWakeMin != 450 || old.Inputs.SleepNeedH == nil || *old.Inputs.SleepNeedH != 8 {
 		t.Fatalf("/1 result must feed the presenter from its evening block: %+v", old.Inputs)
 	}
+}
+
+// saveWakeDay stores a night of seven hours that ended at wake.
+func saveWakeDay(t *testing.T, db *DB, date string, wake time.Time) {
+	t.Helper()
+	gridExec(t, db, `insert into grid_sleep_days(date,source,method,sleep_at,wake_at,night_hours,nap_hours,total_hours,provisional,over_at,rule_version,computed_at)
+		values ($1,'Watch','stages',$2::timestamptz - interval '7 hours',$2,7,0,7,false,$2,3,now())
+		on conflict (date) do update set sleep_at=excluded.sleep_at, wake_at=excluded.wake_at`, date, wake)
 }

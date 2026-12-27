@@ -1,5 +1,5 @@
 {% macro insight_sleep_stages(nights, segments, params) %}
--- Use the same cohort and minimum history as sleep_duration_reference_v1.
+-- The usual phases over the window and minimum of the usual duration (night_state_v1).
 with params as ({{ params }}),
 nights as ({{ nights }}),
 eligible as (
@@ -13,7 +13,7 @@ intervals as (
     select distinct n.wake_date,n.duration_hours,s.metric,s.ts,s.ts+s.hours*interval '1 hour' as ends
     from eligible n join target t using(source,source_epoch,algorithm_version)
     join segments s on s.source=n.source and s.local_day=n.wake_date
-    where n.wake_date<t.wake_date and n.wake_date::date>=t.wake_date::date-30
+    where n.wake_date<t.wake_date and n.wake_date::date>=t.wake_date::date-28
       and s.hours>0 and s.hours<=24
 ), ordered as (
     select *,max(ends) over (partition by wake_date order by ts,ends,metric rows between unbounded preceding and 1 preceding) as prior_end
@@ -47,10 +47,10 @@ intervals as (
 )
 select 'sleep_phase_reference' as id,
     'Last night, minutes and % of recorded sleep (awake excluded)' ||
-    case when min(n)>=7 then format(' vs personal medians over %s comparable nights in previous 30 days',min(n)) else '' end ||
+    case when min(n)>=10 then format(' vs personal medians over %s comparable nights in previous 28 days',min(n)) else '' end ||
     ': ' || string_agg(format('%s %s min (%s%%)',phase,minutes,round(share,1)) ||
-       case when n>=7 then format(' vs %s min (%s%%)',round(typical_minutes::numeric,1),round(typical_share::numeric,1)) else '' end,
+       case when n>=10 then format(' vs %s min (%s%%)',round(typical_minutes::numeric,1),round(typical_share::numeric,1)) else '' end,
        ', ' order by phase) as statement,
-    case when min(n)>=7 then max(abs(share-typical_share)) end as gap
+    case when min(n)>=10 then max(abs(share-typical_share)) end as gap
 from detail having count(*)=3
 {% endmacro %}

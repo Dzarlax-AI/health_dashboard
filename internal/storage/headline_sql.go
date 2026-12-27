@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"math"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
@@ -50,6 +51,41 @@ func headlineVerdictSQL(ctx context.Context, q headlineQuerier, series health.He
 // headlineNightVerdictSQL evaluates headline_v3, the headline of readiness formula 7, on the night series.
 func headlineNightVerdictSQL(ctx context.Context, q headlineQuerier, series health.HeadlineNightSeries) (headlineVerdict, error) {
 	return headlineNightVerdictWith(ctx, q, headlineNightQuery, series)
+}
+
+var headlineUsualQuery = "select coalesce(key,''),coalesce(severity,''),coalesce(metrics,'[]'::jsonb),coalesce(deviation,''),steps from (" +
+	dbtmetrics.HeadlineUsualSQL("(select nullif($1::text,'') as key,$2::text as severity,$3::jsonb as metrics,$4::text as deviation,$5::jsonb as steps)",
+		"(select 'night_heart_rate' as metric,$6::float8 as value union all select 'heart_rate_variability',$7::float8 union all select 'sleep_total',(select usual_hours from grid_sleep_days where date=$8::text))") + ") h"
+
+// headlineAgainstUsual tells the verdict against the usual values every other reader shows
+// (headline_usual_v1): the median of the readiness norm for the night channels, usual_hours for sleep.
+func (s *DB) headlineAgainstUsual(ctx context.Context, v headlineVerdict, series health.HeadlineNightSeries) (headlineVerdict, error) {
+	if v.Key == "" || v.Key == "stable" {
+		return v, nil
+	}
+	metrics, err := json.Marshal(v.Metrics)
+	if err != nil {
+		return v, err
+	}
+	return scanHeadlineVerdict(s.pool.QueryRow(ctx, headlineUsualQuery, v.Key, v.Severity, json.RawMessage(metrics), v.Deviation, v.Steps,
+		usualOfNights(health.NightChannelHR, series.Date, series.NightHR), usualOfNights(health.NightChannelHRV, series.Date, series.NightHRV), series.Date))
+}
+
+// usualOfNights is the median of the readiness norm of a night channel in its own unit, nil without a usable norm.
+func usualOfNights(channel, date string, nights []health.NightValue) *float64 {
+	obs := make([]health.NightObservation, 0, len(nights))
+	for _, n := range nights {
+		obs = append(obs, health.NightObservation{Date: n.Date, Channel: channel, Value: n.Value, Source: n.Device, Epoch: n.Epoch, Method: n.Method})
+	}
+	b := health.BuildNightBaseline(channel, date, obs)
+	if b.Usability() != "" {
+		return nil
+	}
+	usual := b.Median
+	if b.Scale == health.NightScaleLn {
+		usual = math.Exp(usual)
+	}
+	return &usual
 }
 
 // headlineNightVerdict is headlineNightVerdictSQL that reuses, inside a grid
@@ -101,7 +137,10 @@ func (s *DB) headlineSQL(ctx context.Context, d health.RawMetrics, ls health.Lan
 	var v headlineVerdict
 	var err error
 	if d.NightWindow {
-		v, err = headlineNightVerdictSQL(ctx, s.pool, health.HeadlineNightInputs(d))
+		in := health.HeadlineNightInputs(d)
+		if v, err = headlineNightVerdictSQL(ctx, s.pool, in); err == nil {
+			v, err = s.headlineAgainstUsual(ctx, v, in)
+		}
 	} else {
 		v, err = headlineVerdictSQL(ctx, s.pool, health.HeadlineSeriesInputs(d))
 	}

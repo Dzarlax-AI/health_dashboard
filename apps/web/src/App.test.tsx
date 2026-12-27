@@ -67,7 +67,7 @@ describe("foundation fixtures", () => {
       // The usual duration now sits in the summary line next to the recorded one.
       expect(screen.getByText(/обычно 7 ч 20 мин/)).toBeVisible();
       expect(screen.getByText(/Сопоставимых ночей.*18/)).toBeVisible();
-      expect(screen.getByText(/с вашим средним за предыдущие 30 дней/)).toBeVisible();
+      expect(screen.getByText(/с твоим обычным сном/)).toBeVisible();
       expect(screen.getByText(/При синхронизации могут добавиться/)).toBeVisible();
       expect(screen.queryByText("sleep_duration_reference_v1")).not.toBeInTheDocument();
       expect(fetch).not.toHaveBeenCalled();

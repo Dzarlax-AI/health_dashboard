@@ -441,7 +441,7 @@ func TestSustainedRangeWriterWarmupBaseline(t *testing.T) {
 	loc, _ := time.LoadLocation("Europe/Belgrade")
 	seedSustainedParityFixture(t, db, loc, "2024-01-01", "2024-01-12", 3, 12)
 	if _, err := db.pool.Exec(ctx, `DELETE FROM metric_points WHERE metric_name='heart_rate'
-		AND SUBSTRING(date,1,10)='2024-01-01' AND SUBSTRING(date,12,2) >= '06'`); err != nil {
+		AND SUBSTRING(date,1,10)='2024-01-01' AND SUBSTRING(date,12,2) >= '10'`); err != nil {
 		t.Fatal(err)
 	}
 	resetSustainedOutputs(t, db)

@@ -353,15 +353,12 @@ type contextSleepSourceStats struct {
 
 func (s *DB) contextSleepSourceStats(ctx context.Context, date string) (contextSleepSourceStats, error) {
 	var stats contextSleepSourceStats
+	// What each device recorded that night (grid_device_nights, the input of
+	// grid_sleep_days), to catch a device that disagrees with the picked one.
 	err := s.pool.QueryRow(ctx, `
-		SELECT COUNT(*)::int, COALESCE(MAX(source_total), 0)::double precision
-		  FROM (
-			SELECT source, SUM(avg_val)::double precision AS source_total
-			  FROM hourly_metrics
-			 WHERE metric_name = 'sleep_total'
-			   AND SUBSTRING(hour, 1, 10) = $1
-			 GROUP BY source
-		  ) src`, date).Scan(&stats.SourceCount, &stats.MaxSourceSleep)
+		SELECT COUNT(*)::int, COALESCE(MAX(value), 0)::double precision
+		  FROM grid_device_nights
+		 WHERE channel = 'sleep' AND date = $1 AND value > 0`, date).Scan(&stats.SourceCount, &stats.MaxSourceSleep)
 	return stats, err
 }
 
@@ -595,48 +592,6 @@ func (s *DB) contextSleepTimingDeviation(ctx context.Context, signalDate string)
 	// conflicts. Re-enable only with a source-qualified timing extractor
 	// that uses the same normalized sleep day/window as low_sleep_v2.
 	return false, nil
-}
-
-func (s *DB) contextSleepTimingForDate(ctx context.Context, date string) (int, int, bool, error) {
-	var minTime, maxTime *string
-	err := s.pool.QueryRow(ctx, `
-		SELECT MIN(SUBSTRING(date, 12, 5)), MAX(SUBSTRING(date, 12, 5))
-		  FROM metric_points
-		 WHERE metric_name IN ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified')
-		   AND SUBSTRING(date, 1, 10) = $1
-		   AND SUBSTRING(date, 12, 8) <> '00:00:00'`, date).Scan(&minTime, &maxTime)
-	if err != nil {
-		return 0, 0, false, err
-	}
-	if minTime == nil || maxTime == nil {
-		return 0, 0, false, nil
-	}
-	start, ok := hhmmToMinute(*minTime)
-	if !ok {
-		return 0, 0, false, nil
-	}
-	end, ok := hhmmToMinute(*maxTime)
-	if !ok {
-		return 0, 0, false, nil
-	}
-	return start, end, true, nil
-}
-
-func hhmmToMinute(v string) (int, bool) {
-	if len(v) != 5 || v[2] != ':' {
-		return 0, false
-	}
-	for _, idx := range []int{0, 1, 3, 4} {
-		if v[idx] < '0' || v[idx] > '9' {
-			return 0, false
-		}
-	}
-	h := int(v[0]-'0')*10 + int(v[1]-'0')
-	m := int(v[3]-'0')*10 + int(v[4]-'0')
-	if h < 0 || h > 23 || m < 0 || m > 59 {
-		return 0, false
-	}
-	return h*60 + m, true
 }
 
 func (s *DB) reserveContextPrompt(reason, detectorVersion, signalDate, promptLocalDate string, allowed []string, metadata map[string]any, now, expiresAt time.Time) (*ContextPromptInteraction, bool, error) {

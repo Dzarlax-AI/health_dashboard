@@ -201,7 +201,7 @@ func TestExplanationV2KeepsNumbersFromSource(t *testing.T) {
 			src := c.source(t)
 			// "100" is the fixed scale of every score; the energy note also
 			// derives what was left from yesterday and what was used since morning.
-			extra := append(append([]string{}, c.extra...), "7", "0", "00", "60", "100")
+			extra := append(append([]string{}, c.extra...), "7", "10", "0", "00", "60", "100")
 			if e, ok := src.(health.EnergyExplanation); ok && e.Capacity != nil {
 				if e.RestoreDelta != nil {
 					extra = append(extra, strconv.Itoa(*e.Capacity-*e.RestoreDelta))

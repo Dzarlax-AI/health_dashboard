@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -99,9 +100,6 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 	}
 
 	d := &health.RawMetrics{LastDate: lastDate}
-	if freshToday != nil && all[0].date == lastDate {
-		all[0].rhr = coalesce(freshToday.rhr, all[0].rhr)
-	}
 	if err := s.oneDeviceRestingHR(ctx, all); err != nil {
 		return nil, fmt.Errorf("resting heart rate by device: %w", err)
 	}
@@ -110,6 +108,7 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 		isLatest := i == 0 && r.date == lastDate
 		if isLatest && freshToday != nil {
 			// Override stale daily_scores with fresh hourly data for today.
+			r.rhr = coalesce(freshToday.rhr, r.rhr)
 			r.hrv = coalesce(freshToday.hrv, r.hrv)
 			r.slp = coalesce(freshToday.slp, r.slp)
 			r.deep = coalesce(freshToday.deep, r.deep)
@@ -246,23 +245,14 @@ func nonNegativePtr(v *float64) *float64 {
 	return v
 }
 
-// metricPointDailyPoint returns the per-source-MAX daily SUM for a single
-// metric on a specific date (`date` = YYYY-MM-DD). Returns 0 when there is
-// no row — callers use this for "today only" badges where falling back to
-// the most-recent prior day would be wrong (e.g. the nap badge on the
-// dashboard sleep card).
+// metricPointDailyPoint is the day total of a summed metric on date
+// (YYYY-MM-DD). It returns 0 when there is no row: callers use it for "today
+// only" badges, where the latest earlier day would be wrong.
 func (s *DB) metricPointDailyPoint(metric, date string) float64 {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	var v *float64
-	err := s.pool.QueryRow(ctx, `
-		SELECT MAX(source_sum)
-		FROM (
-			SELECT source, SUM(qty) AS source_sum
-			FROM metric_points
-			WHERE metric_name = $1 AND SUBSTRING(date,1,10) = $2 AND qty > 0 AND quality = 'ok'
-			GROUP BY source
-		) sub`,
+	err := s.pool.QueryRow(ctx, "SELECT value FROM ("+rawDaySumsSQL(rawDayPoints("SUBSTRING(date,1,10) = $2"))+") days",
 		metric, date).Scan(&v)
 	if err != nil || v == nil {
 		return 0
@@ -270,25 +260,14 @@ func (s *DB) metricPointDailyPoint(metric, date string) float64 {
 	return *v
 }
 
-// metricPointDailySums returns up to `days` per-day SUM totals (most-recent
-// first) for a single metric, read directly from metric_points with the
-// standard preferred-source aggregation (MAX of per-source SUM). Used for
-// metrics that are not yet cached in daily_scores — currently
+// metricPointDailySums returns up to `days` day totals (most recent first) of a
+// summed metric. Used for metrics that are not cached in daily_scores:
 // night_sleep_total and nap_total.
 func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.DatedSample {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	rows, err := s.pool.Query(ctx, `
-		SELECT d, MAX(source_sum)
-		FROM (
-			SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty) AS source_sum
-			FROM metric_points
-			WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-			GROUP BY d, source
-		) sub
-		GROUP BY d
-		ORDER BY d DESC
-		LIMIT $4`,
+	rows, err := s.pool.Query(ctx, "SELECT date, value FROM ("+rawDaySumsSQL(rawDayPoints("SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3"))+
+		") days ORDER BY date DESC LIMIT $4",
 		metric, subtractDays(lastDate, days), lastDate, days)
 	if err != nil {
 		return nil
@@ -306,6 +285,31 @@ func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.Da
 		return nil
 	}
 	return out
+}
+
+// dayValuesQuery returns (date, value) of metric over the raw points of the
+// dates $2..$3, by the rule of the daily cache. Sleep and wrist temperature
+// have readers of their own and keep theirs.
+func dayValuesQuery(metric, agg string) string {
+	const dates = "SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3"
+	switch {
+	case agg == "SUM" && !isSleepMetric(metric):
+		return "SELECT date, value FROM (" + rawDaySumsSQL(rawDayPoints(dates)) + ") days"
+	case agg == "SUM":
+		return fmt.Sprintf(`
+			SELECT d AS date, MAX(source_sum) AS value
+			FROM (
+				SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty) AS source_sum
+				FROM metric_points
+				WHERE metric_name = $1 AND %s AND %s AND quality = 'ok' %s
+				GROUP BY d, source
+			) sub
+			GROUP BY d`, dates, dailyMetricQuantityPredicate(metric), sleepDedupClause(metric))
+	case isDailyAverageMetric(metric):
+		return "SELECT date, value FROM (" + rawDayValuesSQL(rawDayPoints(dates)) + ") days"
+	}
+	return `SELECT SUBSTRING(date,1,10) AS date, AVG(qty) AS value FROM metric_points
+		WHERE metric_name = $1 AND ` + dates + ` AND qty > 0 AND quality = 'ok' GROUP BY 1`
 }
 
 // rawMetricsFromPoints reads raw metric time-series from metric_points using
@@ -326,36 +330,11 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 		}
 		var err error
 		var rows pgx.Rows
-		quantityPredicate := dailyMetricQuantityPredicate(metric)
 		if metric == "step_count" {
 			rows, err = s.pool.Query(ctx, physicalStepTotalsSQL("substring(date,1,10) between $1 and $2", "hourly_metrics", "substring(hour,1,10) between $1 and $2")+" order by day desc limit $3", subtractDays(lastDate, days), lastDate, days)
-		} else if agg == "SUM" {
-			sleepDedup := sleepDedupClause(metric)
-			r, e := s.pool.Query(ctx, fmt.Sprintf(`
-				SELECT d, MAX(source_sum)
-				FROM (
-					SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty) AS source_sum
-					FROM metric_points
-					WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND %s AND quality = 'ok' %s
-					GROUP BY d, source
-				) sub
-				GROUP BY d
-				ORDER BY d DESC
-				LIMIT $4`, quantityPredicate, sleepDedup),
-				metric, subtractDays(lastDate, days), lastDate, days)
-			rows = r
-			err = e
 		} else {
-			r, e := s.pool.Query(ctx, fmt.Sprintf(`
-				SELECT SUBSTRING(date,1,10), `+agg+`(qty)
-				FROM metric_points
-				WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND %s AND quality = 'ok'
-				GROUP BY SUBSTRING(date,1,10)
-				ORDER BY SUBSTRING(date,1,10) DESC
-				LIMIT $4`, quantityPredicate),
+			rows, err = s.pool.Query(ctx, "SELECT date, value FROM ("+dayValuesQuery(metric, agg)+") v ORDER BY date DESC LIMIT $4",
 				metric, subtractDays(lastDate, days), lastDate, days)
-			rows = r
-			err = e
 		}
 		if err != nil {
 			return nil
@@ -564,22 +543,14 @@ func (s *DB) intradayPartialSum(date, metric string) float64 {
 	var v *float64
 	query := `
 		WITH source_totals AS (
-			SELECT source, SUM(avg_val) AS source_total
+			SELECT source, SUM(avg_val) AS sum_val
 			FROM hourly_metrics
 			WHERE metric_name = $1
 			  AND SUBSTRING(hour, 1, 10) = $2
 			  AND avg_val > 0
 			GROUP BY source
 		)
-		SELECT COALESCE(
-			(SELECT source_total FROM source_totals
-			  WHERE ` + sourcePriorityCondition("source", sumSourcePriority[0]) + `
-			  ORDER BY source_total DESC LIMIT 1),
-			(SELECT source_total FROM source_totals
-			  WHERE ` + sourcePriorityCondition("source", sumSourcePriority[1]) + `
-			  ORDER BY source_total DESC LIMIT 1),
-			(SELECT MAX(source_total) FROM source_totals)
-		)`
+		SELECT ` + preferredSumSQL() + ` FROM source_totals`
 	err := s.pool.QueryRow(ctx, query, metric, date).Scan(&v)
 	if err != nil || v == nil {
 		return 0
@@ -802,14 +773,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	}
 	resp.SleepRegularityIndex = data.SleepRegularityIndex
 	resp.SleepRegularityNights = data.SleepRegularityNights
-	if resp.Sleep != nil && data.ReadinessEvidence != nil {
-		latest := data.ReadinessEvidence.SleepDuration
-		if latest.Present && latest.Value != nil && latest.SourceDate == *lastDate {
-			value := *latest.Value
-			resp.Sleep.LatestTotal = &value
-			resp.Sleep.LatestDate = latest.SourceDate
-		}
-	}
+	setLatestNight(resp.Sleep, data, *lastDate)
 
 	// EnergyBank v2 half-cutover (PR #43): when a v2 snapshot exists
 	// for `lastDate`, override the displayed bank/capacity/drain with
@@ -1206,12 +1170,15 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 	}
 	endCache := timings.Track("readiness_history_cache")
 	cached, err := s.readinessFromCache(outputDays)
-	recent := err == nil && s.isCacheRecent(cached)
 	endCache()
-	if recent {
+	if err != nil {
+		return nil, "", err
+	}
+	if len(cached) > 0 {
 		fillReadinessBands(cached)
 		return cached, "", nil
 	}
+	// Only a profile whose grid is not built yet is scored on the spot (without the caps).
 	endRebuild := timings.Track("readiness_history_rebuild")
 	pts, source, err := s.computeReadinessHistorySource(ctx, outputDays)
 	endRebuild()
@@ -1290,7 +1257,7 @@ const readinessHistoryWindowDays = 30
 // shared by the single-date history path and the maintenance range path so both
 // read exactly the same rows.
 func (s *DB) readinessSourceMaps(ctx context.Context, fromDate, lastDate string) (hrvMap, rhrMap, sleepMap map[string]float64, err error) {
-	fetch := func(metric, agg string, isSleep bool) (map[string]float64, error) {
+	fetch := func(metric string, isSleep bool) (map[string]float64, error) {
 		var pgxRows pgx.Rows
 		var err error
 		if isSleep {
@@ -1312,14 +1279,7 @@ func (s *DB) readinessSourceMaps(ctx context.Context, fromDate, lastDate string)
 			pgxRows = r
 			err = e
 		} else {
-			r, e := s.pool.Query(ctx, `
-				SELECT SUBSTRING(date,1,10), `+agg+`(qty ORDER BY qty)
-				FROM metric_points
-				WHERE metric_name = $1
-				  AND qty > 0
-				  AND quality = 'ok'
-				  AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3
-				GROUP BY SUBSTRING(date,1,10)`,
+			r, e := s.pool.Query(ctx, "SELECT date, value FROM ("+rawDayValuesSQL(rawDayPoints("SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3"))+") days",
 				metric, fromDate, lastDate)
 			pgxRows = r
 			err = e
@@ -1340,13 +1300,13 @@ func (s *DB) readinessSourceMaps(ctx context.Context, fromDate, lastDate string)
 		return m, pgxRows.Err()
 	}
 
-	if hrvMap, err = fetch("heart_rate_variability", "AVG", false); err != nil {
+	if hrvMap, err = fetch("heart_rate_variability", false); err != nil {
 		return nil, nil, nil, err
 	}
-	if rhrMap, err = fetch("resting_heart_rate", "AVG", false); err != nil {
+	if rhrMap, err = fetch("resting_heart_rate", false); err != nil {
 		return nil, nil, nil, err
 	}
-	if sleepMap, err = fetch("sleep_total", "SUM", true); err != nil {
+	if sleepMap, err = fetch("sleep_total", true); err != nil {
 		return nil, nil, nil, err
 	}
 	return hrvMap, rhrMap, sleepMap, nil
@@ -1490,12 +1450,8 @@ func calendarAlignedValues(values map[string]float64, anchor string, window int)
 	return out
 }
 
-// fetchDailyMetric reads a single metric's daily values from metric_points.
-// Used for metrics not stored in daily_scores (e.g. wrist_temperature).
-// supplementWristTemp fills wrist_temperature, which daily_scores does not
-// carry, for alert detection. The dated rows need the values too: the aligned
-// alert window reads Daily whenever dated rows exist and ignores the
-// compacted slice.
+// supplementWristTemp fills the wrist temperature of the nights, which daily_scores
+// does not carry, on the dated rows the morning evidence reads.
 func (s *DB) supplementWristTemp(data *health.RawMetrics, lastDate string) {
 	s.supplementWristTempFrom(data, lastDate, nil)
 }
@@ -1510,7 +1466,18 @@ func (s *DB) supplementWristTempFrom(data *health.RawMetrics, lastDate string, i
 	if in != nil {
 		dated = in.wrist
 	} else {
-		dated = s.fetchDailyMetricByDate("wrist_temperature", lastDate, 30, "AVG")
+		ctx, cancel := queryCtx()
+		defer cancel()
+		nights, err := s.nightTemperatures(ctx, subtractDays(lastDate, 30), lastDate)
+		if err != nil {
+			log.Printf("night wrist temperature %s: %v", lastDate, err)
+			return
+		}
+		for back := 0; back <= 30 && len(dated) < 30; back++ {
+			if v, ok := nights[subtractDays(lastDate, back)]; ok {
+				dated = append(dated, datedDailyValue{subtractDays(lastDate, back), v})
+			}
+		}
 	}
 	byDate := make(map[string]float64, len(dated))
 	data.WristTemp = make([]float64, 0, len(dated))
@@ -1531,66 +1498,6 @@ func (s *DB) supplementWristTempFrom(data *health.RawMetrics, lastDate string, i
 type datedDailyValue struct {
 	date string
 	val  float64
-}
-
-// fetchDailyMetricByDate is fetchDailyMetric with each value's local date,
-// newest first.
-func (s *DB) fetchDailyMetricByDate(metric, lastDate string, days int, agg string) []datedDailyValue {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	rows, err := s.pool.Query(ctx, `
-		SELECT SUBSTRING(date,1,10), `+agg+`(qty)
-		FROM metric_points
-		WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-		GROUP BY SUBSTRING(date,1,10)
-		ORDER BY SUBSTRING(date,1,10) DESC
-		LIMIT $4`,
-		metric, subtractDays(lastDate, days), lastDate, days)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var vals []datedDailyValue
-	for rows.Next() {
-		var v datedDailyValue
-		if err := rows.Scan(&v.date, &v.val); err == nil {
-			vals = append(vals, v)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		log.Printf("fetchDailyMetricByDate %s: %v", metric, err)
-		return nil
-	}
-	return vals
-}
-
-func (s *DB) fetchDailyMetric(metric, lastDate string, days int, agg string) []float64 {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	rows, err := s.pool.Query(ctx, `
-		SELECT `+agg+`(qty)
-		FROM metric_points
-		WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
-		GROUP BY SUBSTRING(date,1,10)
-		ORDER BY SUBSTRING(date,1,10) DESC
-		LIMIT $4`,
-		metric, subtractDays(lastDate, days), lastDate, days)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var vals []float64
-	for rows.Next() {
-		var v float64
-		if err := rows.Scan(&v); err == nil {
-			vals = append(vals, v)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		log.Printf("fetchDailyMetric %s: %v", metric, err)
-		return nil
-	}
-	return vals
 }
 
 // dayRow mirrors the daily_scores column set, used for fresh-day override.
@@ -1614,15 +1521,13 @@ func (s *DB) freshDayFromRaw(date string) *dayRow {
 		var err error
 		if sp.metric == "step_count" {
 			err = s.pool.QueryRow(ctx, "select source_total from ("+stepsOnDateQuery+") totals", date).Scan(&val)
+		} else if isSleepMetric(sp.metric) {
+			err = s.pool.QueryRow(ctx, freshSleepSumSQL("$2"), sp.metric, date).Scan(&val)
 		} else if sp.isSum {
-			err = s.pool.QueryRow(ctx, freshSumSQL(sp.metric, "$2"), sp.metric, date).Scan(&val)
+			err = s.pool.QueryRow(ctx, "SELECT value FROM ("+rawDaySumsSQL(rawDayPoints("SUBSTRING(date,1,10)=$2"))+") days", sp.metric, date).Scan(&val)
 		} else {
 			var n int
-			err = s.pool.QueryRow(ctx, `
-				SELECT COALESCE(AVG(qty), 0), COUNT(*)
-				FROM metric_points
-				WHERE metric_name=$1 AND SUBSTRING(date,1,10)=$2 AND qty > 0 AND quality = 'ok'`,
-				sp.metric, date).Scan(&val, &n)
+			err = s.pool.QueryRow(ctx, "SELECT value, n FROM ("+rawDayValuesSQL(rawDayPoints("SUBSTRING(date,1,10)=$2"))+") days", sp.metric, date).Scan(&val, &n)
 			if sp.count != nil {
 				*sp.count = n
 			}
@@ -1657,24 +1562,24 @@ func (sp freshDaySpec) set(val float64) bool {
 	return false
 }
 
-// freshSumSQL is the preferred-source sum of metric on the date day (a SQL
-// expression): per source, then picked across sources. Over a range,
-// freshRangeSumSQL runs this same per-date statement once per date, so each
-// date's per-source sums add their points in the order of its own read (REAL
-// sums depend on that order).
-func freshSumSQL(metric, day string) string {
+// freshSleepSumSQL is the preferred-source sum of the sleep metric $1 on the
+// date day (a SQL expression): per source, then picked across sources. Over a
+// range, freshRangeSleepSumSQL runs this same per-date statement once per date,
+// so each date's per-source sums add their points in the order of its own read
+// (REAL sums depend on that order).
+func freshSleepSumSQL(day string) string {
 	return fmt.Sprintf(`
 				WITH source_totals AS (
 					SELECT source, SUM(qty) AS source_total
 					FROM metric_points
-					WHERE metric_name=$1 AND SUBSTRING(date,1,10)=%s AND qty > 0 AND quality = 'ok' %s
+					WHERE metric_name=$1 AND SUBSTRING(date,1,10)=%s AND qty > 0 AND quality = 'ok' AND `+dbtmetrics.KeepSleepPointSQL()+`
 					GROUP BY source
-				) `, day, sleepDedupClause(metric)) + preferredSourceForMetric(metric)
+				) `, day) + preferredSleepSourceSQL
 }
 
-// freshRangeSumSQL is freshSumSQL of every date of $2..$3 that has a point.
-func freshRangeSumSQL(metric string) string {
-	return `SELECT days.d, (` + freshSumSQL(metric, "days.d") + `)
+// freshRangeSleepSumSQL is freshSleepSumSQL of every date of $2..$3 that has a point.
+func freshRangeSleepSumSQL() string {
+	return `SELECT days.d, (` + freshSleepSumSQL("days.d") + `)
 		FROM (SELECT DISTINCT SUBSTRING(date,1,10) AS d FROM metric_points
 			WHERE metric_name=$1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok') days`
 }

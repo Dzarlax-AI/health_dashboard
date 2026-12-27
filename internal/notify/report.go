@@ -812,7 +812,7 @@ func buildMorningSleepView(b *health.BriefingResponse, aiBlocks map[string]strin
 				view.lines = append(view.lines, fmt.Sprintf(morningSleepCopy(lang, label), sleepContext.ReportDate, formatSleepDuration(*sleepContext.Hours, lang)))
 				appendMorningSleepCaveat(&view, sleepContext, lang)
 			}
-			if sleepContext.Capture == health.NightCaptureComplete && sleepContext.Assessment == health.NightDurationPlausible && sleepContext.Finalization == health.NightFinalFinal && sleepContext.BaselineNights >= 7 && sleepContext.BaselineHours != nil && plausibleSleepHours(*sleepContext.BaselineHours) {
+			if sleepContext.Capture == health.NightCaptureComplete && sleepContext.Assessment == health.NightDurationPlausible && sleepContext.Finalization == health.NightFinalFinal && sleepContext.BaselineNights >= health.UsualMinNights && sleepContext.BaselineHours != nil && plausibleSleepHours(*sleepContext.BaselineHours) {
 				view.lines = append(view.lines, fmt.Sprintf(morningSleepCopy(lang, "baseline"), formatSleepDuration(*sleepContext.BaselineHours, lang), sleepContext.BaselineNights))
 			}
 			final := sleepContext.Finalization == health.NightFinalFinal || sleepContext.Finalization == health.NightFinalProvisional

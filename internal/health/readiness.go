@@ -1,18 +1,85 @@
 package health
 
+import "time"
+
+// recoverySeries is what the Recovery section is judged by: the last 30 calendar
+// days, newest first, nil on a day without a value, and the dates of the newest values.
+type recoverySeries struct {
+	hrv, rhr         []*float64
+	hrvDate, rhrDate string
+	night            bool
+}
+
+// recoveryInputs gives the section the night values the readiness score is counted
+// from, so the two never judge different numbers. Only an input without a night window
+// (an old receipt) is read from the day series.
+func recoveryInputs(d RawMetrics) recoverySeries {
+	if !d.NightWindow {
+		hrv := alignedMetric(d, alignedWindowDays, d.HRV, func(r DailyHealthMetrics) *float64 { return r.HRV })
+		rhr := alignedMetric(d, alignedWindowDays, d.RHR, func(r DailyHealthMetrics) *float64 { return r.RHR })
+		return recoverySeries{hrv: hrv, rhr: rhr, hrvDate: d.LatestDate("heart_rate_variability"), rhrDate: d.LatestDate("resting_heart_rate")}
+	}
+	out := recoverySeries{night: true}
+	out.hrv, out.hrvDate = alignedNights(d.LastDate, d.NightHRV)
+	out.rhr, out.rhrDate = alignedNights(d.LastDate, d.NightHR)
+	return out
+}
+
+// alignedNights places night values at their distance in days from last.
+func alignedNights(last string, nights []NightValue) ([]*float64, string) {
+	out := []*float64{}
+	end, err := time.Parse(time.DateOnly, last)
+	if err != nil || len(nights) == 0 {
+		return out, ""
+	}
+	out = make([]*float64, alignedWindowDays)
+	newest := ""
+	for _, n := range nights {
+		day, err := time.Parse(time.DateOnly, n.Date)
+		if err != nil {
+			continue
+		}
+		if back := int(end.Sub(day).Hours() / 24); back >= 0 && back < alignedWindowDays && n.Value > 0 {
+			v := n.Value
+			out[back] = &v
+			newest = max(newest, n.Date)
+		}
+	}
+	return out, newest
+}
+
+func recoveryLabel(ls LangStrings, key string, night bool) string {
+	if night {
+		key += "_night"
+	}
+	return ls[key]
+}
+
+func newestValue(vals []*float64) float64 {
+	for _, v := range vals {
+		if v != nil {
+			return *v
+		}
+	}
+	return 0
+}
+
 func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
-	if len(d.HRV) == 0 && len(d.RHR) == 0 {
+	in := recoveryInputs(d)
+	hrvRecent, hrvBase := splitAligned(in.hrv)
+	rhrRecent, rhrBase := splitAligned(in.rhr)
+	if len(hrvRecent)+len(hrvBase)+len(rhrRecent)+len(rhrBase) == 0 {
 		return nil
 	}
 	sec := &BriefingSection{Key: "recovery", Title: ls["sec_recovery"], Icon: "battery"}
 	score, maxScore := 0, 0
 
-	if len(d.HRV) >= 9 {
-		recent := avg(d.HRV[:7])
-		baseline := avg(d.HRV[7:])
+	if len(hrvBase) >= readinessNightMinBaseline && len(hrvRecent) > 0 {
+		recent := avg(hrvRecent)
+		baseline := avg(hrvBase)
 		pct := pctChange(recent, baseline)
 		t := trend(pct, false)
-		sd := stddev(d.HRV[7:])
+		sd := stddev(hrvBase)
 		thresholdPct := 5.0
 		if baseline > 0 && sd > 0 {
 			thresholdPct = sd / baseline * 100
@@ -36,14 +103,14 @@ func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
 			note = ls["hrv_note_low"]
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
-			Label: ls["lbl_hrv"], Value: fmtFloat(d.HRV[0], 0) + " ms", Note: note, Trend: t,
-			AsOf: d.LatestDate("heart_rate_variability"),
+			Label: recoveryLabel(ls, "lbl_hrv", in.night), Value: fmtFloat(newestValue(in.hrv), 0) + " ms", Note: note, Trend: t,
+			AsOf: in.hrvDate,
 		})
 	}
 
-	if len(d.RHR) >= 9 {
-		recent := avg(d.RHR[:7])
-		baseline := avg(d.RHR[7:])
+	if len(rhrBase) >= readinessNightMinBaseline && len(rhrRecent) > 0 {
+		recent := avg(rhrRecent)
+		baseline := avg(rhrBase)
 		pct := pctChange(recent, baseline)
 		t := trend(pct, true)
 		if pct < -2 {
@@ -59,8 +126,8 @@ func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
 			note = ls["rhr_note_high"]
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
-			Label: ls["lbl_resting_hr"], Value: fmtFloat(d.RHR[0], 0) + " bpm", Note: note, Trend: t,
-			AsOf: d.LatestDate("resting_heart_rate"),
+			Label: recoveryLabel(ls, "lbl_resting_hr", in.night), Value: fmtFloat(newestValue(in.rhr), 0) + " bpm", Note: note, Trend: t,
+			AsOf: in.rhrDate,
 		})
 	}
 

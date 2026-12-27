@@ -181,7 +181,7 @@ func oracleRender(in RenderInput) *View {
 		}
 		for _, o := range res.Omitted {
 			if IsWeekShift(o.FindingKey) {
-				if text := r.text("insight." + o.FindingKey + ".full"); text != "" {
+				if text := r.weekShiftText(o.FindingKey, o.Direction); text != "" {
 					view.omittedShifts = append(view.omittedShifts, health.InsightFinding{Key: o.FindingKey, Kind: o.Kind, Direction: o.Direction, Text: text})
 				}
 			}

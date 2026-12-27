@@ -43,7 +43,7 @@ func BuildMetric(in MetricInput) api.ScreenView {
 	case "step_count":
 		s.Kind, s.Unit = "bar", tx.text("steps")
 		// A concurrent import may have changed the date or value between reads.
-		if c := in.Steps; c != nil && c.Date == last.Date && c.Value == last.Qty && c.BaselineAvg > 0 && c.BaselineDays >= 7 && (c.Date != in.To || len(in.Hour) == 2) {
+		if c := in.Steps; c != nil && c.Date == last.Date && c.Value == last.Qty && c.BaselineAvg > 0 && c.BaselineDays >= 10 && (c.Date != in.To || len(in.Hour) == 2) {
 			key := "same"
 			if c.PctOfUsual > 100 {
 				key = "more"
