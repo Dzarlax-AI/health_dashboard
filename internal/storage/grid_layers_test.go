@@ -81,7 +81,7 @@ func TestGridLayerRulesEnterTheIdentityOnlyWhenChanged(t *testing.T) {
 	if v.identity() == base.identity() {
 		t.Error("a changed device-night rule keeps the identity")
 	}
-	if got := selectCachePhases(base.components(), v.components()); !reflect.DeepEqual(got, orderedPhases([]string{"baseline", "sustained", "derived", "grid"})) {
+	if got := selectCachePhases(base.components(), v.components()); !reflect.DeepEqual(got, orderedPhases([]string{"baseline", "sustained", "recovery", "chronic", "derived", "grid"})) {
 		t.Errorf("device nights selected %v", got)
 	}
 	v = base
