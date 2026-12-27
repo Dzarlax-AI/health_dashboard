@@ -594,13 +594,13 @@ models:
           # reader texts elsewhere in the file), so a change here makes every
           # earlier insight_day result unreadable until the new one is published.
           # Any change to the SQL of insight_* also needs a new
-          # "insight_models_v2" string in the Go policy_rev (see the design).
+          # "insight_models_v3" string in the Go policy_rev (see the design).
           insight_policy:
             version: 1
-            window_days: 30
+            window_days: 28
             z: 1.5
             min_samples: 14
-            sleep_min_nights: 7
+            sleep_min_nights: 10
             # Tile order is the output order. adverse: the direction that gets the
             # warning colour. good: the favourable direction (the entry's
             # good_direction; none for a target band), which gets the good colour.

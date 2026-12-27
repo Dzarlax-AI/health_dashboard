@@ -236,7 +236,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	var nights []insightNightRow
 	for nightRows.Next() {
 		var n insightNightRow
-		if err := nightRows.Scan(&n.date, &n.status, &n.minutes, &n.source, &n.epoch, &n.algorithm, &n.finalization); err != nil {
+		if err := nightRows.Scan(&n.date, &n.status, &n.minutes, &n.source, &n.epoch, &n.algorithm, &n.finalization, &n.usual, &n.usualNights); err != nil {
 			nightRows.Close()
 			return nil, err
 		}
@@ -276,14 +276,16 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 type insightNightRow struct {
 	date, status, source, epoch, algorithm, finalization string
 	minutes                                              *int
+	usual                                                *float64
+	usualNights                                          int
 }
 
 // applyInsightNights puts the sleep nights of the window D-44..D into the
 // receipt: the duration series, the nights with enough history, the anchor night
 // (the night of the day, else the latest) and the nights of D-30..D-1 as raw
 // material of the sleep need. Rows come ordered by date, a comparable night
-// first; one night per date counts. Nothing is calculated here (the median is
-// dbt's, insight_sleep_need_v1).
+// first; one night per date counts. Nothing is calculated here: the usual
+// duration is the one stored in grid_sleep_days.
 func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Time) {
 	seen := map[string]bool{}
 	var anchor *insight.SleepNight
@@ -302,6 +304,7 @@ func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Tim
 			Source: r.source, Epoch: r.epoch, Algorithm: r.algorithm}
 		if anchor == nil || r.date >= anchor.Date {
 			anchor = &night
+			in.SleepUsual = &insight.SleepUsual{Hours: r.usual, Nights: r.usualNights}
 		}
 		if r.date >= historyFrom && r.date < in.Date {
 			in.SleepHistory = append(in.SleepHistory, night)
@@ -315,7 +318,8 @@ func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Tim
 // wake date has several sources.
 var insightSleepNightsSQL = `
 	with ` + leadNightReferenceSQL("$1::text", "$2::text") + `
-	select n.wake_date, status, duration_minutes, n.source, n.source_epoch, n.algorithm_version, n.finalization_state
+	select n.wake_date, status, duration_minutes, n.source, n.source_epoch, n.algorithm_version, n.finalization_state,
+	       r.reference_hours, r.eligible_nights
 	  from lead_nights n
 	  join lead_reference r using (wake_date,source,source_epoch,algorithm_version)
 	` + dbtmetrics.SleepDurationComparisonFieldsSQL() + `

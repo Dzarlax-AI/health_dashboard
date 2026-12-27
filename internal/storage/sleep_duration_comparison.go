@@ -93,8 +93,7 @@ func (s *DB) SleepDurationComparisonContext(ctx context.Context, wakeDate string
 	return &fact, nil
 }
 
-// The usual duration is computed by the rule of the sleep_duration_reference_v1 view
-// over the nights of the leading device; the view itself reads the sent totals.
+// The usual duration is the one of grid_sleep_days (leadNightReferenceSQL).
 var sleepComparisonQuery = `
 	with ` + leadNightReferenceSQL("$1::text", "$1::text") + `
 	select status,duration_minutes,reference_minutes,delta_minutes,

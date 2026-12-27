@@ -13,7 +13,7 @@ import (
 var morningReportNightSQL = `with nights as materialized (
     select * from ` + leadNightsSQL("$1::text", "$2::text") + ` x
 ), latest as (select * from nights order by wake_date desc limit 1),
-reference as (` + dbtmetrics.SleepDurationReferenceSQL("nights") + `)
+reference as (` + usualSleepSQL("nights") + `)
 select l.wake_date,l.duration_hours,l.source,l.capture_completeness,l.duration_assessment,
        l.finalization_state,l.input_hash,r.eligible_nights,r.reference_hours
 from latest l join reference r using(wake_date)`

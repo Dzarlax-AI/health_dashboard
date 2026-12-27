@@ -66,7 +66,8 @@ with night_source as materialized (
     where day < {{ today }} and case when kind='weekday'
           then extract(isodow from day)=extract(isodow from {{ today }})
           else day >= {{ today }} - {{ reference_days }} end
-    group by kind having count(*)>=7
+    -- The same weekday comes round twelve times in the window.
+    group by kind having count(*)>=case when kind='weekday' then 7 else 10 end
 ), joint as (
     select day,minutes,score,bank from daily join aligned using(day)
     where day >= {{ today }} - {{ reference_days }} and score is not null and {{ sleep_minutes }}>0
@@ -75,7 +76,7 @@ with night_source as materialized (
            percentile_cont(0.5) within group(order by minutes) as sleep_mid,
            percentile_cont(0.5) within group(order by score) as score_mid,
            percentile_cont(0.5) within group(order by bank) as bank_mid
-    from joint where day<{{ today }} having count(*)>=7
+    from joint where day<{{ today }} having count(*)>=10
 ), matching as (
     -- Same side of all three medians, not equality or a prediction.
     select j.day,m.n, a.bank, m.bank_mid,
@@ -108,14 +109,14 @@ with night_source as materialized (
     where a.day_key=to_char({{ today }},'YYYY-MM-DD') and b.day_key<a.day_key
       and (select count(distinct source) from activity where day_key=a.day_key)=1
       and (select count(distinct source) from activity where day_key=b.day_key)=1
-    group by a.peak having count(*)>=7
+    group by a.peak having count(*)>=10
 ), candidates as (
 select kind,current_value,baseline,n,
        case when current_value>baseline then 'above' else 'below' end as direction,
        case when recent_n>=5 and older_n>=5 and (recent-baseline)*(current_value-baseline)>0
              and (older-baseline)*(current_value-baseline)>0 then 'two_weeks'
             else '' end as repeated
-from stats where current_value<>baseline and n>=case when kind='after_sport' then 5 else 7 end
+from stats where current_value<>baseline and n>=case when kind='after_sport' then 5 else 10 end
   and (kind<>'sleep' or current_value={{ sleep_minutes }})
 union all
 select 'trend_'||s.kind, s.current_value,s.baseline,s.n,
@@ -124,7 +125,7 @@ select 'trend_'||s.kind, s.current_value,s.baseline,s.n,
             when abs(s.current_value-y.val)>abs(y.val-z.val) then 'larger' else 'equal' end
 from stats s join observations y on y.kind=s.kind and y.day={{ today }}-1
 join observations z on z.kind=s.kind and z.day={{ today }}-2
-where s.kind in ('sleep','recovery') and s.n>=7 and (s.current_value-y.val)*(y.val-z.val)>0
+where s.kind in ('sleep','recovery') and s.n>=10 and (s.current_value-y.val)*(y.val-z.val)>0
   and (s.kind<>'sleep' or s.current_value={{ sleep_minutes }})
 union all
 select kind,{{ bank }},baseline,n,case when {{ bank }}>baseline then 'above' else 'below' end,

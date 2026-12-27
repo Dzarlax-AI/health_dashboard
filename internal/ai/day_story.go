@@ -285,4 +285,4 @@ func storyBackground(theme string, f health.DailyInsightNarrativeFact) bool {
 // Only omit sampling metadata from the writer's wording. Verification
 // still receives the unmodified facts, including counts and denominators.
 var coverageSample = regexp.MustCompile(`^Among [0-9]+ completed hours with recorded active energy,`)
-var phaseSample = regexp.MustCompile(`over [0-9]+ comparable nights in previous 30 days`)
+var phaseSample = regexp.MustCompile(`over [0-9]+ comparable nights in previous (?:28|30) days`)

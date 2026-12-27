@@ -32,7 +32,7 @@
         "level": 2,
         "items": [
           {
-            "text": "At least 7 comparable nights are needed.",
+            "text": "At least 10 comparable nights are needed.",
             "tone": "warning"
           }
         ]
@@ -72,7 +72,7 @@
         "level": 2,
         "items": [
           {
-            "text": "Нужно не менее 7 сопоставимых ночей.",
+            "text": "Нужно не менее 10 сопоставимых ночей.",
             "tone": "warning"
           }
         ]
@@ -112,7 +112,7 @@
         "level": 2,
         "items": [
           {
-            "text": "Potrebno je najmanje 7 uporedivih noći.",
+            "text": "Potrebno je najmanje 10 uporedivih noći.",
             "tone": "warning"
           }
         ]

@@ -1,11 +1,14 @@
 {% macro insight_sleep_need_v1(receipts) %}
 -- A goal or night hours that cannot be represented as float8 (1e-400, 1e400) read as unknown: the receipt falls back to the usual need or none, the batch is not aborted.
+-- A receipt with sleep_usual carries the usual duration of the night as grid_sleep_days stores it
+-- (night_state_v1: 28 days, at least ten nights). Only an older receipt is still read by its own rule:
+-- the median of at least seven nights of sleep_history over 30 days.
 select r.input_hash,
        case when g.goal > 0 then g.goal
-            when c.n >= 7 then floor(c.median * 1000 + 0.5) / 1000 end as need_h,
-       case when g.goal > 0 then 'goal' when c.n >= 7 then 'usual' else 'none' end as basis,
-       c.n as n,
-       r.d - 30 as window_from,
+            when u.usual is not null then floor(u.usual * 1000 + 0.5) / 1000 end as need_h,
+       case when g.goal > 0 then 'goal' when u.usual is not null then 'usual' else 'none' end as basis,
+       u.n as n,
+       r.d - case when u.stored then 28 else 30 end as window_from,
        r.d - 1 as window_to
 from {{ receipts }} r
 cross join lateral (select {{ insight_json_float("r.inputs->'sleep_goal_h'") }} as goal) g
@@ -28,4 +31,12 @@ cross join lateral (
           and h.algorithm = r.inputs->'sleep_anchor'->>'algorithm'
     ) s
 ) c
+cross join lateral (
+    select s.stored,
+           case when s.stored then s.hours when c.n >= 7 then c.median end as usual,
+           case when s.stored then coalesce(s.nights::int, 0) else c.n end as n
+    from (select jsonb_typeof(r.inputs->'sleep_usual') is not distinct from 'object' as stored,
+                 {{ insight_json_float("r.inputs->'sleep_usual'->'hours'") }} as hours,
+                 {{ insight_json_float("r.inputs->'sleep_usual'->'nights'") }} as nights) s
+) u
 {% endmacro %}

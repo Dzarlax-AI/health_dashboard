@@ -185,7 +185,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("find_anomalies",
-		mcp.WithDescription("Find unusual days relative to the prior 30 calendar days (median and scaled MAD, at least 14 dates). Constant baselines are unscored. Mean and stddev describe the requested period only. This is a descriptive screen."),
+		mcp.WithDescription("Find unusual days relative to the prior 28 calendar days (median and scaled MAD, at least 14 dates). Constant baselines are unscored. Mean and stddev describe the requested period only. This is a descriptive screen."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, hrv, step_count")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD")),

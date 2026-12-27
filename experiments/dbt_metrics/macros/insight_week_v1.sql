@@ -7,9 +7,9 @@ with samples as (
     where day between {{ today }} - 28 and {{ today }}
 ), reference as (
     select jsonb_strip_nulls(jsonb_build_object(
-      'sleep_min', case when count(minutes) >= 7 then percentile_cont(0.5) within group (order by minutes) end,
-      'recorded_steps', case when count(steps) >= 7 then percentile_cont(0.5) within group (order by steps) end,
-      'morning_recovery', case when count(recovery) >= 7 then percentile_cont(0.5) within group (order by recovery) end
+      'sleep_min', case when count(minutes) >= 10 then percentile_cont(0.5) within group (order by minutes) end,
+      'recorded_steps', case when count(steps) >= 10 then percentile_cont(0.5) within group (order by steps) end,
+      'morning_recovery', case when count(recovery) >= 10 then percentile_cont(0.5) within group (order by recovery) end
     )) as medians
     from samples where day < {{ today }}
 ), morning as (

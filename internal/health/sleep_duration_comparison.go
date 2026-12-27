@@ -6,10 +6,10 @@ import (
 )
 
 const (
-	// SleepComparisonRuleVersion names the reference rule. v2 (science audit stage 7, sleep #27): the reference is
-	// the median of the eligible nights, not their mean (v1). The tenant view keeps its contract name
-	// sleep_duration_reference_v1.
-	SleepComparisonRuleVersion  = "sleep_duration_reference_v2"
+	// SleepComparisonRuleVersion names the rule of the usual duration: usual_hours of
+	// grid_sleep_days (night_state_v1), the median of the nights of the same device on
+	// the 28 dates before, at least ten.
+	SleepComparisonRuleVersion  = "night_state_v1"
 	SleepComparisonAvailable    = "available"
 	SleepComparisonNoNight      = "no_night"
 	SleepComparisonIneligible   = "ineligible_night"
@@ -70,7 +70,7 @@ func NewSleepDurationComparison(date time.Time) SleepDurationComparison {
 	wake := date.Format(time.DateOnly)
 	return SleepDurationComparison{
 		WakeDate: wake, Status: SleepComparisonUnavailable, RuleVersion: SleepComparisonRuleVersion,
-		WindowStart: date.AddDate(0, 0, -30).Format(time.DateOnly), WindowEndExclusive: wake,
+		WindowStart: date.AddDate(0, 0, -28).Format(time.DateOnly), WindowEndExclusive: wake,
 	}
 }
 
@@ -80,9 +80,9 @@ func SleepComparisonText(c SleepDurationComparison, lang string) (title, text st
 		title, duration, normal, window, preliminary, noNight, ineligible, insufficient, unavailable, hour, minute string
 	}
 	copy := map[string]labels{
-		"en": {"Compared with your usual sleep", "Recorded %s.", "Usual %s (%+d min).", "%d comparable nights · %s to %s, excluding the wake date.", "Preliminary record.", "No canonical night recorded for this date.", "This record does not qualify for comparison.", "At least 7 comparable nights are needed.", "Comparison temporarily unavailable.", "h", "min"},
-		"ru": {"Сравнение с личной нормой", "Записано %s.", "Норма %s (%+d мин).", "Сопоставимых ночей: %d · с %s до %s, без даты пробуждения.", "Предварительная запись.", "За эту дату нет подтверждённой записи ночи.", "Эта запись пока не подходит для сравнения.", "Нужно не менее 7 сопоставимых ночей.", "Сравнение временно недоступно.", "ч", "мин"},
-		"sr": {"Poređenje sa uobičajenim snom", "Zabeleženo %s.", "Uobičajeno %s (%+d min).", "Uporedivih noći: %d · od %s do %s, bez datuma buđenja.", "Preliminarni zapis.", "Nema potvrđenog zapisa za ovaj datum.", "Ovaj zapis nije pogodan za poređenje.", "Potrebno je najmanje 7 uporedivih noći.", "Poređenje je privremeno nedostupno.", "h", "min"},
+		"en": {"Compared with your usual sleep", "Recorded %s.", "Usual %s (%+d min).", "%d comparable nights · %s to %s, excluding the wake date.", "Preliminary record.", "No canonical night recorded for this date.", "This record does not qualify for comparison.", "At least 10 comparable nights are needed.", "Comparison temporarily unavailable.", "h", "min"},
+		"ru": {"Сравнение с личной нормой", "Записано %s.", "Норма %s (%+d мин).", "Сопоставимых ночей: %d · с %s до %s, без даты пробуждения.", "Предварительная запись.", "За эту дату нет подтверждённой записи ночи.", "Эта запись пока не подходит для сравнения.", "Нужно не менее 10 сопоставимых ночей.", "Сравнение временно недоступно.", "ч", "мин"},
+		"sr": {"Poređenje sa uobičajenim snom", "Zabeleženo %s.", "Uobičajeno %s (%+d min).", "Uporedivih noći: %d · od %s do %s, bez datuma buđenja.", "Preliminarni zapis.", "Nema potvrđenog zapisa za ovaj datum.", "Ovaj zapis nije pogodan za poređenje.", "Potrebno je najmanje 10 uporedivih noći.", "Poređenje je privremeno nedostupno.", "h", "min"},
 	}
 	l, ok := copy[lang]
 	if !ok {

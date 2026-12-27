@@ -552,7 +552,7 @@ func TestInsightPolicyIsConsistent(t *testing.T) {
 			t.Errorf("policy action %q has no complete EN/RU/SR text: %+v", action, text)
 		}
 	}
-	if policy.Z != 1.5 || policy.WindowDays != 30 || policy.MinSamples != 14 || policy.SleepMinNights != 7 {
+	if policy.Z != 1.5 || policy.WindowDays != 28 || policy.MinSamples != 14 || policy.SleepMinNights != 10 {
 		t.Errorf("owner-approved thresholds changed: %+v", policy)
 	}
 }
@@ -612,7 +612,7 @@ const policyRevVectorYAML = `models:
             list: [{key: x, n: 3}, 0.6]
 `
 
-const policyRevVectorDigest = "bae7248710dfefa597c3ae915cd92e84c07182294ec7156bc3d28db7f18db296"
+const policyRevVectorDigest = "3fe4ffafb6d315f30824088c6e7db16796e354314bc46c77cca51a82b577b516"
 
 func TestInsightPolicyRevisionVector(t *testing.T) {
 	got, err := insightPolicyRevision([]byte(policyRevVectorYAML))

@@ -85,6 +85,34 @@ type needOut struct {
 }
 
 // runSleepNeed executes the macro on one receipt.
+// A receipt carries the usual duration of grid_sleep_days: dbt publishes it as it is, a
+// goal goes first, and with fewer than ten nights there is no usual duration whatever the
+// history of the receipt says.
+func TestInsightSleepNeedPublishesTheStoredUsual(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	day, _ := time.Parse(time.DateOnly, "2026-10-26")
+	usual, goal := 7.25, 8.0
+	for _, c := range []struct {
+		name        string
+		stored      insight.SleepUsual
+		goal, want  *float64
+		basis, from string
+	}{
+		{"stored", insight.SleepUsual{Hours: &usual, Nights: 12}, nil, &usual, "usual", "2026-09-28"},
+		{"goal", insight.SleepUsual{Hours: &usual, Nights: 12}, &goal, &goal, "goal", "2026-09-28"},
+		{"few nights", insight.SleepUsual{Nights: 9}, nil, nil, "none", "2026-09-28"},
+	} {
+		in := newReceipt(day.Format(time.DateOnly))
+		applyInsightNights(in, nights(in.Date, "w", "1", "available", "final", series(9, 400)), day)
+		in.SleepUsual, in.SleepGoalH = &c.stored, c.goal
+		got := runSleepNeed(t, db, in)
+		if got.basis != c.basis || got.n != c.stored.Nights || got.from != c.from || (got.need == nil) != (c.want == nil) || got.need != nil && *got.need != *c.want {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}
+
 func runSleepNeed(t *testing.T, db *DB, in *insight.Inputs) needOut {
 	t.Helper()
 	raw, err := in.Canonical()
@@ -245,6 +273,7 @@ func compareSleepNeed(t *testing.T, db *DB, c nightFixture) {
 	day, _ := time.Parse(time.DateOnly, c.today)
 	in := newReceipt(c.today)
 	applyInsightNights(in, c.rows, day)
+	in.SleepUsual = nil // an older receipt: its usual duration comes from its history
 	in.SleepGoalH = c.goal
 	got := runSleepNeed(t, db, in)
 	wantB := wantBasis
@@ -365,6 +394,7 @@ func TestInsightDayV2PublishedFieldsAndBedtimeText(t *testing.T) {
 
 	in := newReceipt(today)
 	applyInsightNights(in, rows, day)
+	in.SleepUsual = &insight.SleepUsual{Hours: oracleNeed, Nights: 12}
 	in.WakeTimes = nil
 	for i := 1; i <= 8; i++ {
 		in.WakeTimes = append(in.WakeTimes, insight.WakeTime{Date: day.AddDate(0, 0, -i).Format(time.DateOnly), Minutes: wake})

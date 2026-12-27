@@ -12,7 +12,7 @@ with days as materialized (
     select t.*, b.n, b.med, (t.q-b.med)/nullif(b.spread,0) as z
     from targets t cross join lateral (
         with prior as (
-            select q from days where day between t.day-30 and t.day-1
+            select q from days where day between t.day-28 and t.day-1
         ), center as (select percentile_cont(0.5) within group (order by q) as med from prior)
         select count(*) as n, max(med) as med,
                1.4826 * percentile_cont(0.5) within group (order by abs(q-med)) as spread

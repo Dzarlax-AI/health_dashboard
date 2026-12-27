@@ -66,10 +66,26 @@ func nightOpenSQL(date, at string) string {
 		(select c.capture_completeness = '` + health.NightCapturePartial + `' from completed_night_sleep c where c.wake_date = ` + date + `), false)`
 }
 
-// leadNightReferenceSQL is a WITH list: lead_nights, the nights from..to and the 30 days
-// before, and lead_reference, the usual duration of each by the rule of the
-// sleep_duration_reference_v1 view.
+// leadNightReferenceSQL is a WITH list: lead_nights, the nights from..to and the 28 days
+// before, and lead_reference, the usual duration of each night. The duration is
+// usual_hours of grid_sleep_days (night_state_v1), the only place that computes it; the
+// count and the list of its nights are told beside it.
 func leadNightReferenceSQL(from, to string) string {
-	return `lead_nights as materialized (select * from ` + leadNightsSQL("to_char("+from+"::date - 30, 'YYYY-MM-DD')", to) + ` x),
-	lead_reference as (` + dbtmetrics.SleepDurationReferenceSQL("lead_nights") + `)`
+	return `lead_nights as materialized (select * from ` + leadNightsSQL("to_char("+from+"::date - 28, 'YYYY-MM-DD')", to) + ` x),
+	lead_reference as (` + usualSleepSQL("lead_nights") + `)`
+}
+
+// usualSleepSQL is the usual duration of each night of the relation nights.
+func usualSleepSQL(nights string) string {
+	return `select n.wake_date, n.source, n.source_epoch, n.algorithm_version,
+		to_char(n.wake_date::date - 28, 'YYYY-MM-DD') as window_start, n.wake_date as window_end_exclusive,
+		h.eligible_nights, g.usual_hours as reference_hours, '` + health.SleepComparisonRuleVersion + `'::text as rule_version, h.history_version
+	from ` + nights + ` n
+	left join grid_sleep_days g on g.date = n.wake_date and g.source = n.source
+	cross join lateral (
+		select count(*)::int as eligible_nights,
+		       encode(sha256(convert_to(coalesce(jsonb_agg(jsonb_build_array(p.date, p.night_hours) order by p.date)::text, '[]'), 'UTF8')), 'hex') as history_version
+		  from grid_sleep_days p
+		 where p.source = n.source and p.night_hours >= 3
+		   and p.date >= to_char(n.wake_date::date - 28, 'YYYY-MM-DD') and p.date < n.wake_date) h`
 }

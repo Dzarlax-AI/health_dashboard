@@ -7,8 +7,20 @@ import (
 	"testing"
 	"time"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
+
+// storeUsualSleep stores the usual duration of every saved night by the rule itself. The
+// rows are older than the nights, so the readers keep the state of the saved night.
+func storeUsualSleep(t *testing.T, db *DB) {
+	t.Helper()
+	gridExec(t, db, `delete from grid_sleep_days`)
+	gridExec(t, db, `insert into grid_sleep_days (date, source, night_hours, nap_hours, total_hours, provisional, rule_version, computed_at)
+		select wake_date, source, case when capture_completeness = 'complete' then duration_hours end, 0, duration_hours, false, 1, '2000-01-01' from completed_night_sleep`)
+	gridExec(t, db, `update grid_sleep_days g set usual_hours = n.usual_hours, over_at = n.over_at from (`+
+		dbtmetrics.NightStateSQL("(select date, source, night_hours, computed_at as wake_at from grid_sleep_days)", "grid_sleep_days", "metric_points", "'0001-01-01'", "'9999-01-01'", "'UTC'")+`) n where n.date = g.date`)
+}
 
 func TestSleepDurationComparisonSnapshots(t *testing.T) {
 	db, cleanup := testDB(t)
@@ -27,7 +39,7 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 	if missing.Status != health.SleepComparisonNoNight || missing.DurationMinutes != nil || missing.DeltaMinutes != nil {
 		t.Fatalf("missing date reused another night: %+v", missing)
 	}
-	for i := range 10 {
+	for i := range 13 {
 		day := date.AddDate(0, 0, -i)
 		if i == 2 || i == 8 {
 			continue
@@ -48,6 +60,7 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	storeUsualSleep(t, db)
 	type chartRow struct {
 		Scenario string `json:"scenario"`
 		health.SleepDurationComparison
@@ -74,29 +87,31 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 		t.Fatalf("snapshot explanation: %+v", explained)
 	}
 
-	if six.Status != health.SleepComparisonInsufficient || *six.EligibleNights != 6 || six.DeltaMinutes != nil {
+	if six.Status != health.SleepComparisonInsufficient || *six.EligibleNights != 9 || six.DeltaMinutes != nil {
 		t.Fatalf("threshold: %+v", six)
 	}
-	collect("Six comparable nights")
+	collect("Nine comparable nights")
 	oldest := date.AddDate(0, 0, -9).Format(time.DateOnly)
 	if _, err := db.pool.Exec(ctx, `UPDATE completed_night_sleep SET capture_completeness='complete' WHERE wake_date=$1`, oldest); err != nil {
 		t.Fatal(err)
 	}
+	storeUsualSleep(t, db)
 	started := time.Now()
 	first := db.GetSleepDurationComparison(ctx, wake)
 	t.Logf("enabled comparison read including tenant setting: %s", time.Since(started))
-	if first.Status != health.SleepComparisonAvailable || *first.EligibleNights != 7 || *first.DurationMinutes != 408 ||
-		*first.ReferenceMinutes != 450 || *first.DeltaMinutes != -42 || first.WindowStart != "2026-09-26" || first.WindowEndExclusive != wake ||
+	if first.Status != health.SleepComparisonAvailable || *first.EligibleNights != 10 || *first.DurationMinutes != 408 ||
+		*first.ReferenceMinutes != 450 || *first.DeltaMinutes != -42 || first.WindowStart != "2026-09-28" || first.WindowEndExclusive != wake ||
 		first.Finalization != health.NightFinalProvisional || first.FactVersion == six.FactVersion {
 		t.Fatalf("common fact: %+v", first)
 	}
-	collect("Seven comparable nights")
+	collect("Ten comparable nights")
 	if _, err := db.pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=8.5 WHERE wake_date=$1", oldest); err != nil {
 		t.Fatal(err)
 	}
+	storeUsualSleep(t, db)
 	revised := db.GetSleepDurationComparison(ctx, wake)
-	// One corrected night out of seven moves the fact (history_version) but not the median reference (rule v2):
-	// six nights of 7.5 h and one of 8.5 h keep the reference at 7.5 h (the v1 mean gave 7.64 h and -51 min).
+	// One corrected night out of ten moves the fact (history_version) but not the median reference (rule v2):
+	// nine nights of 7.5 h and one of 8.5 h keep the reference at 7.5 h (the v1 mean gave 7.64 h and -51 min).
 	if *revised.DeltaMinutes != -42 || *revised.ReferenceMinutes != 450 || revised.FactVersion == first.FactVersion {
 		t.Fatalf("historical correction did not change the fact: %+v", revised)
 	}
@@ -254,7 +269,7 @@ func TestSleepDurationReferenceIsTheMedian(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sorted: 3, 7, 7.25, 7.5, 7.5, 7.5, 7.75, 8 -> median 7.5; the mean would be 7.0625.
-	if count != len(hours) || reference != 7.5 || rule != health.SleepComparisonRuleVersion {
+	if count != len(hours) || reference != 7.5 || rule != "sleep_duration_reference_v2" {
 		t.Fatalf("reference %v over %d nights, rule %q; want the median 7.5 over %d nights, rule v2", reference, count, rule, len(hours))
 	}
 }

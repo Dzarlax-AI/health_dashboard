@@ -186,8 +186,8 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	gridExec(t, db, `insert into night_sleep_coverage_commitments(wake_date,source,metric_date,source_epoch,capture_completeness,coverage_generation,
 		covered_interval_start,covered_interval_end,observed_at,input_hash)
 		select wake_date,'Watch',wake_date,'watch-epoch','complete','g',observed_at-interval '12 hours',observed_at,observed_at,'c' from completed_night_sleep`)
-	gridExec(t, db, `insert into grid_sleep_days(date,source,night_hours,nap_hours,total_hours,provisional,rule_version,computed_at)
-		select wake_date,'Watch',case when wake_date=$1 then 6 else 7 end,1,8,false,2,observed_at+interval '1 hour' from completed_night_sleep`, today)
+	gridExec(t, db, `insert into grid_sleep_days(date,source,night_hours,usual_hours,nap_hours,total_hours,provisional,rule_version,computed_at)
+		select wake_date,'Watch',case when wake_date=$1 then 6 else 7 end,7,1,8,false,2,observed_at+interval '1 hour' from completed_night_sleep`, today)
 	gridExec(t, db, `insert into settings(key,value) values($1,'true') on conflict (key) do update set value='true'`, sleepComparisonSetting)
 
 	sleep, night, err := db.morningReportNight(ctx, first, today)
