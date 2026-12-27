@@ -113,7 +113,7 @@ func TestPatternSQL(t *testing.T) {
 	raw, _ := json.Marshal(scores)
 	build := dbtmetrics.InsightPatternsSQL
 	run := func() map[string]int {
-		rows, err := tx.Query(ctx, build("sport", "energy_snapshots", "hourly_metrics"), "2026-12-14", string(raw), "Europe/Belgrade", 540, time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC), time.Date(2026, 12, 14, 19, 30, 0, 0, time.UTC), -1)
+		rows, err := tx.Query(ctx, build("sport", "energy_snapshots", "hourly_metrics", "completed_night_sleep"), "2026-12-14", string(raw), "Europe/Belgrade", 540, time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC), time.Date(2026, 12, 14, 19, 30, 0, 0, time.UTC), -1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,7 +236,7 @@ func TestPatternHistory(t *testing.T) {
 		t.Helper()
 		raw, _ := json.Marshal(scores)
 		start := time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC)
-		rows, err := tx.Query(ctx, dbtmetrics.InsightPatternsSQL("sport", "banks", "movement"), "2026-12-14", string(raw), "Europe/Belgrade", 600, start, start.Add(30*time.Minute), 90)
+		rows, err := tx.Query(ctx, dbtmetrics.InsightPatternsSQL("sport", "banks", "movement", "completed_night_sleep"), "2026-12-14", string(raw), "Europe/Belgrade", 600, start, start.Add(30*time.Minute), 90)
 		if err != nil {
 			t.Fatal(err)
 		}

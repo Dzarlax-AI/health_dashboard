@@ -15,7 +15,7 @@ import (
 // publication (day_conclusion_v1, day_conclusion_revision_v1, day_memory_v1) and
 // the activity norm (norm_shift_v1).
 const (
-	gridConclusionRuleVersion = 2
+	gridConclusionRuleVersion = 3
 	gridNormRuleVersion       = 1
 )
 
@@ -76,6 +76,10 @@ func (s *DB) rebuildGridConclusions(ctx context.Context, from, to string) error 
 
 // gridConclusionSQL is day_conclusion_v1 over the stored rows of first..last.
 //
+// The sleep it judges is the night of grid_sleep_days (night_hours), never the day
+// total with naps. A date without a row, or with a day total only, makes no sleep
+// claim.
+//
 // A night is partial only while it may still go on: today, before the person is
 // known to be up (awake, see awakeAt), and shorter than their usual night. The
 // phone confirms a night after noon, and that mark alone must not hold back a
@@ -88,18 +92,18 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time, awake bool) st
 		case when g.date = %s then %f else 1 end::float8 as now_part
 		from (select to_char(x,'YYYY-MM-DD') as date from generate_series(%s::date, %s::date, interval '1 day') x) g)`,
 		today, now.Hour(), today, float64(now.Minute())/60, sqlTextLiteral(first), sqlTextLiteral(last))
-	days := `(select r.date, r.display_score as score, n.sleep_hours as sleep, i.confidence as illness,
+	days := `(select r.date, r.display_score as score, n.night_hours as sleep, i.confidence as illness,
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'sick' and k.status in ('answered','late_answered'))
 			or exists (select 1 from person_facts f where f.code='cold'
 				and f.starts_on <= r.date::date and (f.expires_on is null or f.expires_on >= r.date::date)
 				and (f.status = 'active' or f.status in ('replaced','expired') and r.date::date < (f.ended_at at time zone ` + zone + `)::date)) as sick,
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'meh' and k.status in ('answered','late_answered')) as meh,
 		coalesce(c.capture_completeness = 'partial', false) and r.date = ` + today + fmt.Sprintf(` and not %t`, awake) + `
-			and not coalesce(n.sleep_hours >= (select percentile_cont(0.5) within group (order by u.sleep_hours) from grid_daily_nights u
-				where u.sleep_hours >= 3 and u.date between ` + sqlTextLiteral(subtractDays(now.Format(isoDate), gridConclusionWindowDays)) + ` and ` + sqlTextLiteral(subtractDays(now.Format(isoDate), 1)) + `
+			and not coalesce(n.night_hours >= (select percentile_cont(0.5) within group (order by u.night_hours) from grid_sleep_days u
+				where u.night_hours >= 3 and u.date between ` + sqlTextLiteral(subtractDays(now.Format(isoDate), gridConclusionWindowDays)) + ` and ` + sqlTextLiteral(subtractDays(now.Format(isoDate), 1)) + `
 				having count(*) >= 10), false) as night_partial
 		from grid_daily_readiness r
-		left join grid_daily_nights n on n.date = r.date
+		left join grid_sleep_days n on n.date = r.date
 		left join grid_daily_illness i on i.date = r.date
 		left join completed_night_sleep c on c.wake_date = r.date
 		where r.date ` + window + `)`

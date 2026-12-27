@@ -56,7 +56,10 @@ var cacheMaintenancePhaseOrder = []string{
 //	                          (aggregates.go:248-257, baseline_hr_overnight.go:119).
 //	aggregates -> sustained   sustained reads the sleep block for the awake window
 //	                          and the hourly caches (aggregates.go:260-263).
-//	aggregates -> recovery    reads daily_scores sleep_* (recovery_stability_writer.go:77-81).
+//	aggregates -> recovery    reads daily_scores sleep_* where a date has no sleep day
+//	                          (LoadSleepRows).
+//	baseline -> recovery      baseline writes grid_sleep_days, the sleep Recovery reads
+//	                          (LoadSleepRows).
 //	aggregates -> acute       reads daily_scores hrv_avg, rhr_avg (acute_risk_writer.go:53-55).
 //	aggregates -> derived     Energy reads daily_scores sleep_* and calories
 //	                          (energy_compute.go:162-165, energy_bank_sql.go:20-26);
@@ -97,7 +100,7 @@ var cacheMaintenancePhaseConsumers = map[string][]string{
 		CacheMaintenancePhasePassive, CacheMaintenancePhaseAcute, CacheMaintenancePhaseChronic,
 		CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid,
 	},
-	CacheMaintenancePhaseBaseline:  {CacheMaintenancePhaseSustained},
+	CacheMaintenancePhaseBaseline:  {CacheMaintenancePhaseSustained, CacheMaintenancePhaseRecovery},
 	CacheMaintenancePhaseSustained: {CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid},
 	CacheMaintenancePhaseRecovery:  {CacheMaintenancePhaseChronic},
 	CacheMaintenancePhaseAcute:     {CacheMaintenancePhaseChronic},
