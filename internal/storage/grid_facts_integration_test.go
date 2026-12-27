@@ -361,75 +361,26 @@ func TestDayFactsAsOf(t *testing.T) {
 	}
 }
 
-// The stored hours take waking as 07:00 until the next night is known, so a live
-// reader looks at the sleep itself and at steps after it.
+// A live reader looks at the time the stored night is over; without a night it waits for noon.
 func TestAwakeAt(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
-	ctx := context.Background()
 	at := func(hour, minute int) time.Time { return time.Date(2026, 6, 30, hour, minute, 0, 0, time.UTC) }
 	check := func(name string, now time.Time, want bool) {
 		t.Helper()
-		if wait, err := db.awakeAt(ctx, factsDay, now); err != nil || (wait == nil) != want {
+		if wait, err := db.awakeAt(t.Context(), factsDay, now); err != nil || (wait == nil) != want {
 			t.Errorf("%s: %v, want awake %v (%v)", name, wait, want, err)
 		}
 	}
-	steps := func(hour int) {
-		gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, hr_n, source_mode, ingestion, rule_version, computed_at)
-			values ($1,$2,$3,40,1,'live','live',1,now())`, factsDay, hour, at(hour, 0))
-	}
-	steps(3) // up at night
 	check("no night yet", at(9, 0), false)
 	check("no night by noon", at(12, 0), true)
-	// Asleep from 23:30 to 08:40.
-	gridExec(t, db, `with r as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
-		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
-		select 'sleep_core', d, 'Watch', 'hr', q, 'live', 'ok', r.id from r, (values ('2026-06-29 23:30:00 +0000', 4.5), ('2026-06-30 04:00:00 +0000', 4.66667)) v(d,q)`)
-	check("asleep past seven", at(8, 0), false)
-	check("just up", at(9, 0), false)
-	check("no steps since", at(9, 30), false)
-	steps(9)
-	check("up and about", at(9, 30), true)
-}
-
-// The middle of a late night is past 06:00, outside the window of a main sleep around
-// midnight. It is a night all the same, and nobody waits for noon after it.
-func TestAwakeAtAfterALateNight(t *testing.T) {
-	db, cleanup := testDB(t)
-	defer cleanup()
-	ctx := context.Background()
-	at := func(hour, minute int) time.Time { return time.Date(2026, 6, 30, hour, minute, 0, 0, time.UTC) }
-	for _, c := range []struct {
-		name   string
-		sleeps [][2]time.Time
-		steps  []int
-		now    time.Time
-		want   bool
-	}{
-		{"a late night is over", [][2]time.Time{{at(3, 0), at(9, 30)}}, []int{0, 1, 2, 10}, at(10, 5), true},
-		{"steps before it do not count", [][2]time.Time{{at(3, 0), at(9, 30)}}, []int{0, 1, 2}, at(10, 5), false},
-		{"it has just ended", [][2]time.Time{{at(3, 0), at(9, 30)}}, []int{9}, at(9, 50), false},
-		{"it ends after noon", [][2]time.Time{{at(5, 0), at(12, 10)}}, nil, at(12, 20), false},
-		{"a nap in the evening is not the night", [][2]time.Time{{at(-4, 0), at(-3, 0)}, {at(3, 30), at(8, 55)}}, []int{0, 1, 2}, at(9, 0), false},
-		{"a doze after an early night", [][2]time.Time{{at(-3, 0), at(2, 30)}, {at(8, 0), at(8, 30)}}, []int{3, 7}, at(8, 40), true},
-		{"no steps since the doze", [][2]time.Time{{at(-3, 0), at(2, 30)}, {at(8, 0), at(8, 30)}}, []int{3, 7}, at(9, 40), true},
-		{"an early night", [][2]time.Time{{at(-5, 0), at(4, 0)}}, []int{5}, at(5, 30), true},
-		{"a night over before midnight", [][2]time.Time{{at(-6, 0), at(-1, 0)}}, []int{4}, at(4, 30), true},
-	} {
-		gridExec(t, db, `truncate metric_points, grid_hourly_measured`)
-		for _, s := range c.sleeps {
-			gridExec(t, db, `with r as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
-				insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
-				select 'sleep_core', $1, 'Watch', 'hr', $2::real, 'live', 'ok', r.id from r`, s[0].Format("2006-01-02 15:04:05 -0700"), s[1].Sub(s[0]).Hours())
-		}
-		for _, h := range c.steps {
-			gridExec(t, db, `insert into grid_hourly_measured (date, local_hour, hour_utc, steps, hr_n, source_mode, ingestion, rule_version, computed_at)
-				values ($1,$2,$3,40,1,'live','live',1,now())`, factsDay, h, at(h, 0))
-		}
-		if wait, err := db.awakeAt(ctx, factsDay, c.now); err != nil || (wait == nil) != c.want {
-			t.Errorf("%s: %v, want awake %v (%v)", c.name, wait, c.want, err)
-		}
-	}
+	saveWakeDay(t, db, factsDay, at(8, 40))
+	gridExec(t, db, `update grid_sleep_days set over_at=$1`, at(9, 10))
+	check("asleep", at(8, 0), false)
+	check("just up", at(9, 9), false)
+	check("over", at(9, 10), true)
+	gridExec(t, db, `update grid_sleep_days set over_at=$1`, at(12, 40))
+	check("a sleep past noon", at(12, 30), false)
 }
 
 func TestStressBefore(t *testing.T) {

@@ -250,7 +250,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 
 	// Raw inputs of the typical wake time (insight_typical_wake_v1): the local
 	// wake minutes of the last 14 days, as stored.
-	wakes, err := derivedWakeTimes(ctx, s.pool, b.Date, 14, loc)
+	wakes, err := recordedWakeTimes(ctx, s.pool, b.Date, 14, loc)
 	if err != nil {
 		return nil, fmt.Errorf("insight wake times: %w", err)
 	}
@@ -322,20 +322,12 @@ var insightSleepNightsSQL = `
 	 where n.wake_date between $1 and $2
 	 order by n.wake_date, (status = 'available') desc, duration_minutes desc nulls last`
 
-// derivedWakeTimes lists the canonical wake times (derived metric wake_time)
-// of the days before beforeDate, at most `days` of them, as local minutes after
-// midnight. It is the receipt input of the typical wake time; dbt takes the
-// median (insight_typical_wake_v1).
-func derivedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) ([]insight.WakeTime, error) {
-	rows, err := queryer.Query(ctx, `
-		SELECT to_char(metric_date,'YYYY-MM-DD'), value_timestamp
-		  FROM derived_metrics
-		 WHERE metric_name=$1
-		   AND metric_date < $2
-		   AND metric_date >= $2::date - $3::int
-		 ORDER BY metric_date DESC
-		 LIMIT $3
-	`, DerivedMetricWakeTime, beforeDate, days)
+// recordedWakeTimes lists the wakings of the nights of grid_sleep_days on the days
+// dates before beforeDate as local minutes after midnight, the newest first. It is the
+// receipt input of the typical wake time; dbt takes the median (insight_typical_wake_v1).
+func recordedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) ([]insight.WakeTime, error) {
+	rows, err := queryer.Query(ctx, `SELECT date, wake_at FROM grid_sleep_days
+		WHERE wake_at IS NOT NULL AND date < $1 AND date >= $2 ORDER BY date DESC`, beforeDate, subtractDays(beforeDate, days))
 	if err != nil {
 		return nil, err
 	}
@@ -343,12 +335,9 @@ func derivedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate strin
 	var out []insight.WakeTime
 	for rows.Next() {
 		var date string
-		var wake *time.Time
+		var wake time.Time
 		if err := rows.Scan(&date, &wake); err != nil {
 			return nil, err
-		}
-		if wake == nil {
-			continue
 		}
 		local := wake.In(loc)
 		out = append(out, insight.WakeTime{Date: date, Minutes: local.Hour()*60 + local.Minute()})

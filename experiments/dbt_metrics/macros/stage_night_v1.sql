@@ -48,8 +48,9 @@ select distinct on (a.date, a.source) a.date, a.source, s.asleep, s.hours,
 from asked a
 join sleep s on s.source = a.source
 join device d on d.source = a.source
-cross join lateral (select a.date::date::timestamp at time zone {{ tz }} as midnight, s.s_at + (s.e_at - s.s_at) / 2 as middle) m
+cross join lateral (select a.date::date::timestamp at time zone {{ tz }} as midnight,
+                           (a.date::date::timestamp + interval '12 hours') at time zone {{ tz }} as noon, s.s_at + (s.e_at - s.s_at) / 2 as middle) m
 where m.middle >= m.midnight - interval '6 hours'
-  and (m.middle < m.midnight + interval '6 hours' or s.hours >= 3 and m.middle < m.midnight + interval '12 hours')
+  and (m.middle < m.midnight + interval '6 hours' or s.hours >= 3 and m.middle < m.noon)
 order by a.date, a.source, s.hours desc, s.e_at desc
 {% endmacro %}

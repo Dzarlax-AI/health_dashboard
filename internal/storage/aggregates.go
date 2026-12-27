@@ -250,13 +250,15 @@ func (s *DB) UpsertRecentCache(dates []string, recomputeReadiness bool) error {
 			return fail(fmt.Errorf("aggregate refresh %s: %w", date, err))
 		}
 
-		// The night comes first: the readers below take its waking from it.
 		nightCtx, nightCancel := longCtx()
 		err = s.refreshRecentDeviceNights(nightCtx, date)
 		nightCancel()
 		if err != nil {
 			return fail(fmt.Errorf("device nights %s: %w", date, err))
 		}
+	}
+	// The next date ends the day of this one, so every night is written before the first reader.
+	for _, date := range dates {
 		// Must run after the daily write, which creates the
 		// daily_scores row that the baseline UPDATE targets. Cheap
 		// enough to run inside the same critical section (one

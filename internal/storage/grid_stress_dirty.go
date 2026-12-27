@@ -99,11 +99,11 @@ func gridStressSlotEnd(end time.Time) time.Time {
 }
 
 // sleepOnsetEndHour is the local hour from which a sleep belongs to the next
-// midnight (its midpoint is within midnightWindow before it), not to the last.
+// midnight, not to the last.
 const sleepOnsetEndHour = 18
 
 // isSleepSegmentMetric reports the metrics the awake window is read from
-// (fetchAsleepSegmentsContext).
+// (stage_night_v1).
 func isSleepSegmentMetric(metric string) bool {
 	switch metric {
 	case "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified":

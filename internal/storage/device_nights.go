@@ -153,15 +153,22 @@ var deviceRestingHRSQL = deviceNightsInsert + `
 	 WHERE avg_val > 0`
 
 // The sleep total each device sent for a date, naps included, as the day chart sums
-// it. A date without a night of that device gets a row that says so. $1..$2 dates,
+// it, or none where it sent only stages. A date without a night of that device gets a row
+// that says so. $1..$2 dates,
 // $3 today, $4 rule version.
 var deviceSentSleepSQL = `
 	INSERT INTO grid_device_nights (date, channel, source, epoch, reason, provisional, rule_version, computed_at, sent_hours)
 	SELECT q.date, 'sleep', q.source, ` + profileEpochSQL("q.date") + `, 'no_night', q.date >= $3::text, $4::int, now(), q.hours
-	  FROM (SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours FROM metric_points
+	  FROM (SELECT date, source, sum(hours) AS hours FROM (
+	        SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours FROM metric_points
 	         WHERE metric_name = 'sleep_total' AND qty > 0 AND quality = 'ok' AND substring(date,1,10) BETWEEN $1::text AND $2::text
 	           AND ` + dbtmetrics.KeepSleepPointSQL() + `
-	         GROUP BY 1, 2) q
+	         GROUP BY 1, 2
+	        UNION
+	        SELECT to_char(substring(date,1,19)::timestamp + qty * interval '1 hour', 'YYYY-MM-DD'), source, NULL FROM metric_points
+	         WHERE metric_name IN ` + sleepSegmentMetricsSQL + ` AND qty > 0 AND qty < 24 AND quality = 'ok' AND length(date) > 10
+	           AND substring(date,1,10) BETWEEN to_char($1::text::date - 1, 'YYYY-MM-DD') AND $2::text) u
+	        WHERE date BETWEEN $1::text AND $2::text GROUP BY date, source) q
 	ON CONFLICT (date, channel, source) DO UPDATE SET sent_hours = excluded.sent_hours`
 
 // deviceNightSpanDates bounds one statement: nights do not depend on each other,
