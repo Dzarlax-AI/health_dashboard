@@ -230,7 +230,7 @@ func (s *DB) weekFacts(ctx context.Context, date string, samples map[string]*wee
 				}
 			}
 		}
-		facts = append(facts, health.DailyInsightNarrativeFact{ID: "personal_reference", Window: "prior 28 calendar days excluding today", Authority: "derived", Fresh: true, Statement: "Personal medians for recorded days only (7+ per metric): " + medians, EvidenceIDs: []string{"personal_reference"}})
+		facts = append(facts, health.DailyInsightNarrativeFact{ID: "personal_reference", Window: "prior 28 calendar days excluding today", Authority: "derived", Fresh: true, Statement: "Personal medians for recorded days only (10+ per metric): " + medians, EvidenceIDs: []string{"personal_reference"}})
 	}
 	if comparison != nil && *comparison != "{}" {
 		var narrative struct{ Story string }

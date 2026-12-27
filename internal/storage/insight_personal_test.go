@@ -38,7 +38,7 @@ func TestAIInsightBackgroundPersonal(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	samples := map[string]*weekSample{}
-	for i := 1; i <= 8; i++ {
+	for i := 1; i <= 11; i++ {
 		d := subtractDays("2026-04-02", i)
 		hours := float64(i)
 		if i != 3 {
@@ -46,14 +46,14 @@ func TestAIInsightBackgroundPersonal(t *testing.T) {
 		}
 	}
 	w := db.weekFacts(ctx, "2026-04-02", samples, map[string][]string{"2026-03-30": {"prior_workout_1", "prior_workout_2"}})
-	if len(w) != 8 || w[7].ID != "history_sleep_min_median" || w[7].DisplayValues[0] != "300" || !strings.Contains(w[0].Statement, "2026-03-30 prior_workout_1 prior_workout_2") || strings.Contains(w[0].Statement, "2026-03-26") || !strings.Contains(w[1].Statement, "300") {
+	if len(w) != 8 || w[7].ID != "history_sleep_min_median" || w[7].DisplayValues[0] != "390" || !strings.Contains(w[0].Statement, "2026-03-30 prior_workout_1 prior_workout_2") || strings.Contains(w[0].Statement, "2026-03-26") || !strings.Contains(w[1].Statement, "390") {
 		t.Fatal(w)
 	}
 	delete(samples, "2026-03-26")
 	if len(db.weekFacts(ctx, "2026-04-02", samples, nil)) != 6 {
 		t.Fatal("sparse median")
 	}
-	for i := 0; i <= 7; i++ {
+	for i := 0; i <= 10; i++ {
 		d := subtractDays("2026-04-02", i)
 		score := 70 - i
 		samples[d] = &weekSample{Day: d, Recovery: &score}
