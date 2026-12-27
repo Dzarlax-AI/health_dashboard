@@ -56,7 +56,7 @@ func TestScreenSleepPanelsSameNight(t *testing.T) {
 func TestScreenActivityAlignment(t *testing.T) {
 	const day = "2026-11-01"
 	in := screens.SectionInput{Lang: "ru", Page: api.SectionResponse{Key: "activity", Summary: "rolling", Details: []api.SectionDetail{{Label: "kcal"}}}, Quantities: map[string]api.MetricQuantityResponse{"step_count": {Points: []storage.MetricQuantityPoint{{Date: day, Qty: 200}}}}}
-	c := &health.ActivityVsUsual{Date: day, Value: 200.00003, BaselineAvg: 400, BaselineDays: 8, PctOfUsual: 50}
+	c := &health.ActivityVsUsual{Date: day, Value: 200.00003, BaselineAvg: 400, BaselineDays: 12, PctOfUsual: 50}
 	if activityPanels(&in, c, "", day) != nil {
 		t.Fatal("compared partial and whole days")
 	}

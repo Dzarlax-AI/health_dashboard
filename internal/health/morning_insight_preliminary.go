@@ -26,7 +26,7 @@ func NormalizeMorningInsightEvidence(evidence *MorningInsightEvidence, lang stri
 		}
 	}
 	if sleep := evidence.NightSleep; sleep != nil {
-		baselineEligible := MorningSleepAnalysisEligible(sleep, evidence.Date) && sleep.BaselineNights >= 10 &&
+		baselineEligible := MorningSleepAnalysisEligible(sleep, evidence.Date) && sleep.BaselineNights >= UsualMinNights &&
 			sleep.BaselineHours != nil && !math.IsNaN(*sleep.BaselineHours) && !math.IsInf(*sleep.BaselineHours, 0) &&
 			*sleep.BaselineHours > 0 && *sleep.BaselineHours <= 24
 		if !baselineEligible {

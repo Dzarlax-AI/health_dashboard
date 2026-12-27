@@ -22,7 +22,7 @@ type RecentSleepAvailabilityReport struct {
 
 // BuildRecentSleepAvailabilityReport replays the closed B0 policy across a
 // bounded local-date window. Historical dates are evaluated one minute after
-// the evening finalization boundary; the report's through date uses asOf so
+// the evening hour; the report's through date uses asOf so
 // the result honestly shows a still-provisional current evening.
 func BuildRecentSleepAvailabilityReport(records []CompletedNightSleep, throughDate string, days int, asOf time.Time, loc *time.Location) (RecentSleepAvailabilityReport, error) {
 	if loc == nil {
@@ -51,7 +51,7 @@ func BuildRecentSleepAvailabilityReport(records []CompletedNightSleep, throughDa
 	for offset := days - 1; offset >= 0; offset-- {
 		date := through.AddDate(0, 0, -offset)
 		wakeDate := date.Format("2006-01-02")
-		evaluatedAt := time.Date(date.Year(), date.Month(), date.Day(), 18, 1, 0, 0, loc)
+		evaluatedAt := time.Date(date.Year(), date.Month(), date.Day(), sleepEveningHour, 1, 0, 0, loc)
 		if wakeDate == asOf.In(loc).Format("2006-01-02") {
 			evaluatedAt = asOf
 		}
@@ -99,7 +99,7 @@ func classifyRecentSleepUnknown(records []CompletedNightSleep, wakeDate, reason 
 }
 
 func classifyRecentSleepActionSuppression(records []CompletedNightSleep, wakeDate string, evaluatedAt time.Time, loc *time.Location) string {
-	if evaluatedAt.Before(mustNightFinalizationTime(wakeDate, loc)) {
+	if evaluatedAt.In(loc).Hour() < sleepEveningHour {
 		return "outside_evening_window"
 	}
 	date, err := time.ParseInLocation("2006-01-02", wakeDate, loc)

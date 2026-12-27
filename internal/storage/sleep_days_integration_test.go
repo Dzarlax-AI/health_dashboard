@@ -205,6 +205,27 @@ func TestReportNightIsTheNightOfTheSleepScreen(t *testing.T) {
 	if err != nil || len(nights) != 1 || nights[0].InputHash != night.InputHash || nights[0].SourceEpoch != "watch-epoch" || !nights[0].IsDefinitiveClaimEligible() {
 		t.Fatalf("listed night: %+v %v", nights, err)
 	}
+	// One night, one number: the charts, the MCP table, the briefing and the insight receipt.
+	for metric, want := range map[string]float64{"night_sleep_total": 6, "nap_total": 1, "sleep_total": 8} {
+		points, err := db.withSleepDays(ctx, metric, today, today, nil)
+		if err != nil || len(points) != 1 || points[0].Qty != want {
+			t.Fatalf("chart of %s: %+v %v", metric, points, err)
+		}
+		if points, err = db.MetricDataForContractContext(ctx, metric, today, today+" 23:59:59", "day", "SUM", false); err != nil || len(points) != 1 || points[0].Qty != want {
+			t.Fatalf("metric %s: %+v %v", metric, points, err)
+		}
+	}
+	if table, err := db.GetSleepSummary(today, today); err != nil || len(table) != 1 || table[0].Total != 8 {
+		t.Fatalf("sleep table: %+v %v", table, err)
+	}
+	days, err := db.sleepDays(ctx, today, today)
+	if briefing := nightsOfSleepDays([]health.DatedSample{{Date: today, Val: 9}}, days); err != nil || len(briefing) != 1 || briefing[0].Val != 6 {
+		t.Fatalf("briefing night: %+v %v", briefing, err)
+	}
+	receipt, err := db.CollectInsightDayInputs(ctx, &health.BriefingResponse{Date: today, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}})
+	if err != nil || receipt == nil || receipt.SleepUsual == nil || receipt.SleepUsual.Hours == nil || *receipt.SleepUsual.Hours != 7 || receipt.SleepUsual.Nights != 12 {
+		t.Fatalf("insight receipt: %+v %v", receipt, err)
+	}
 	// Personal patterns compare the same night.
 	patterns, err := db.ReadPatterns(ctx, PatternSeed{Date: today, Zone: "UTC", Hour: time.Now().Unix(), Scores: "{}", SleepMinutes: 360, Energy: -1})
 	if i := slices.IndexFunc(patterns, func(p Pattern) bool { return p.Kind == "sleep" }); err != nil || i < 0 || patterns[i].Current != 360 || patterns[i].Median != 420 {

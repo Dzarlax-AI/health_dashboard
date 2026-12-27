@@ -261,9 +261,6 @@ func TestAcceptedNightIngestConcurrentDstAndPartialReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = db.FinalizeCompletedNightSleep(ctx, time.Now()); err != nil {
-		t.Fatal(err)
-	}
 	nights, err := db.ListCompletedNightSleep(ctx, day, day)
 	if err != nil || len(nights) != 1 || nights[0].DurationHours != first.Qty || !nights[0].IsDefinitiveClaimEligible() {
 		t.Fatalf("concurrent update did not protect the full DST night: %+v %v", nights, err)

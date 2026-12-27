@@ -18,7 +18,7 @@ import (
 // SpO2 and wrist temperature, the sleep hours the sleep tile shows (the whole day,
 // naps included; the night alone is grid_sleep_days.night_hours) and, for the
 // unsettled dates, the recorded episode with its sleep phase fact. Version 2
-// reads the points over the joined main sleep session (nightWindowPointsSQL).
+// reads the points over the joined main sleep session (nightWindowObservedPointsSQL).
 // Version 3 takes SpO2 from one device a night and reads the night of an owner
 // whose episodes the app did not send from its stages.
 const gridNightsRuleVersion = 3

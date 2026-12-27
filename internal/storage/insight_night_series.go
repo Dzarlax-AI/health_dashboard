@@ -30,8 +30,8 @@ const (
 	InsightNightSpO2            = "blood_oxygen_saturation"
 )
 
-// nightWindowPointsSQL selects the ok-quality points inside the main sleep
-// session of each eligible completed night. completed_sleep_episode holds the
+// nightWindowPointsSQLWith selects the ok-quality points inside the main sleep
+// session of each completed night that passes the filter. completed_sleep_episode holds the
 // night in parts split by awakenings of seconds to minutes, so the complete
 // episodes of the night's source and source epoch (an episode left from
 // another epoch is stale) are joined across gaps of at most 30 minutes and the
@@ -49,8 +49,6 @@ const (
 // rendering, then the bytewise-first date, is the one counted. A distinct
 // quantity, unit or source at the same instant stays distinct. NULL quantities
 // are skipped.
-var nightWindowPointsSQL = nightWindowPointsSQLWith(`n.claim_eligibility = 'eligible'`, false)
-
 // nightObservedPredicate is the morning (observed) night filter: a plausible
 // night counts while the app still marks it partial (the noon-to-noon coverage
 // window has not closed), as in readiness formula 5
@@ -58,8 +56,8 @@ var nightWindowPointsSQL = nightWindowPointsSQLWith(`n.claim_eligibility = 'elig
 const nightObservedPredicate = `n.capture_completeness IN ('complete','partial') AND n.duration_assessment = 'plausible'`
 
 // nightWindowObservedPointsSQL is the same window for a morning snapshot taken
-// before the night is finalized (claim eligibility stays 'ineligible' until
-// 18:00): plausible complete or partial nights are accepted whatever their
+// before the phone confirmed the night (claim eligibility is 'ineligible' until
+// then): plausible complete or partial nights are accepted whatever their
 // finalization state. A partial night without stored episodes takes the parts
 // from the night source's stage points like readiness_night_vitals_v1 (stage
 // intervals inside the covered interval) and joins them by the same 30 minute
@@ -196,19 +194,12 @@ func nightCoverPointsSQLWith(nightPredicate string) string {
 }
 
 var (
-	nightCoverPointsSQL         = nightCoverPointsSQLWith(`n.claim_eligibility = 'eligible'`)
 	nightCoverObservedPointsSQL = nightCoverPointsSQLWith(nightObservedPredicate)
 )
 
-// NightWindowMetricPoints returns the raw points of the requested metrics for
-// eligible nights with wake dates in [fromWake, toWake], in time order within a
-// night.
-func (s *DB) NightWindowMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
-	return s.nightWindowMetricPoints(ctx, nightWindowPointsSQL, nightCoverPointsSQL, fromWake, toWake, metrics)
-}
-
-// NightWindowObservedMetricPoints is NightWindowMetricPoints for a snapshot of
-// a night that may not be finalized yet (see nightWindowObservedPointsSQL).
+// NightWindowObservedMetricPoints returns the raw points of the requested metrics for the
+// nights with wake dates in [fromWake, toWake], in time order within a night. The last
+// night may still go on (see nightWindowObservedPointsSQL).
 func (s *DB) NightWindowObservedMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
 	return s.nightWindowMetricPoints(ctx, nightWindowObservedPointsSQL, nightCoverObservedPointsSQL, fromWake, toWake, metrics)
 }

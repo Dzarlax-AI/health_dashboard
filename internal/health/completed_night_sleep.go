@@ -70,16 +70,12 @@ type CanonicalNightInput struct {
 	AlgorithmVersion     string
 }
 
+// UsualMinNights is how many nights a usual sleep duration needs before it is compared
+// with (night_state_v1 stores the duration by the same number).
+const UsualMinNights = 10
+
 func PlausibleNightDuration(hours float64) bool {
 	return hours >= sleepbounds.PlausibleMinHours && hours <= 14
-}
-
-func nightFinalizationTime(wakeDate string, loc *time.Location) (time.Time, error) {
-	date, err := time.ParseInLocation("2006-01-02", wakeDate, loc)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("parse wake date: %w", err)
-	}
-	return time.Date(date.Year(), date.Month(), date.Day(), 18, 0, 0, 0, loc), nil
 }
 
 func (n CompletedNightSleep) IsProvisionalObservationEligible() bool {
@@ -112,6 +108,10 @@ type RecentSleepBelowReference struct {
 	ActionEvent            bool
 	EvidenceDigest         string
 }
+
+// sleepEveningHour is the local hour from which the evening step is offered. It says
+// nothing about the night itself: a night counts once it is over.
+const sleepEveningHour = 18
 
 // EvaluateRecentSleepBelowReference implements the closed B0 policy. The
 // reference window is D-93..D-4 (90 dates); the current window is D-3..D.
@@ -197,7 +197,7 @@ func EvaluateRecentSleepBelowReference(records []CompletedNightSleep, wakeDate s
 	// be useful evidence but must never be counted as an action that could have
 	// been served to the user.
 	if state != RecentSleepClaimTrue || localNow.Format("2006-01-02") != wakeDate ||
-		localNow.Hour() < 18 || now.Before(mustNightFinalizationTime(wakeDate, loc)) {
+		localNow.Hour() < sleepEveningHour {
 		return finalize(result)
 	}
 	result.EveningActionAvailable = true
@@ -224,12 +224,4 @@ func recentSleepEvidenceDigest(records []CompletedNightSleep, wakeDate string) s
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x1f")))
 	return hex.EncodeToString(sum[:])
-}
-
-func mustNightFinalizationTime(wakeDate string, loc *time.Location) time.Time {
-	result, err := nightFinalizationTime(wakeDate, loc)
-	if err != nil {
-		return time.Time{}
-	}
-	return result
 }
