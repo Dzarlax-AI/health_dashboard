@@ -198,6 +198,7 @@ type nightCandidate struct {
 	hours             float64
 	quality           string
 	durationPlausible bool
+	history           bool // the stored total came from a history upload
 }
 
 func (n nightCandidate) full() bool {
@@ -209,9 +210,11 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 	rows, err := catalog.Query(ctx, `
 		SELECT c.wake_date,c.source,c.metric_date,c.source_epoch,c.capture_completeness,
 		       c.coverage_generation,c.covered_interval_start,c.covered_interval_end,c.observed_at,c.input_hash,
-		       COALESCE(m.qty,0), COALESCE(m.quality,'unknown'), (`+assessment+`='plausible')
+		       COALESCE(m.qty,0), COALESCE(m.quality,'unknown'), (`+assessment+`='plausible'),
+		       COALESCE(h.processing_kind,'') = 'history'
 		  FROM night_sleep_coverage_commitments c
 		  LEFT JOIN metric_points m ON m.metric_name='night_sleep_total' AND m.date=c.metric_date AND m.source=c.source
+		  LEFT JOIN health_records h ON h.id=m.health_record_id
 		 WHERE c.wake_date=$1`, wakeDate)
 	if err != nil {
 		return err
@@ -219,7 +222,7 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (nightCandidate, error) {
 		var n nightCandidate
 		err := row.Scan(&n.WakeDate, &n.Source, &n.MetricDate, &n.SourceEpoch, &n.CaptureCompleteness,
-			&n.CoverageGeneration, &n.CoveredIntervalStart, &n.CoveredIntervalEnd, &n.ObservedAt, &n.InputHash, &n.hours, &n.quality, &n.durationPlausible)
+			&n.CoverageGeneration, &n.CoveredIntervalStart, &n.CoveredIntervalEnd, &n.ObservedAt, &n.InputHash, &n.hours, &n.quality, &n.durationPlausible, &n.history)
 		return n, err
 	})
 	if err != nil || len(candidates) == 0 {
@@ -250,6 +253,10 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 		if left.full() != right.full() {
 			return left.full()
 		}
+		// A night uploaded with the history never displaces one sent in the ordinary way.
+		if left.full() && left.history != right.history {
+			return right.history
+		}
 		if rank(left.Source) != rank(right.Source) {
 			return rank(left.Source) < rank(right.Source)
 		}
@@ -270,7 +277,7 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 		if preferred != "" && qualifies(other) != qualifies(selected) {
 			continue
 		}
-		if selected.full() != other.full() || rank(other.Source) != rank(selected.Source) {
+		if selected.full() != other.full() || selected.full() && selected.history != other.history || rank(other.Source) != rank(selected.Source) {
 			continue
 		}
 		if other.SourceEpoch == selected.SourceEpoch && other.hours > 0 && other.quality == "ok" &&

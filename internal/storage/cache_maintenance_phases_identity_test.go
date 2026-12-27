@@ -68,6 +68,7 @@ func TestCacheMaintenanceIdentityTextIsFrozen(t *testing.T) {
 	parts += fmt.Sprintf("\ndevice_nights: device_nights=%d lead_device=%d night_pick=%d sleep_days=%d",
 		deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion, sleepDaysRuleVersion)
 	parts += "\ngrid_layer_readiness: readiness=1 illness=2 guidance=1 inputs=1 nights=3"
+	parts += "\ngrid_layer_conclusions: conclusion=2 norm=1"
 	parts += fmt.Sprintf("\nwake_window=%d", wakeWindowRuleVersion)
 	sum := sha256.Sum256([]byte(parts))
 	if got, want := CacheMaintenanceIdentity(), "sha256:"+hex.EncodeToString(sum[:]); got != want {

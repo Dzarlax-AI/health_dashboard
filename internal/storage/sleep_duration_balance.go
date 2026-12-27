@@ -195,9 +195,12 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 		  -- live correction.
 		  NOT (COALESCE((SELECT processing_kind FROM health_records WHERE id=$9),'') = 'history'
 		       AND COALESCE((SELECT processing_kind FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),'') <> 'history')
-		  AND (COALESCE((SELECT received_at FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),
+		  -- An ordinary period replaces a history one even when it is processed later.
+		  AND ((COALESCE((SELECT processing_kind FROM health_records WHERE id=$9),'') <> 'history'
+		        AND COALESCE((SELECT processing_kind FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),'') = 'history')
+		   OR (COALESCE((SELECT received_at FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),
 		            sleep_period_coverage.observed_at), COALESCE(sleep_period_coverage.ingest_record_id,0))
-		  <= (COALESCE((SELECT received_at FROM health_records WHERE id=$9),excluded.observed_at),$9))`,
+		  <= (COALESCE((SELECT received_at FROM health_records WHERE id=$9),excluded.observed_at),$9)))`,
 		coverage.WakeDate, coverage.SourceEpoch, coverage.CaptureCompleteness, coverage.CoverageGeneration,
 		coverage.CoveredIntervalStart, coverage.CoveredIntervalEnd, coverage.ObservedAt, coverage.InputHash, recordID,
 	)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -114,23 +115,31 @@ func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, c
 		return nil, nil, err
 	}
 
-	accepted := ordinary
+	var acceptedNights []MetricPoint
 	var extraDates []string
 	for _, entry := range entries {
-		applied, displacedDate, err := applyNightIngestEntry(ctx, tx, entry, recordID, received, loc, pointOrderingFor(preserveNewer))
+		outcome, err := applyNightIngestEntry(ctx, tx, entry, recordID, received, loc, pointOrderingFor(preserveNewer))
 		if err != nil {
 			return nil, nil, err
 		}
-		if applied {
-			accepted = append(accepted, entry.point)
+		// The stages follow the decision about their night, so the total and the
+		// stages of one night never come from two versions.
+		var cleared []string
+		if ordinary, cleared, err = alignNightStages(ctx, tx, entry, outcome, ordinary, loc); err != nil {
+			return nil, nil, err
+		}
+		extraDates = append(extraDates, cleared...)
+		if outcome.applied {
+			acceptedNights = append(acceptedNights, entry.point)
 			if entry.coverage.InputHash != "" && !strings.HasPrefix(entry.point.Date, entry.key.wakeDate) {
 				extraDates = append(extraDates, entry.key.wakeDate)
 			}
 		}
-		if displacedDate != "" {
-			extraDates = append(extraDates, displacedDate)
+		if outcome.displacedDate != "" {
+			extraDates = append(extraDates, outcome.displacedDate)
 		}
 	}
+	accepted := append(slices.Clip(ordinary), acceptedNights...)
 	aliases, repairs, err := insertPointsAndAliasDatesTx(ctx, tx, recordID, ordinary, pointOrderingFor(preserveNewer))
 	if err != nil {
 		return nil, nil, err
@@ -259,7 +268,16 @@ func hasNightPointConflict(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 	return false, rows.Err()
 }
 
-func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, id int64, received time.Time, loc *time.Location, ordering ingestPointOrdering) (bool, string, error) {
+// nightIngestOutcome is what one paired night did to the stored one.
+type nightIngestOutcome struct {
+	applied       bool
+	displacedDate string
+	outranked     bool // a history night stopped by an ordinary version
+	corrects      bool // an ordinary night that replaced a history version
+}
+
+func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, id int64, received time.Time, loc *time.Location, ordering ingestPointOrdering) (nightIngestOutcome, error) {
+	var none nightIngestOutcome
 	day, source := entry.key.wakeDate, entry.key.source
 	full := entry.coverage.CaptureCompleteness == health.NightCaptureComplete
 	if !full {
@@ -271,12 +289,12 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 			SELECT FROM completed_night_sleep WHERE wake_date=$1 AND capture_completeness='complete'
 		)`, day, source, entry.coverage.InputHash == "").Scan(&protected)
 		if err != nil || protected {
-			return false, "", err
+			return none, err
 		}
 	}
 	if entry.coverage.InputHash == "" {
 		err := insertPointsTx(ctx, tx, id, []MetricPoint{entry.point}, ordering)
-		return err == nil, "", err
+		return nightIngestOutcome{applied: err == nil}, err
 	}
 
 	var prior priorNightIngest
@@ -289,18 +307,18 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 		 WHERE c.wake_date=$1 AND c.source=$2`, day, source).Scan(
 		&prior.date, &prior.hash, &prior.capture, &prior.origin, &prior.units, &prior.hours, &prior.recordID, &prior.received)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, "", err
+		return none, err
 	}
 
 	versions := make(map[string]nightIngestVersion)
 	var raw []byte
 	err = tx.QueryRow(ctx, `SELECT diagnostics->$2 FROM completed_night_sleep WHERE wake_date=$1`, day, nightIngestDiagnosticsKey).Scan(&raw)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, "", err
+		return none, err
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &versions); err != nil {
-			return false, "", err
+			return none, err
 		}
 	}
 	if versions == nil {
@@ -319,60 +337,70 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 	}
 	fingerprint := nightIngestFingerprint(entry.coverage.InputHash, entry.point.Units, entry.point.Qty)
 	if version.Active == fingerprint || (full && version.FullSeen[fingerprint]) {
-		return false, "", nil
+		return none, nil
 	}
-	// A history receipt never replaces a night whose active version came
-	// from an ordinary receipt, whatever the receipt order (plan O7 A3), unless
-	// that version is partial: the complete night finishes it and corrects nothing.
-	if version.RecordID != 0 && !(full && prior.capture == health.NightCapturePartial) {
-		historyOverLive, err := historyReceiptOverOrdinary(ctx, tx, id, version.RecordID)
-		if err != nil || historyOverLive {
-			return false, "", err
+	// An ordinary receipt outranks a history one, whatever the order they are
+	// processed in (plan O7 A3): history never replaces an ordinary version, and a
+	// complete ordinary night replaces a history one even when it is processed late.
+	// A complete night finishes a partial one of the same device and corrects nothing.
+	finishes := full && prior.capture == health.NightCapturePartial
+	var corrects bool
+	if version.RecordID != 0 {
+		incomingHistory, activeHistory, err := historyReceipts(ctx, tx, id, version.RecordID)
+		if err != nil {
+			return none, err
 		}
+		if incomingHistory && !activeHistory && !finishes {
+			return nightIngestOutcome{outranked: true}, nil
+		}
+		corrects = full && !incomingHistory && activeHistory
 	}
 	olderReceipt := received.Before(version.ReceivedAt) || (received.Equal(version.ReceivedAt) && id <= version.RecordID)
-	if olderReceipt && !(full && prior.capture == health.NightCapturePartial) {
+	if olderReceipt && !finishes && !corrects {
 		if full {
 			version.FullSeen[fingerprint] = true
 			versions[source] = version
-			return false, "", persistNightIngestVersions(ctx, tx, day, versions)
+			return none, persistNightIngestVersions(ctx, tx, day, versions)
 		}
-		return false, "", nil
+		return none, nil
 	}
 
 	if ambiguousKey, err := hasNightPointConflict(ctx, tx, entry, prior.date, loc); err != nil || ambiguousKey {
-		return false, "", err
+		return none, err
 	}
 
 	// With an existing claimed key, prove ownership of the superseded point
 	// through the same-source commitment and its previously accepted live row.
 	// An unrelated import remains untouched and needs review if it conflicts.
 	if prior.date == entry.point.Date && prior.recordID != 0 && prior.origin != "live" {
-		return false, "", nil
+		return none, nil
 	}
 	move := prior.date != "" && prior.date != entry.point.Date && prior.recordID != 0
 	if move && (prior.origin != "live" || prior.recordID != version.RecordID) {
-		return false, "", nil
+		return none, nil
 	}
 
 	// Coverage owns a correction only after its point can be written. A
 	// deferred mixed receipt must respect newer receipts at the exact key,
 	// including ordinary measurements that never supplied a commitment.
 	coveredOrdering := coveredNightOrdering
-	if ordering == deferredPointOrdering {
+	// The version this receipt outranks owns the stored point, so its later
+	// receipt time does not protect it.
+	outranksStored := olderReceipt && prior.date == entry.point.Date && prior.recordID == version.RecordID
+	if ordering == deferredPointOrdering && !outranksStored {
 		coveredOrdering = deferredCoveredNightOrdering
 	}
 	point := entry.point
 	tag, err := tx.Exec(ctx, upsertMetricPointSQL, id, point.MetricName, point.Units, point.Date,
 		point.Qty, point.Source, int(coveredOrdering), "")
 	if err != nil || tag.RowsAffected() == 0 {
-		return false, "", err
+		return none, err
 	}
 	var displacedDate string
 	if move {
 		if _, err = tx.Exec(ctx, `DELETE FROM metric_points WHERE metric_name='night_sleep_total'
 			AND date=$1 AND source=$2 AND health_record_id=$3 AND origin='live'`, prior.date, source, prior.recordID); err != nil {
-			return false, "", err
+			return none, err
 		}
 		displacedDate = prior.date[:len(time.DateOnly)]
 	}
@@ -382,17 +410,17 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 	// measurement can therefore update both the point and the commitment.
 	entry.coverage.InputHash = fingerprint
 	if err = saveNightSleepCoverage(ctx, tx, entry.coverage); err != nil {
-		return false, "", err
+		return none, err
 	}
 	if err = reconcileCompletedNightSleep(ctx, tx, day, time.Now(), loc); err != nil {
-		return false, "", err
+		return none, err
 	}
 	version.Active, version.RecordID, version.ReceivedAt = fingerprint, id, received
 	if full {
 		version.FullSeen[fingerprint] = true
 	}
 	versions[source] = version
-	return true, displacedDate, persistNightIngestVersions(ctx, tx, day, versions)
+	return nightIngestOutcome{applied: true, displacedDate: displacedDate, corrects: corrects}, persistNightIngestVersions(ctx, tx, day, versions)
 }
 
 func persistNightIngestVersions(ctx context.Context, tx pgx.Tx, date string, versions map[string]nightIngestVersion) error {
@@ -406,11 +434,82 @@ func persistNightIngestVersions(ctx context.Context, tx pgx.Tx, date string, ver
 	return err
 }
 
-// historyReceiptOverOrdinary reports whether receipt id carries the history
-// marker while the receipt that wrote the current version does not.
-func historyReceiptOverOrdinary(ctx context.Context, tx pgx.Tx, id, currentID int64) (bool, error) {
-	var blocked bool
-	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT processing_kind FROM health_records WHERE id=$1),'') = 'history'
-		AND COALESCE((SELECT processing_kind FROM health_records WHERE id=$2),'') <> 'history'`, id, currentID).Scan(&blocked)
-	return blocked, err
+// historyReceipts reports which of two receipts carry the history marker.
+func historyReceipts(ctx context.Context, tx pgx.Tx, first, second int64) (bool, bool, error) {
+	var a, b bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT processing_kind FROM health_records WHERE id=$1),'') = 'history',
+		COALESCE((SELECT processing_kind FROM health_records WHERE id=$2),'') = 'history'`, first, second).Scan(&a, &b)
+	return a, b, err
 }
+
+// alignNightStages makes the sleep points of a night follow the decision about its
+// total. A history night an ordinary version outranked brings no stages where that
+// device already has ordinary ones; an ordinary night that replaced a history version
+// and brings its own stages removes the history ones first. It returns the points left
+// to write and the days it cleared.
+func alignNightStages(ctx context.Context, tx pgx.Tx, entry nightIngestEntry, outcome nightIngestOutcome, points []MetricPoint, loc *time.Location) ([]MetricPoint, []string, error) {
+	if !outcome.outranked && !outcome.corrects {
+		return points, nil, nil
+	}
+	start, end := entry.coverage.CoveredIntervalStart, entry.coverage.CoveredIntervalEnd
+	inNight := func(stamp string) bool {
+		at, err := parseMetricDate(stamp)
+		return err == nil && !at.Before(start) && at.Before(end)
+	}
+	incoming := func(p MetricPoint) bool {
+		return p.Source == entry.key.source && isSleepPoint(p.MetricName) && inNight(p.Date)
+	}
+	if !slices.ContainsFunc(points, incoming) {
+		return points, nil, nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT p.id, p.date, COALESCE(h.processing_kind,'') = 'history'
+		  FROM metric_points p LEFT JOIN health_records h ON h.id = p.health_record_id
+		 WHERE p.metric_name = ANY($1) AND p.source = $2 AND p.origin = 'live' AND p.qty > 0
+		   AND substring(p.date,1,10) BETWEEN $3 AND $4`, sleepPointMetrics, entry.key.source,
+		start.In(loc).AddDate(0, 0, -1).Format(time.DateOnly), end.In(loc).AddDate(0, 0, 1).Format(time.DateOnly))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var historyIDs []int64
+	var days []string
+	ordinaryStored := false
+	for rows.Next() {
+		var id int64
+		var stamp string
+		var history bool
+		if err := rows.Scan(&id, &stamp, &history); err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case !inNight(stamp):
+		case history:
+			historyIDs = append(historyIDs, id)
+			days = append(days, stamp[:len(time.DateOnly)])
+		default:
+			ordinaryStored = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if outcome.outranked {
+		if !ordinaryStored {
+			return points, nil, nil // the ordinary version came without stages
+		}
+		return slices.DeleteFunc(slices.Clone(points), incoming), nil, nil
+	}
+	if len(historyIDs) == 0 {
+		return points, nil, nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM metric_points WHERE id = ANY($1)`, historyIDs); err != nil {
+		return nil, nil, err
+	}
+	return points, days, nil
+}
+
+// sleepPointMetrics are the points that describe one sleep: its stages and its total.
+var sleepPointMetrics = []string{"sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified", "sleep_awake"}
+
+func isSleepPoint(metric string) bool { return slices.Contains(sleepPointMetrics, metric) }
