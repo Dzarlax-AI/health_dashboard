@@ -11,24 +11,26 @@ import (
 	"health-receiver/internal/ctxdb"
 )
 
-// dateRange parses YYYY-MM-DD strings into a [start-of-day, end-of-day]
-// range. Boundaries are interpreted in UTC. A workout started at 23:30
-// local on the "to" date in a UTC+N timezone has its start_time in UTC
-// on the next day and would fall just outside the window. AI Q&A using
-// day-bucket dates is tolerant of this edge case in practice; a future
-// revision should accept an explicit timezone parameter for strict
-// locale-aware filtering.
-func dateRange(fromStr, toStr string) (time.Time, time.Time, error) {
-	from, err := time.Parse("2006-01-02", fromStr)
+// dateRange parses two YYYY-MM-DD dates as days of the profile's time zone: from
+// the midnight that starts the first up to, but not including, the midnight that
+// ends the last. A day with a clock change is 23 or 25 hours long. The workout
+// queries include their upper bound, so it is the last stored instant before the
+// midnight.
+func dateRange(fromStr, toStr string, zone *time.Location) (time.Time, time.Time, error) {
+	from, err := time.ParseInLocation("2006-01-02", fromStr, zone)
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("from: %w", err)
 	}
-	to, err := time.Parse("2006-01-02", toStr)
+	last, err := time.ParseInLocation("2006-01-02", toStr, zone)
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("to: %w", err)
 	}
-	to = to.Add(24*time.Hour - time.Second)
-	return from, to, nil
+	next := time.Date(last.Year(), last.Month(), last.Day()+1, 0, 0, 0, 0, zone)
+	return from, next.Add(-time.Microsecond), nil
+}
+
+func profileZone(ctx context.Context) *time.Location {
+	return ctxdb.FromContext(ctx).LocalTimeContext(ctx, time.Now()).Location()
 }
 
 func registerWorkoutTools(s *server.MCPServer, _ DBResolver) {
@@ -64,11 +66,11 @@ func registerWorkoutTools(s *server.MCPServer, _ DBResolver) {
                           workout has no HR samples.
 
 Per-second route polylines and per-minute HR sample arrays are NOT stored — this is for text analysis, not map rendering.`),
-		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD (inclusive)")),
-		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD (inclusive)")),
+		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD (inclusive, in the profile's time zone)")),
+		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD (inclusive, in the profile's time zone)")),
 		mcp.WithString("name", mcp.Description("Optional exact workout name filter. Use list_workout_types to discover the available names.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		from, to, err := dateRange(req.GetString("from", ""), req.GetString("to", ""))
+		from, to, err := dateRange(req.GetString("from", ""), req.GetString("to", ""), profileZone(ctx))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -114,11 +116,11 @@ Per-second route polylines and per-minute HR sample arrays are NOT stored — th
                        (lowest BPM), Z5=VO2max. Sum across zones ≈ total HR-tracked time.
 
 Use this for "how much did I run last month", "how much time in Z4 last week", or "total kcal burned in cycling sessions this year" questions. Combine with list_workout_types for discovery before filtering by name.`),
-		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD (inclusive)")),
-		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD (inclusive)")),
+		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD (inclusive, in the profile's time zone)")),
+		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD (inclusive, in the profile's time zone)")),
 		mcp.WithString("name", mcp.Description("Optional exact workout name filter. Use list_workout_types to discover the available names.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		from, to, err := dateRange(req.GetString("from", ""), req.GetString("to", ""))
+		from, to, err := dateRange(req.GetString("from", ""), req.GetString("to", ""), profileZone(ctx))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}

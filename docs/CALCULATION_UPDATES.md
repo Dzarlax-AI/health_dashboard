@@ -2,6 +2,10 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-27 · MCP: profile days for workouts, today's running total left out
+
+`list_workouts` and `workout_stats` read the dates as days of the profile's time zone (ending before the next local midnight), not UTC days. `summarize_metric`, `get_personal_records`, `get_weekly_summary` and `compare_periods` no longer count today's total of a SUM metric (sleep aside) in minimums, averages, period values and day counts; a maximum already reached today still counts. Nothing stored changes.
+
 ## 2026-12-27 · One usual workout of a sport (`workout_usual_v1`)
 
 **Rule.** The Activity workouts took the mean of the previous three sessions of the same name, however old; the day facts took up to five within 180 days, at least three. Both now read `workout_usual_v1`: up to five sessions of the same name that finished before this one started, within 180 days of it, at least three, and each measure needs three values of its own. Both use the sessions of `workout_valid_v1` (at least 30 seconds, not longer than the interval, pulse in (0, 300)), so the day facts no longer list a shorter or broken record. The mean is taken from unrounded values and rounded only where it is shown. The note of one workout keeps its own list of sessions (90 days) and now asks three values per measure, not a value in every session.
